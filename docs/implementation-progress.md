@@ -21,6 +21,21 @@ Final verification used Python 3.13, Django 5.2.20 and PostgreSQL 17. All 14 tes
 - A substantive reply holds the company and stops simulated work. The out-of-office preview applies a timed local hold and stops affected work. Tenant-specific pause and automatic resumption still need validation. Fresh provider coverage is simulated and independent by feed. An unresolved write stays uncertain until matching simulated readback arrives.
 - The authenticated preview captures outcomes without placing calls or opening real contact channels. Public-source yield, CRM and historical Apollo sync, Sheets mirroring, live buyer notices and the live ramp remain in the approved rollout sequence.
 
+## Clean-checkout handoff
+
+The implementation lives on the local `calibre-preview` branch. The handoff verified a clean clone of the committed branch using Python 3.13, the pinned dependencies and a fresh PostgreSQL 17 cluster. Port 8000 was occupied by the previous preview. The README now documents `CALIBRE_PREVIEW_PORT`, and the seed command prints credentials independently of the server port.
+
+| Command or flow | Result |
+|---|---|
+| `python -m pip install -r requirements.txt` and `python -m pip check` | Fresh virtual environment installed successfully with no dependency conflicts. |
+| `python manage.py migrate` and `python manage.py demo` twice | All migrations applied. Both seeds reported 71 synthetic companies and 63 ready calls. |
+| `python manage.py check`, `python manage.py makemigrations --check --dry-run` and `python manage.py test` | Zero system check issues, no migration drift and all 14 tests passed. |
+| `PGDATABASE=calibre_replay python manage.py verify_preview` | Independent replay in a separate migrated database passed duplicate intake, three balanced SaaS pairs with unchanged opening assignments, exactly 63 US call tasks and zero UK call tasks, late reply cancellation, late accepted enrollment stopped after opt-out without redispatch, and suppression at three-month re-screening after a changed Apollo contact ID. |
+| Chrome at `http://127.0.0.1:8001/` | Opened the Studio 17 company evidence and passing screen, started the simulated call, selected **No answer**, and saved once. Today showed **Outcome saved**, 62 calls in queue, one call logged, and an available next Start action. |
+| `python manage.py runworker` and database readback | Exactly one outcome event, one simulated call touch, and one confirmed task completion with one attempt. The simulator marked the remote task completed. |
+
+Apollo writes, event ingestion, coverage and readback remain simulated. No live tenant capability has been verified. Tenant permissions, controlled recipients, approved copy and mappings, sender and mailbox settings, and measured reply visibility remain live rollout gates.
+
 ## Next executable step
 
 To resume local verification, follow the README and run `python manage.py test`. For the next rollout gate, obtain separately authorized controlled Apollo recipients, the approved offer mappings, copy, sender and tenant access. Then execute the [tenant validation checklist](apollo-tenant-validation.md) and attach redacted fixtures and latency measurements. No live capability has been verified.
