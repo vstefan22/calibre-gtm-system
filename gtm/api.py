@@ -4,7 +4,6 @@ from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.core.paginator import Paginator
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
@@ -22,10 +21,7 @@ from .serializers import (
 )
 from .workspace import outcome, start
 
-TASKS = WorkItem.objects.select_related(
-    "message__enrollment__company", "message__enrollment__assignment__screening__evidence",
-    "message__enrollment__slot__contact",
-)
+from .workspace_queries import TASKS, campaign_reasons, summary, task_reasons
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -65,25 +61,15 @@ def page_data(page):
     return {"number": page.number, "pages": page.paginator.num_pages, "count": page.paginator.count}
 
 
-def summary(at):
-    calls = WorkItem.objects.filter(channel="call")
-    return {
-        "queued": calls.filter(state__in=["ready", "started"]).count(),
-        "held": WorkItem.objects.filter(state="held").count(),
-        "completed": calls.filter(state="done", completed_at__date=timezone.localtime(at).date()).count(),
-        "target": 50,
-    }
-
-
 class TodayAPI(WorkspaceAPI):
     def get(self, request):
         at = now()
         selected = request.query_params.get("show", "calls")
         states = {
-            "calls": TASKS.filter(channel="call").exclude(state__in=["held", "done"]),
-            "linkedin": TASKS.filter(channel="linkedin").exclude(state__in=["held", "done"]),
+            "calls": TASKS.filter(channel="call").exclude(state__in=["held", "done", "remote_done", "removed"]),
+            "linkedin": TASKS.filter(channel="linkedin").exclude(state__in=["held", "done", "remote_done", "removed"]),
             "held": TASKS.filter(state="held"),
-            "done": TASKS.filter(state="done"),
+            "done": TASKS.filter(state__in=["done", "remote_done"]),
         }
         selected = selected if selected in (*states, "replies") else "calls"
         response = {"at": at.isoformat(), "selected": selected, "summary": summary(at)}
@@ -93,9 +79,10 @@ class TodayAPI(WorkspaceAPI):
             ).order_by("-occurred_at")[:30]
             return Response({**response, "replies": TouchEventSerializer(replies, many=True).data, "work": [], "page": None})
         page = Paginator(states[selected].order_by("due_at", "pk"), 25).get_page(request.query_params.get("page"))
+        items = list(page)
         return Response({
             **response, "page": page_data(page), "replies": [],
-            "work": WorkItemSerializer(page, many=True, context={"at": at}).data,
+            "work": WorkItemSerializer(items, many=True, context={"reasons": task_reasons(items, at)}).data,
         })
 
 
@@ -118,7 +105,8 @@ class WorkActionAPI(WorkspaceAPI):
             if self.action == "start":
                 item, notice = start(item_id, data["key"], at)
             else:
-                item, notice = outcome(item_id, data["key"], data["outcome"], at, data.get("requested_at"))
+                item, notice = outcome(item_id, data["key"], data["outcome"], at, data.get("requested_at"),
+                                       request.user.get_username(), data.get("notes", ""))
         except WorkItem.DoesNotExist as exc:
             raise Http404 from exc
         return Response(
@@ -141,9 +129,10 @@ class PipelineAPI(WorkspaceAPI):
             ).filter(search=query).distinct()
         page = Paginator(companies, 30).get_page(request.query_params.get("page"))
         at = now()
+        assignments = {company.pk: company.assignment for company in page if hasattr(company, "assignment")}
+        readiness = campaign_reasons(assignments, at)
         for company in page:
-            assignment = getattr(company, "assignment", None)
-            company.readiness = campaign_reason(company, assignment, at) if assignment else "Opening offer pending"
+            company.readiness = readiness.get(company.pk, "Opening offer pending")
         return Response({"companies": CompanySummarySerializer(page, many=True).data, "page": page_data(page), "term": term})
 
 
@@ -181,7 +170,7 @@ class CompanyAPI(WorkspaceAPI):
 
 class OperationsAPI(WorkspaceAPI):
     def get(self, request):
-        actions = OutboxAction.objects.select_related("enrollment__company")
+        actions = OutboxAction.objects.select_related("enrollment__company", "scoped_company")
         return Response({
             "coverage": FeedSerializer(FeedCoverage.objects.order_by("feed"), many=True).data,
             "uncertain": ActionSerializer(actions.filter(state="uncertain"), many=True).data,

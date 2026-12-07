@@ -201,6 +201,8 @@ class WorkItem(Record):
         STARTED = "started", "Started"
         HELD = "held", "Held"
         DONE = "done", "Outcome saved"
+        REMOTE_DONE = "remote_done", "Completed in Apollo · outcome unknown"
+        REMOVED = "removed", "Removed in Apollo"
 
     message = models.ForeignKey(Message, models.PROTECT, related_name="work")
     channel = models.CharField(max_length=12, choices=[("call", "Call"), ("linkedin", "LinkedIn")])
@@ -226,12 +228,28 @@ class OutboxAction(Record):
 
     key = models.CharField(max_length=190, unique=True)
     operation = models.CharField(max_length=24)
-    enrollment = models.ForeignKey(Enrollment, models.PROTECT)
+    enrollment = models.ForeignKey(Enrollment, models.PROTECT, null=True)
+    scoped_company = models.ForeignKey(Company, models.PROTECT, null=True)
+    contact = models.ForeignKey(Contact, models.PROTECT, null=True)
+    payload = models.JSONField(default=dict)
     work = models.ForeignKey(WorkItem, models.PROTECT, null=True)
     state = models.CharField(max_length=12, choices=State, default=State.QUEUED)
     lease_until = models.DateTimeField(null=True)
     attempts = models.PositiveIntegerField(default=0)
     remote_id = models.CharField(max_length=120, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    Q(operation="update_contact", enrollment__isnull=True, work__isnull=True,
+                      scoped_company__isnull=False, contact__isnull=False)
+                    | (~Q(operation="update_contact") & Q(enrollment__isnull=False, scoped_company__isnull=True,
+                                                         contact__isnull=True))
+                ),
+                name="outbox_scope_matches_operation",
+            ),
+        ]
 
 
 class SimulatedApolloWrite(Record):

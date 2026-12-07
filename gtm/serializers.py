@@ -20,6 +20,7 @@ class StartSerializer(serializers.Serializer):
 class OutcomeSerializer(StartSerializer):
     outcome = serializers.ChoiceField(choices=OUTCOMES)
     requested_at = serializers.DateTimeField(required=False, allow_null=True)
+    notes = serializers.CharField(required=False, allow_blank=True, max_length=10000)
 
 
 class CompanySummarySerializer(serializers.ModelSerializer):
@@ -62,6 +63,8 @@ class WorkItemSerializer(serializers.ModelSerializer):
             return None
 
     def get_reason(self, item):
+        if "reasons" in self.context:
+            return self.context["reasons"][item.pk]
         if item.reason or item.state not in (WorkItem.State.PENDING, WorkItem.State.READY):
             return item.reason
         return work_reason(item, self.context["at"], require_window=True)
@@ -131,7 +134,10 @@ class FeedSerializer(serializers.ModelSerializer):
 
 
 class ActionSerializer(serializers.ModelSerializer):
-    company = serializers.CharField(source="enrollment.company.name")
+    company = serializers.SerializerMethodField()
+
+    def get_company(self, action):
+        return (action.scoped_company or action.enrollment.company).name
     state_label = serializers.CharField(source="get_state_display")
 
     class Meta:

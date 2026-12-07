@@ -1,10 +1,13 @@
 from django.contrib import admin
-from django.urls import path
+from django.urls import include, path
 
 from gtm import api
 from gtm.frontend import workspace_shell
 
 urlpatterns = [
+    path("api/crm/", include("gtm.crm.urls")),
+    path("crm/<str:section>/", workspace_shell, name="crm-tab"),
+    path("crm/", workspace_shell, name="crm"),
     path("api/session/", api.SessionAPI.as_view(), name="api-session"),
     path("api/today/", api.TodayAPI.as_view(), name="api-today"),
     path("api/pipeline/", api.PipelineAPI.as_view(), name="api-pipeline"),

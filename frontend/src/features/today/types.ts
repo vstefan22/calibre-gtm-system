@@ -1,0 +1,39 @@
+import type { Page, Touch } from '../../shared/types'
+
+export type Summary = { queued: number; completed: number; held: number; target: number }
+export type Work = {
+  id: string
+  channel: 'call' | 'linkedin'
+  company_id: string
+  company: string
+  buyer: string
+  role: string
+  offer: string
+  evidence: string
+  due_at: string
+  local_zone: string | null
+  email_sent_at: string | null
+  state: 'ready' | 'pending' | 'started' | 'held' | 'done'
+  state_label: string
+  reason: string
+  start_key: string
+  outcome_key: string
+  outcomes: { value: string; label: string }[]
+  outcome: string
+}
+export type TodayData = {
+  at: string
+  selected: string
+  summary: Summary
+  work: Work[]
+  replies: Touch[]
+  page: Page | null
+}
+export type WorkUpdate = { work: Work; summary: Summary; notice: string }
+
+
+export type StartPayload = { key: string }
+export type OutcomePayload = StartPayload & { outcome: string; requested_at: string | null }
+export type WorkAction =
+  | ({ kind: 'start' } & StartPayload)
+  | ({ kind: 'outcome' } & OutcomePayload)

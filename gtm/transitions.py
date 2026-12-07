@@ -55,7 +55,7 @@ def enforce_holds(company, at):
         if relationship_reason(company, enrollment.slot, "email", at):
             stop_enrollment(enrollment)
     for item in WorkItem.objects.filter(message__enrollment__company=company).exclude(
-        state__in=[WorkItem.State.DONE, WorkItem.State.HELD],
+        state__in=[WorkItem.State.DONE, WorkItem.State.HELD, WorkItem.State.REMOTE_DONE, WorkItem.State.REMOVED],
     ).select_related("message__enrollment__slot__contact"):
         slot = item.message.enrollment.slot
         if reason := relationship_reason(company, slot, item.channel, at):
@@ -121,6 +121,6 @@ def finish_for_handoff(enrollment, update):
     if update.kind in ("referral", "hard_bounce") and enrollment.remote_id:
         enqueue("stop", enrollment)
     for item in WorkItem.objects.filter(message__enrollment=enrollment).exclude(
-        state__in=[WorkItem.State.DONE, WorkItem.State.HELD],
+        state__in=[WorkItem.State.DONE, WorkItem.State.HELD, WorkItem.State.REMOTE_DONE, WorkItem.State.REMOVED],
     ):
         cancel_work(item, "Cadence ended")

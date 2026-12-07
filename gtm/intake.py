@@ -132,8 +132,15 @@ def screen(evidence, reason="import", round_number=0):
     )[0]
 
 
+CURRENT_SCREEN_ORDER = ("-evidence__observed_at", "-created_at")
+
+
+def current_import_screens():
+    return Screening.objects.filter(reason="import", version=VERSION)
+
+
 def latest_screen(company):
-    return company.screenings.filter(reason="import", version=VERSION).order_by("-evidence__observed_at", "-created_at").first()
+    return current_import_screens().filter(company=company).select_related("evidence").order_by(*CURRENT_SCREEN_ORDER).first()
 
 
 def latest_evidence(company):

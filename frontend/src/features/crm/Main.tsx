@@ -1,0 +1,207 @@
+import { Alert, Button, Checkbox, MenuItem, Stack, TableCell, TableRow, TextField, Typography } from '@mui/material'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { DataTable, EmptyRow, Pagination } from '../../shared/ui'
+import { crmList, crmQuery, useCrmWrite } from './api'
+import { ImportPanel } from './ImportPanel'
+import type { Detail, Fields, Personalization, Prospect } from './types'
+import { Facts, Filters, QueryStatus, RecordDrawer, TextForm, WriteMessage, display, title } from './ui'
+
+const prospectFields = ['company_label','contact_name','linkedin','linkedin_status','personalization','buyer_role','email','website',
+  'campaign','positioning','industry','employee_count','country','annual_spend','phone','software','icp_fit','spend_evidence',
+  'disqualification_reason','notes','buyer_zone','next_action','next_action_date']
+const actions: Record<string, {label: string; values?: string[]; channels?: string[]}> = {
+  initialize: {label: 'Initialize lead'},
+  status: {label: 'Edit status / Convert', values: ['New','Active Outreach','Engaged','Converted to Opportunity','Disqualified','Paused']},
+  outbound: {label: 'Log outbound touch', channels: ['Email','Other']},
+  phone: {label: 'Log phone disposition', values: ['No connection','Voicemail','Meeting booked','Slight interest / send email','Negative','DNC','Callback','Wrong number','Other']},
+  linkedin: {label: 'Log LinkedIn action', values: ['request','request_with_note','accepted','opening','follow_up','inmail']},
+  reply: {label: 'Log reply', values: ['Positive','Neutral','Referral','Negative','Other'], channels: ['Email','Phone','LinkedIn','Other']},
+  opt_out: {label: 'Log opt-out', channels: ['Email','Phone','LinkedIn']},
+  meeting: {label: 'Log meeting', values: ['Meeting Booked','Meeting Held','Meeting No-show','Meeting Cancelled']},
+}
+
+export function Main() {
+  const { search } = useLocation()
+  const [params, setParams] = useSearchParams()
+  const [panel, setPanel] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const data = useQuery(crmList<Prospect>('prospects', search))
+  const write = useCrmWrite()
+  function open(id: string) {
+    const next = new URLSearchParams(params)
+    if (id) next.set('prospect', id)
+    else next.delete('prospect')
+    setParams(next)
+  }
+  return <>
+    <Stack direction="row" flexWrap="wrap" spacing={1} mb={2}>
+      <Button onClick={() => setPanel('new')}>New lead</Button>
+      <Button variant="outlined" onClick={() => setPanel('import')}>Import preview</Button>
+      <Button variant="outlined" disabled={!selected.length || write.isPending}
+        onClick={() => write.mutate({ path: 'initialize/', data: { key: crypto.randomUUID(), ids: selected } })}>Initialize selected</Button>
+      <Button variant="outlined" disabled={!selected.length} onClick={() => setPanel('personalization')}>Preview selected personalization</Button>
+      <Button variant="outlined" component={Link} to="/">Open Today</Button>
+    </Stack>
+    <WriteMessage error={write.error} ok={write.isSuccess ? 'Selected prospects initialized.' : undefined}/>
+    <Filters names={['q','campaign','status','next_action','date','role','experiment','country']}/>
+    {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
+      <DataTable columns={['Select','Company','Contact','Status','Next action','Due','Campaign','Role','Country','Experiment']}>
+        {data.data.rows.length ? data.data.rows.map(p => <TableRow key={p.id}>
+          <TableCell><Checkbox slotProps={{input:{'aria-label': 'Select '+p.company_label+' '+p.contact_name}}}
+            checked={selected.includes(p.id)} onChange={(_, checked) => setSelected(ids => checked ? [...ids,p.id] : ids.filter(id => id !== p.id))}/></TableCell>
+          <TableCell><Button variant="text" onClick={() => open(p.id)}>{p.company_label}</Button></TableCell>
+          <TableCell>{display(p.contact_name)}</TableCell><TableCell>{display(p.status)}</TableCell>
+          <TableCell>{display(p.next_action)}</TableCell><TableCell>{display(p.next_action_date)}</TableCell>
+          <TableCell>{display(p.campaign)}</TableCell><TableCell>{display(p.buyer_role)}</TableCell>
+          <TableCell>{display(p.country)}</TableCell><TableCell>{display(p.test)}</TableCell>
+        </TableRow>) : <EmptyRow columns={10}>No matching prospects.</EmptyRow>}
+      </DataTable><Pagination page={data.data.page}/>
+    </>}
+    {params.get('prospect') && <ProspectDetail key={params.get('prospect')} id={params.get('prospect')!} close={() => open('')}/>}
+    {panel === 'import' && <RecordDrawer label="CRM import preview" close={() => setPanel('')}><ImportPanel/></RecordDrawer>}
+    {panel === 'new' && <RecordDrawer label="New lead" close={() => setPanel('')}><EditLead close={id => {setPanel(''); open(id)}}/></RecordDrawer>}
+    {panel === 'personalization' && <RecordDrawer label="Selected personalization" close={() => setPanel('')}>
+      <PersonalizationPanel ids={selected}/></RecordDrawer>}
+  </>
+}
+
+function EditLead({ prospect, close }: { prospect?: Prospect; close: (id: string) => void }) {
+  const write = useCrmWrite<{prospect: string}>()
+  const [autolog, setAutolog] = useState(Boolean(prospect?.linkedin_autolog))
+  const [sent, setSent] = useState(false)
+  const fields = prospect ? prospectFields : ['company_label','contact_name','website','email','campaign','buyer_role','country','notes']
+  return <Stack>
+    <WriteMessage error={write.error}/>
+    {prospect && <>
+      <label><Checkbox checked={autolog} onChange={(_, checked) => setAutolog(checked)}/>Enable first LinkedIn URL legacy logging</label>
+      {autolog && <label><Checkbox checked={sent} onChange={(_, checked) => setSent(checked)}/>I already sent this connection request</label>}
+    </>}
+    <TextForm fields={fields} values={prospect} pending={write.isPending} submit={changes => write.mutate({
+      path: prospect ? `prospects/${prospect.id}/` : 'prospects/',
+      data: { key: crypto.randomUUID(), changes: {...changes, ...(prospect ? {linkedin_autolog: autolog} : {})}, connection_sent: sent },
+    }, {onSuccess: data => close(data.prospect)})}/>
+  </Stack>
+}
+
+function ProspectDetail({ id, close }: { id: string; close: () => void }) {
+  const [mode, setMode] = useState('')
+  const detail = useQuery(crmQuery<Detail>(`prospects/${id}/`))
+  const prospect = detail.data
+  return <RecordDrawer label={prospect?.company_label ?? 'Prospect'} close={close}>
+    {!prospect ? <QueryStatus error={detail.error} retry={() => void detail.refetch()}/> : <>
+      <Stack direction="row" flexWrap="wrap" gap={1} mb={2}>
+        {[['action','Log or convert'],['edit','Edit lead'],['ai','Reviewed AI import'],['personalization','Personalization sync']].map(([value,label]) =>
+          <Button key={value} variant={mode===value ? 'contained' : 'outlined'} onClick={() => setMode(mode===value ? '' : value)}>{label}</Button>)}
+      </Stack>
+      {mode === 'action' && <ActionPanel id={id}/>}
+      {mode === 'edit' && <EditLead prospect={prospect} close={() => setMode('')}/>}
+      {mode === 'ai' && <AIReview prospect={prospect}/>}
+      {mode === 'personalization' && <PersonalizationPanel ids={[id]}/>}
+      {!prospect.company && <Alert severity="warning">Company identity needs review.</Alert>}
+      <Facts data={prospect} omit={['id','company','contact','company_label']}/>
+      <Typography variant="h6" mt={2}>Recent activity</Typography>
+      <Button component={Link} to={`/crm/activity/?q=${encodeURIComponent(prospect.company_label)}`}>Open Activity Log</Button>
+      {prospect.activity.map(event => <div key={event.id}>{event.date ?? 'Unknown date'} · {event.kind} · {event.detail}</div>)}
+      <Typography variant="h6" mt={2}>Opportunities</Typography>
+      {prospect.opportunities.length ? prospect.opportunities.map(deal => <div key={deal.id}>
+        <Link to={`/crm/opportunities/?deal=${deal.id}`}>{deal.company_label} · {deal.stage}</Link>
+      </div>) : <p>No linked opportunity.</p>}
+      <Typography variant="h6" mt={2}>Task and personalization sync</Typography>
+      <Link to="/">Open Today</Link>
+      {prospect.task_sync.map(task => <div key={task.id}>
+        {task.state === 'remote_done' ? 'Completed in Apollo · outcome unknown' : task.state} · {task.remote_id || 'Pending remote ID'} · {task.outcome || 'No operator outcome'}
+      </div>)}
+      {prospect.personalization_sync.map(sync => <div key={sync.id}>Personalization · {sync.state} · {sync.attempts} attempts · simulated</div>)}
+      <SourceEvidence id={id}/>
+    </>}
+  </RecordDrawer>
+}
+
+export function SourceEvidence({id}: {id: string}) {
+  const [open, setOpen] = useState(false)
+  const source = useQuery({...crmQuery<unknown[]>(`import/source/${id}/`), enabled: open})
+  return <Stack alignItems="flex-start" mt={2}>
+    <Button variant="outlined" onClick={() => setOpen(!open)}>{open ? 'Hide source rows' : 'Show source rows'}</Button>
+    {open && (source.data ? <pre style={{whiteSpace:'pre-wrap', overflowWrap:'anywhere'}}>{source.data.length ? JSON.stringify(source.data,null,2) : 'No imported source row.'}</pre>
+      : <QueryStatus error={source.error} retry={() => void source.refetch()}/>)}
+  </Stack>
+}
+
+function ActionPanel({id}: {id: string}) {
+  const [action, setAction] = useState('initialize')
+  const write = useCrmWrite<{deal: string | null}>()
+  const {values, channels} = actions[action]
+  return <Stack component="form" gap={1.5} mb={3} onSubmit={event => {
+    event.preventDefault()
+    if (write.isPending) return
+    const fields = Object.fromEntries(new FormData(event.currentTarget).entries())
+    if (!fields.date) delete fields.date
+    if (!fields.occurred_at) delete fields.occurred_at
+    write.mutate({path:`prospects/${id}/action/`,data:{key:crypto.randomUUID(),action,...fields}})
+  }}>
+    <TextField select label="CRM action" value={action} onChange={e => setAction(e.target.value)}>
+      {Object.entries(actions).map(([key, info]) => <MenuItem key={key} value={key}>{info.label}</MenuItem>)}
+    </TextField>
+    <Stack key={action} gap={1.5}>
+      {values && <TextField select name="value" label="Disposition or status" defaultValue={values[0]}>
+        {values.map(value => <MenuItem key={value} value={value}>{title(value)}</MenuItem>)}
+      </TextField>}
+      {channels && <TextField select name="channel" label="Channel" defaultValue={channels[0]}>
+        {channels.map(value => <MenuItem key={value} value={value}>{value}</MenuItem>)}
+      </TextField>}
+      {['phone','meeting'].includes(action) && <TextField name="date" type="date" label="Meeting, callback or next-action date" slotProps={{inputLabel:{shrink:true}}}/>}
+      {action === 'meeting' && <TextField select name="next_action" label="Agreed next action" defaultValue="">
+        {['','Connect','Reach Out','Follow Up','Book a meeting','Attend a meeting','Close a deal','No Action'].map(a => <MenuItem key={a} value={a}>{a || 'No new action chosen'}</MenuItem>)}
+      </TextField>}
+      {['phone','outbound','reply','linkedin','meeting'].includes(action) &&
+        <TextField name="occurred_at" type="datetime-local" label="Actual time in Amsterdam (optional)" slotProps={{inputLabel:{shrink:true}}}/>}
+      {['outbound','linkedin','reply'].includes(action) && <TextField name="text" label="Exact message or reply text" multiline/>}
+      {action === 'linkedin' && <TextField name="variant" label="Message variant"/>}
+      <TextField name="notes" label={action==='reply' ? 'Notes / source for Other' : 'Notes'} multiline/>
+    </Stack>
+    <Button type="submit" disabled={write.isPending}>Record action</Button>
+    <WriteMessage error={write.error} ok={write.isSuccess ? 'Action recorded.' : undefined}/>
+    {write.data?.deal && <Link to={`/crm/opportunities/?deal=${write.data.deal}`}>Open linked opportunity</Link>}
+  </Stack>
+}
+
+function AIReview({prospect}: {prospect: Prospect}) {
+  const [text, setText] = useState('')
+  const [problem, setProblem] = useState('')
+  const reviewed = useCrmWrite<{preview?: boolean; fields: string[]}>()
+  function send(apply: boolean) {
+    setProblem('')
+    try {
+      reviewed.mutate({path:'ai-review/',data:{key:crypto.randomUUID(),id:prospect.id,company_id:prospect.company,
+        changes:JSON.parse(text),apply}})
+    } catch {setProblem('Provide a JSON list of reviewed field, expected and value entries.')}
+  }
+  return <Stack gap={1} mb={2}>
+    <TextField multiline minRows={3} label="Reviewed change list" value={text} onChange={event => {setText(event.target.value); reviewed.reset()}}
+      helperText='Each entry needs field, expected and value. Actual activity and financial fields cannot be written here.'/>
+    <Button onClick={() => send(false)} disabled={!text || reviewed.isPending}>Validate preview</Button>
+    <Button onClick={() => send(true)} disabled={!reviewed.data?.preview || reviewed.isPending}>Apply reviewed changes</Button>
+    {problem && <Alert severity="error">{problem}</Alert>}
+    <WriteMessage error={reviewed.error} ok={reviewed.data ? (reviewed.data.preview ? 'Validated fields: ' : 'Applied fields: ') + reviewed.data.fields.join(', ') : undefined}/>
+  </Stack>
+}
+
+function PersonalizationPanel({ids}: {ids: string[]}) {
+  const previews = useQueries({queries:ids.map(id => crmQuery<Personalization>(`prospects/${id}/personalization/`))})
+  const write = useCrmWrite<{results:{id:string;status:string;reason?:string}[]}>()
+  const selections = previews.flatMap((preview,index) => preview.data?.preview_token && !preview.data.already_synced ?
+    [{id:ids[index],preview_token:preview.data.preview_token}] : [])
+  return <Stack gap={1} mb={2}>
+    <Alert severity="info">Updates only the approved field on matching saved Apollo contacts. Preview uses the simulator.</Alert>
+    {previews.map((preview,index) => <div key={ids[index]}>
+      {preview.isPending ? 'Checking saved contact…' : preview.data?.reason || (preview.data?.already_synced ? 'Already synchronized' : `Ready · ${preview.data?.field ?? 'Check failed'}`)}
+    </div>)}
+    <Button disabled={!selections.length || write.isPending} onClick={() => write.mutate({
+      path:'apollo/personalization/',data:{key:crypto.randomUUID(),selections},
+    })}>Approve simulated sync</Button>
+    <WriteMessage error={write.error}/>
+    {write.data?.results.map(result => <div key={result.id}>{result.status} {result.reason}</div>)}
+  </Stack>
+}

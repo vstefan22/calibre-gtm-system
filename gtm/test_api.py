@@ -4,8 +4,10 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from .fixtures import fit_pass, prebuilt_pass, row
@@ -122,6 +124,54 @@ class WorkspaceAPITests(TestCase):
         self.assertEqual(
             TouchEvent.objects.get(kind="follow_up_requested").details["due_at"], "2026-12-08T10:00:00+01:00",
         )
+
+    def test_outcome_replay_must_match_task_and_saved_follow_up_date(self):
+        self.signed_in()
+        work = self.client.get(reverse("api-today")).json()["work"][0]
+        key = self.post_action("start", {"key": work["start_key"]}).json()["work"]["outcome_key"]
+        data = {"key": key, "outcome": "follow_up", "requested_at": "2026-12-08T10:00"}
+        self.assertEqual(self.post_action("outcome", data).status_code, 200)
+        same_in_utc = {**data, "requested_at": "2026-12-08T09:00:00Z"}
+        self.assertEqual(self.post_action("outcome", same_in_utc).status_code, 200)
+        self.assertEqual(self.post_action("outcome", {**data, "requested_at": "2026-12-08T11:00"}).status_code, 409)
+        other_key = f"outcome:{uuid4()}:2"
+        original = TouchEvent.objects.get(kind="manual_outcome")
+        TouchEvent.objects.create(
+            key=f"work:{other_key}", company=original.company, contact=original.contact, message=original.message,
+            occurred_at=NOW, kind="manual_outcome", details={"outcome": "follow_up"},
+        )
+        self.assertEqual(self.post_action("outcome", {**data, "key": other_key}).status_code, 409)
+        self.assertEqual(TouchEvent.objects.get(kind="follow_up_requested").details["due_at"], "2026-12-08T10:00:00+01:00")
+        self.assertEqual(OutboxAction.objects.filter(operation="complete", work=self.item).count(), 1)
+
+    def test_queue_and_pipeline_query_counts_do_not_grow_per_row(self):
+        self.signed_in()
+        routes = [reverse("api-today"), reverse("api-pipeline")]
+        first = []
+        for url in routes:
+            with CaptureQueriesContext(connection) as captured:
+                self.assertEqual(self.client.get(url).status_code, 200)
+            first.append(len(captured))
+
+        import_batch([row(f"query-studio-{i}") for i in range(7)], NOW - timedelta(days=1), "query-studios")
+        run_worker(NOW - timedelta(hours=5))
+        for enrollment in Enrollment.objects.exclude(pk=self.item.message.enrollment_id):
+            SimulatedApolloUpdate.objects.create(
+                provider_id=f"query-send-{enrollment.pk}", revision=1, enrollment=enrollment,
+                kind="sent", occurred_at=NOW - timedelta(hours=4),
+            )
+        run_worker(NOW)
+        Hold.objects.create(company=self.item.message.enrollment.company, reason="Review the buyer reply")
+
+        for url, count in zip(routes, first, strict=True):
+            with CaptureQueriesContext(connection) as captured:
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["page"]["count"], 8)
+            self.assertEqual(len(captured), count, url)
+        queue = self.client.get(routes[0]).json()["work"]
+        self.assertEqual(next(work for work in queue if work["id"] == str(self.item.pk))["reason"], "Review the buyer reply")
+        self.assertEqual(sum(not work["reason"] for work in queue), 7)
 
     def test_pipeline_company_operations_and_empty_filters(self):
         self.signed_in()

@@ -1,23 +1,25 @@
 import { useEffect } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
-import { useResource } from './api'
-import type { CompanyData } from './contracts'
-import { capitalize, eventTime, LoadError, Loading, shortDate } from './ui'
+import { useQuery } from '@tanstack/react-query'
+import { messageFor } from '../../shared/http'
+import { capitalize, eventTime, LoadError, Loading, shortDate } from '../../shared/ui'
+import { companyQuery } from './queries'
 
 export function Company() {
   const { companyId } = useParams()
   const { hash } = useLocation()
-  const info = useResource<CompanyData>('/api/companies/' + encodeURIComponent(companyId ?? '') + '/')
-  const company = info.result
+  const info = useQuery(companyQuery(companyId ?? ''))
+  const company = info.data
 
   useEffect(() => {
     if (company && hash === '#screening') document.getElementById('screening')?.scrollIntoView()
   }, [company, hash])
 
-  if (info.error) return <><Link to="/pipeline/">Back to Pipeline</Link><LoadError error={info.error} retry={info.retry} /></>
+  if (!company && info.error) return <><Link to="/pipeline/">Back to Pipeline</Link><LoadError error={messageFor(info.error, 'Could not load the company.')} retry={() => void info.refetch()}/></>
   if (!company) return <Loading message="Loading company…"/>
 
   return <>
+    {info.error && <LoadError error="Showing the last loaded company. Refresh failed." retry={() => void info.refetch()}/>}
     <header className="page-head"><Link to="/pipeline/">Back to Pipeline</Link>
       <h1>{company.name}</h1><p>{company.domain} · {company.country || 'HQ unknown'}</p>
     </header>

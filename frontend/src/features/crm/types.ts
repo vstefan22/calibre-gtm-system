@@ -1,0 +1,38 @@
+import type { Page } from '../../shared/types'
+
+export type Value = string | number | boolean | null
+export type Fields = Record<string, Value>
+export type Prospect = Fields & {
+  id: string; company: string | null; contact: string | null; company_label: string
+  contact_name: string; campaign: string; status: string; next_action: string; next_action_date: string | null
+}
+export type Event = Fields & {
+  id: string; company_label: string; contact_name: string; kind: string; date: string | null; source: string
+  prospect: string | null; deal: string | null
+}
+export type Deal = Fields & { id: string; company_label: string; stage: string }
+export type Experiment = Omit<Fields, 'eligible_campaigns' | 'manual'> & {
+  id: string; code: string; status: string; primary_metric: string
+  eligible_campaigns: string[]; manual: Fields
+}
+export type Detail = Prospect & {
+  activity: Event[]; opportunities: Deal[]
+  task_sync: Array<{id: string; state: string; remote_id: string | null; outcome: string}>
+  personalization_sync: Array<{id: string; state: string; attempts: number}>
+}
+export type DealDetail = Deal & { history: Event[]; next_actions: {next_action: string; next_action_date: string | null}[] }
+export type ExperimentDetail = Experiment & {
+  eligible: number | null; supported: boolean
+  arms: Record<'A' | 'B', {assigned: number; exposed: number; mature: number | null; converted: number | null;
+    rate: number | null; cohort: {company: string; variant: string; exposed: string | null; cutoff: string | null; reason: string}[]}>
+}
+export type List<T> = { rows: T[]; page: Page }
+export type Section = {
+  code: string; title: string; grain: string; timestamp: string; predicate: string; version: string
+  validation: string; limits: string[]; rows: Fields[]; comparators: Record<string, unknown>[]; drilldown: string
+}
+export type Report = {
+  tabs: Record<string, Record<string, number>>; snapshot: string; dry_run: boolean; replay?: boolean
+  issues: {gid: string; row: number; message: string}[]
+}
+export type Personalization = { status: string; reason?: string; preview_token?: string; field?: string; contact_id?: string; already_synced?: boolean }

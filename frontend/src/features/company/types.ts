@@ -1,0 +1,13 @@
+import type { Touch } from '../../shared/types'
+import type { CompanySummary } from '../pipeline/types'
+
+export type CompanyData = CompanySummary & {
+  routing: string
+  roster: { id: string; name: string; rank: number; role: string; ended_at: string | null; verified_at: string }[]
+  screens: {
+    id: string; reason: string; version: string; current: boolean; observed_at: string
+    excerpt: string; url: string; source: string; source_key: string
+    offers: { code: string; label: string; status: string; checks: { code: string; label: string; status: string }[] }[]
+  }[]
+  events: Touch[]
+}

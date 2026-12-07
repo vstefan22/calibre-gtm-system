@@ -52,7 +52,9 @@ Start Django on port 8000, then run `npm --prefix frontend run dev` in another t
 python manage.py check
 python manage.py makemigrations --check --dry-run
 python manage.py test
+npm --prefix frontend run lint
 npm --prefix frontend run typecheck
+npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
@@ -66,4 +68,4 @@ PGDATABASE=calibre_replay python manage.py verify_preview
 
 For stored preview evidence from an older screening version, `python manage.py rescreen` appends current results while retaining screening history and opening assignments.
 
-See the [migration and API map](docs/react-migration.md), [implementation progress](docs/implementation-progress.md) and [Apollo validation checklist](docs/apollo-tenant-validation.md).
+See the [code quality notes](docs/code-quality.md), [migration and API map](docs/react-migration.md), [implementation progress](docs/implementation-progress.md) and [Apollo validation checklist](docs/apollo-tenant-validation.md).

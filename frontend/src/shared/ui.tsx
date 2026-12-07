@@ -1,12 +1,27 @@
+import { Alert, Button, LinearProgress, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material'
+import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import type { Page } from './contracts'
+import type { Page } from './types'
 
 export function Loading({ message = 'Loading workspace…' }: { message?: string }) {
-  return <p role="status">{message}</p>
+  return <div role="status"><p>{message}</p><LinearProgress aria-label={message}/></div>
 }
 
 export function LoadError({ error, retry }: { error: string; retry: () => void }) {
-  return <div role="alert" className="feedback"><p>{error}</p><button onClick={retry}>Try again</button></div>
+  return <Alert severity="error" action={<Button variant="outlined" color="inherit" onClick={retry}>Try again</Button>}>{error}</Alert>
+}
+
+export function DataTable({ columns, children, className }: { columns: string[]; children: ReactNode; className?: string }) {
+  return <TableContainer className="table-wrap">
+    <Table className={className}>
+      <TableHead><TableRow>{columns.map(label => <TableCell scope="col" key={label}>{label}</TableCell>)}</TableRow></TableHead>
+      <TableBody>{children}</TableBody>
+    </Table>
+  </TableContainer>
+}
+
+export function EmptyRow({ columns, children }: { columns: number; children: ReactNode }) {
+  return <TableRow><TableCell colSpan={columns}>{children}</TableCell></TableRow>
 }
 
 export function Pagination({ page }: { page: Page }) {

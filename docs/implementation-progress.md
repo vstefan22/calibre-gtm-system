@@ -50,6 +50,12 @@ The DRF Today workflow passed PostgreSQL checks before the UI replacement. In Ch
 
 The committed migration booted from a clean clone using the README, with a fresh virtual environment, a locked npm install and PostgreSQL 17. Django applied all migrations, loaded 71 synthetic companies and 63 ready calls, found no pending migrations, and passed all 19 final tests. The standalone preview replay passed all cases. TypeScript and the Vite production build passed. The clean build served both static assets, all four operator routes and Django admin. Chrome checked the compiled Pipeline query, Company evidence and roster, and Operations. The existing localhost preview was switched to the React build without reseeding its database. There are no migration blockers. All external activity remains simulated.
 
+## Code quality pass
+
+[Findings and module boundaries](code-quality.md) cover the Today workflow through DRF, its locked outcome service, and simulator completion. The pass fixed incorrect replay recognition and stale frontend queue counts. Today and Pipeline now load eligibility inputs in batches. The existing demonstration data returned 8 SQL queries for a full Today page and 4 for a full Pipeline page, excluding credential lookup. Tests confirm bounded queries as page size grows.
+
+Verification passed with 21 PostgreSQL tests, no pending migrations, frontend lint and type checking, three frontend regression tests, and the Vite production build. Chrome showed the failure for a follow-up without a date and then saved one No answer outcome after a double-click. A separate API replay returned the same outcome. PostgreSQL contained one manual outcome and one confirmed simulated completion, with no invalid follow-up. Read-only checks on the existing preview preserved 71 companies, 142 screens, 64 work items and 70 audit events. All outbound activity stayed simulated.
+
 ## Next executable step
 
 To resume local verification, follow the README and run `python manage.py test`. For the next rollout gate, obtain separately authorized controlled Apollo recipients, the approved offer mappings, copy, sender and tenant access. Then execute the [tenant validation checklist](apollo-tenant-validation.md) and attach redacted fixtures and latency measurements. No live capability has been verified.

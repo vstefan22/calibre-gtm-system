@@ -1,0 +1,74 @@
+import { Alert, Button, Snackbar } from '@mui/material'
+import { useQuery } from '@tanstack/react-query'
+import { lazy, Suspense, useEffect } from 'react'
+import type { ReactNode } from 'react'
+import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { sessionQuery, useSignOut } from '../features/session/queries'
+import { useWorkUi } from '../features/today/workUi'
+import { messageFor } from '../shared/http'
+import { LoadError, Loading } from '../shared/ui'
+
+const Today = lazy(() => import('../features/today/Today').then(module => ({ default: module.Today })))
+const Pipeline = lazy(() => import('../features/pipeline/Pipeline').then(module => ({ default: module.Pipeline })))
+const Company = lazy(() => import('../features/company/Company').then(module => ({ default: module.Company })))
+const Operations = lazy(() => import('../features/operations/Operations').then(module => ({ default: module.Operations })))
+const Login = lazy(() => import('../features/session/Login').then(module => ({ default: module.Login })))
+
+const CRM = lazy(() => import('../features/crm/CRM').then(module => ({ default: module.CRM })))
+
+export function App() {
+  const session = useQuery(sessionQuery)
+  const signOut = useSignOut()
+  const location = useLocation()
+  const notice = useWorkUi(state => state.notice)
+  const dismiss = useWorkUi(state => state.dismiss)
+
+  useEffect(() => {
+    const path = location.pathname
+    const name = path === '/' ? 'Today' : path === '/login/' ? 'Sign in' : path.startsWith('/crm') ? 'CRM' :
+      path === '/operations/' ? 'Operations' : path === '/pipeline/' ? 'Pipeline' : 'Company'
+    document.title = name + ' | Calibre GTM'
+  }, [location.pathname])
+
+  function protectedScreen(screen: ReactNode) {
+    if (session.data?.authenticated) return screen
+    const next = location.pathname + location.search + location.hash
+    return <Navigate to={'/login/?next=' + encodeURIComponent(next)} replace />
+  }
+
+  return <>
+    <header className="masthead">
+      <div className="frame bar">
+        <Link className="brand" to="/">Calibre<span>GTM</span></Link>
+        {session.data?.authenticated && <>
+          <nav aria-label="Workspace">
+            <Link to="/" aria-current={location.pathname === '/' ? 'page' : undefined}>Today</Link>
+            <Link to="/pipeline/" aria-current={location.pathname === '/pipeline/' || location.pathname.startsWith('/companies/') ? 'page' : undefined}>Pipeline</Link>
+            <Link to="/crm/main/" aria-current={location.pathname.startsWith('/crm') ? 'page' : undefined}>CRM</Link>
+            <Link to="/operations/" aria-current={location.pathname === '/operations/' ? 'page' : undefined}>Operations</Link>
+          </nav>
+          <div className="signout"><Button variant="outlined" disabled={signOut.isPending} onClick={() => signOut.mutate()}>Sign out</Button></div>
+        </>}
+        <span className="mode">Synthetic preview</span>
+      </div>
+    </header>
+    <main className="frame">
+      {signOut.error && <Alert severity="error">{messageFor(signOut.error, 'Could not sign out. Try again.')}</Alert>}
+      {session.data?.authenticated && notice &&
+        <Snackbar open anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
+          <Alert variant="filled" severity={notice.severity} onClose={dismiss}>{notice.message}</Alert>
+        </Snackbar>}
+      {session.error ? <LoadError error={messageFor(session.error, 'Could not connect to the workspace.')} retry={() => void session.refetch()}/> :
+       !session.data ? <Loading /> :
+       <Suspense fallback={<Loading/>}><Routes>
+         <Route path="/login/" element={<Login authenticated={session.data.authenticated}/>} />
+         <Route path="/" element={protectedScreen(<Today />)} />
+         <Route path="/pipeline/" element={protectedScreen(<Pipeline />)} />
+         <Route path="/companies/:companyId/" element={protectedScreen(<Company />)} />
+         <Route path="/operations/" element={protectedScreen(<Operations />)} />
+         <Route path="/crm/:section?/" element={protectedScreen(<CRM />)} />
+         <Route path="*" element={protectedScreen(<><h1>Page unavailable</h1><Link to="/">Back to Today</Link></>)} />
+       </Routes></Suspense>}
+    </main>
+  </>
+}

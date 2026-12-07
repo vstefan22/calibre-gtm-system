@@ -2,7 +2,9 @@ from datetime import timedelta
 
 from django.db import transaction
 from django.db.models import Case, IntegerField, Value, When
+from django.db.models.functions import Coalesce
 
+from .crm.apollo import log_sync, prepare_personalization, project_message_event, pull_tasks
 from .eligibility import enrollment_reason, feed_reason, work_reason
 from .models import Company, Enrollment, FeedCoverage, OutboxAction, SimulatedApolloUpdate, WorkItem
 from .planning import schedule
@@ -33,6 +35,7 @@ def ingest_update(update_id, at):
     if update.processed_at:
         return
     apply_message_update(update, company, at)
+    project_message_event(update)
     if update.kind == "scheduled":
         Enrollment.objects.filter(pk=update.enrollment_id, state=Enrollment.State.ACTIVE).update(
             state=Enrollment.State.SCHEDULED,
@@ -42,6 +45,8 @@ def ingest_update(update_id, at):
 
 
 def prepare_action(action, at):
+    if action.operation == "update_contact":
+        return prepare_personalization(action)
     enrollment = action.enrollment
     if action.operation == "enroll":
         if enrollment.state != Enrollment.State.PENDING:
@@ -88,6 +93,8 @@ def confirm(action_id, company_id, remote, at):
     action.remote_id = remote.remote_id
     action.lease_until = None
     action.save(update_fields=["state", "remote_id", "lease_until"])
+    if action.operation in {"update_contact", "complete", "skip"}:
+        log_sync(action, at, "simulated_removed" if remote.status == "deleted" else "simulated_confirmed")
     enrollment = action.enrollment
     if action.operation == "enroll":
         enrollment.remote_id = remote.remote_id
@@ -115,19 +122,19 @@ def reconcile(adapter, at):
         state=State.UNCERTAIN, lease_until=None,
     )
     for action in OutboxAction.objects.filter(state=State.UNCERTAIN).select_related("enrollment"):
-        feed = "tasks" if action.work_id else "enrollments"
+        feed = "contacts" if action.operation == "update_contact" else "tasks" if action.work_id else "enrollments"
         if feed not in adapter.coverage:
             continue
         if remote := adapter.lookup(action):
-            confirm(action.pk, action.enrollment.company_id, remote, at)
+            confirm(action.pk, action.scoped_company_id or action.enrollment.company_id, remote, at)
 
 
 def dispatch(adapter, at):
     candidates = OutboxAction.objects.filter(state=State.QUEUED).annotate(priority=Case(
         When(operation__in=["stop", "skip"], then=Value(0)),
         default=Value(1), output_field=IntegerField(),
-    )).order_by("priority", "created_at")
-    for action_id, company_id in candidates.values_list("pk", "enrollment__company_id"):
+    ), company_id=Coalesce("scoped_company_id", "enrollment__company_id")).order_by("priority", "created_at")
+    for action_id, company_id in candidates.values_list("pk", "company_id"):
         action = claim(action_id, company_id, at)
         if not action:
             continue
@@ -144,6 +151,7 @@ def dispatch(adapter, at):
 def run_worker(at, adapter=None):
     adapter = adapter or SimulatedApollo()
     refresh_events(adapter, at)
+    pull_tasks(adapter, at)
     reconcile(adapter, at)
     schedule(at)
     dispatch(adapter, at)

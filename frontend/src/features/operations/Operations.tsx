@@ -1,13 +1,15 @@
-import { useResource } from './api'
-import type { OperationsData } from './contracts'
-import { capitalize, eventTime, LoadError, Loading } from './ui'
+import { useQuery } from '@tanstack/react-query'
+import { messageFor } from '../../shared/http'
+import { capitalize, eventTime, LoadError, Loading } from '../../shared/ui'
+import { operationsQuery } from './queries'
 
 export function Operations() {
-  const operations = useResource<OperationsData>('/api/operations/')
-  const data = operations.result
+  const operations = useQuery(operationsQuery)
+  const data = operations.data
   return <>
     <header className="page-head"><h1>Operations</h1><p>Apollo activity is simulated in this workspace.</p></header>
-    {operations.error ? <LoadError error={operations.error} retry={operations.retry}/> : !data ? <Loading/> : <>
+    {!data ? (operations.error ? <LoadError error={messageFor(operations.error, 'Could not load Operations.')} retry={() => void operations.refetch()}/> : <Loading/>) : <>
+      {operations.error && <LoadError error="Showing the last loaded Operations data. Refresh failed." retry={() => void operations.refetch()}/>}
       <div className="detail-grid">
         <section>
           <h2>Simulator feed coverage</h2>
