@@ -1,0 +1,26 @@
+# Implementation progress
+
+## Preview complete
+
+All five [implementation milestones](implementation-plan.md) are complete. The [README](../README.md) starts a fresh local PostgreSQL cluster, migrates it, loads the synthetic batch and boots Django on loopback. The app only instantiates the database-backed Apollo simulator.
+
+| Milestone | Verification |
+|---|---|
+| Foundation | PostgreSQL 17 applied all migrations. Django reported zero system check issues and `makemigrations --check --dry-run` reported no pending migrations. |
+| Intake and permanent routing | Three passing tests cover duplicate batches and aliases, immutable assignments, atomic 50/50 pairs with an odd remainder, and Drupal 7 pass, rejection, missing evidence and conflict. |
+| Worker and recovery | Seven passing tests cover 63 US tasks with zero non-US tasks, message revisions, delayed task and enrollment acceptance after opt-out, two-business-day handoff, the three-person pilot rule, preserved suppression on re-entry and fresh executive re-entry under the original offer. |
+| Today and audit views | Four passing tests cover evidence, full-text search, eligibility, stale reply coverage, authentication and CSRF, outcome replay, simulated task completion, and the Operations allocation display. |
+| Fresh boot and HTTP preview | Seeded 71 synthetic companies. Replaying the demo preserved 63 ready calls. Authenticated localhost checks passed for the 50-call target, Start controls, held reply and its reason, the UK pipeline entry, Drupal screening and source evidence, the 1–1 SaaS allocation and the vendored HTMX asset. |
+
+Final verification used Python 3.13, Django 5.2.20 and PostgreSQL 17. All 14 tests passed. The first HTTP smoke caught an enum iteration error in Operations. The correction passed the added regression test and a repeat of the HTTP smoke.
+
+## Preview decisions
+
+- The fixture supplies typed observations and explicitly resolved identities. Registered aliases resolve to the original company. The opening offer is immutable, including on re-import and re-entry. Other offer overlaps without a settled opening offer await review.
+- Four illustrative offer mappings, verified roles and Apollo contact identifiers are synthetic. Rescue remains unmapped for enrollment. The demo uses a fixed clock, a two-hour simulated call delay, weekday 09:00–17:00 contact-local call windows, and Monday–Friday handoff counting. Live mapping, copy, prebuilt scope, call delays, holiday calendars and mailbox budgets remain launch inputs.
+- A substantive reply holds the company and stops simulated work. The out-of-office preview applies a timed local hold and stops affected work. Tenant-specific pause and automatic resumption still need validation. Fresh provider coverage is simulated and independent by feed. An unresolved write stays uncertain until matching simulated readback arrives.
+- The authenticated preview captures outcomes without placing calls or opening real contact channels. Public-source yield, CRM and historical Apollo sync, Sheets mirroring, live buyer notices and the live ramp remain in the approved rollout sequence.
+
+## Next executable step
+
+To resume local verification, follow the README and run `python manage.py test`. For the next rollout gate, obtain separately authorized controlled Apollo recipients, the approved offer mappings, copy, sender and tenant access. Then execute the [tenant validation checklist](apollo-tenant-validation.md) and attach redacted fixtures and latency measurements. No live capability has been verified.

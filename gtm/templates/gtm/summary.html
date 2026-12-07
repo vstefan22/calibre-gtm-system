@@ -1,0 +1,5 @@
+<dl id="work-summary" class="summary" hx-get="/?fragment=summary" hx-trigger="workChanged from:body" hx-swap="outerHTML">
+  <div><dt>Calls in queue</dt><dd>{{ queued }}</dd></div>
+  <div><dt>Calls logged today</dt><dd>{{ completed }} <small>/ 50 target</small></dd></div>
+  <div><dt>Held tasks</dt><dd>{{ held }}</dd></div>
+</dl>

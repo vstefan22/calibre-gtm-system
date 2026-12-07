@@ -1,0 +1,27 @@
+{% extends "gtm/base.html" %}
+{% block content %}
+<header class="page-head"><h1>Today</h1><p>{{ at|date:"l, j F Y" }} · Amsterdam</p></header>
+{% include "gtm/summary.html" %}
+<nav class="filters" aria-label="Work queue">
+  <a {% if selected == 'calls' %}aria-current="page"{% endif %} href="?show=calls">Calls</a>
+  <a {% if selected == 'linkedin' %}aria-current="page"{% endif %} href="?show=linkedin">LinkedIn</a>
+  <a {% if selected == 'replies' %}aria-current="page"{% endif %} href="?show=replies">Replies</a>
+  <a {% if selected == 'held' %}aria-current="page"{% endif %} href="?show=held">Held</a>
+  <a {% if selected == 'done' %}aria-current="page"{% endif %} href="?show=done">Completed</a>
+</nav>
+{% if selected == 'replies' %}
+<div class="table-wrap">
+<table><thead><tr><th>Company</th><th>Contact</th><th>Event</th><th>Received</th></tr></thead><tbody>
+{% for reply in replies %}<tr><td><a href="{% url 'company' reply.company_id %}">{{ reply.company.name }}</a></td><td>{{ reply.contact.name }}</td><td>{{ reply.kind|capfirst }}</td><td>{{ reply.occurred_at|date:"j M, H:i" }}</td></tr>
+{% empty %}<tr><td colspan="4">No replies or opt-outs recorded.</td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% else %}
+<div class="table-wrap">
+<table class="queue"><thead><tr><th scope="col">Buyer</th><th scope="col">Offer and evidence</th><th scope="col">Local due time</th><th scope="col">Next action</th></tr></thead>
+<tbody>{% for row in rows %}{% include "gtm/work_row.html" with item=row.item enrollment=row.enrollment contact=row.contact reason=row.reason notice=row.notice local_due=row.local_due start_key=row.start_key outcome_key=row.outcome_key outcomes=row.outcomes %}
+{% empty %}<tr><td colspan="4">There are no tasks in this queue.</td></tr>{% endfor %}</tbody></table>
+</div>
+{% include "gtm/pagination.html" %}
+{% endif %}
+{% endblock %}

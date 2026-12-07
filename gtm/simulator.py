@@ -1,0 +1,43 @@
+from hashlib import sha256
+
+from django.db import transaction
+
+from .models import SimulatedApolloWrite
+
+
+class UncertainWrite(Exception):
+    pass
+
+
+class SimulatedApollo:
+    """Independent, durable provider state. This adapter cannot make network calls."""
+
+    def __init__(self, delayed_keys=(), coverage=("sends", "replies", "enrollments", "tasks")):
+        self.delayed_keys = set(delayed_keys)
+        self.coverage = set(coverage)
+
+    def perform(self, action):
+        delayed = action.key in self.delayed_keys
+        with transaction.atomic():
+            if action.operation in {"enroll", "create_task"}:
+                remote_id = f"sim-{sha256(action.key.encode()).hexdigest()[:24]}"
+                status = "active"
+            else:
+                target = action.work if action.work_id else action.enrollment
+                remote_id = target.remote_id
+                status = {"stop": "stopped", "skip": "skipped", "complete": "completed"}[action.operation]
+                remote = SimulatedApolloWrite.objects.select_for_update().get(
+                    remote_id=remote_id, operation__in=["enroll", "create_task"],
+                )
+                remote.status = status
+                remote.save(update_fields=["status"])
+            result = SimulatedApolloWrite.objects.create(
+                operation_key=action.key, operation=action.operation, remote_id=remote_id, visible=not delayed,
+                status=status,
+            )
+        if delayed:
+            raise UncertainWrite(action.key)
+        return result
+
+    def lookup(self, action):
+        return SimulatedApolloWrite.objects.filter(operation_key=action.key, visible=True).first()

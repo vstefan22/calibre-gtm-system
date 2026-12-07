@@ -1,0 +1,29 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"allowScriptTags":false,"allowEval":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"409","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+  <title>{% block title %}Today{% endblock %} | Calibre GTM</title>
+  <link rel="stylesheet" href="{% static 'gtm/workspace.css' %}">
+  <script defer src="{% static 'gtm/htmx.min.js' %}"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="frame bar">
+      <a class="brand" href="{% url 'today' %}">Calibre<span>GTM</span></a>
+      {% if user.is_authenticated %}
+      <nav aria-label="Workspace">
+        <a {% if section == 'today' %}aria-current="page"{% endif %} href="{% url 'today' %}">Today</a>
+        <a {% if section == 'pipeline' %}aria-current="page"{% endif %} href="{% url 'pipeline' %}">Pipeline</a>
+        <a {% if section == 'operations' %}aria-current="page"{% endif %} href="{% url 'operations' %}">Operations</a>
+      </nav>
+      <form class="signout" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="quiet">Sign out</button></form>
+      {% endif %}
+      <span class="mode">Synthetic preview</span>
+    </div>
+  </header>
+  <main class="frame">{% block content %}{% endblock %}</main>
+</body>
+</html>
