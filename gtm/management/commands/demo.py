@@ -39,5 +39,5 @@ class Command(BaseCommand):
             password = uuid4().hex
             operator.set_password(password)
             operator.save(update_fields=["password"])
-            self.stdout.write(f"Local sign-in at http://127.0.0.1:8000/login/ with preview / {password}")
+            self.stdout.write(f"Local operator credentials: preview / {password}")
         self.stdout.write(f"Loaded {SourceRun.objects.get(key='calibre-preview').row_count} synthetic companies. {work} calls ready.")
