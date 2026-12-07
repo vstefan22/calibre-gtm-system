@@ -21,11 +21,11 @@
   <h2>Screening and source evidence</h2>
   {% for screen, offers in screens %}
   <article class="evidence">
-    <header><strong>{{ screen.reason|capfirst }} screening</strong> <span class="muted">{{ screen.version }} · evidence observed {{ screen.evidence.observed_at|date:"j M Y" }}</span></header>
+    <header><strong>{% if screen.version != current_version %}Historical screening{% else %}{{ screen.reason|capfirst }} screening{% endif %}</strong> <span class="muted">{{ screen.version }} · evidence observed {{ screen.evidence.observed_at|date:"j M Y" }}</span></header>
     <p>{{ screen.evidence.excerpt }}</p>
     <p class="source-url">{{ screen.evidence.url }}<br><small class="muted">{{ screen.evidence.source_run.source }} · {{ screen.evidence.source_run.key }}</small></p>
     {% for offer, result in offers %}
-      <details>
+      <details{% if screen.version == current_version and forloop.parentloop.first %} open{% endif %}>
         <summary>{{ offer }} <span class="status {{ result.status }}">{{ result.status|capfirst }}</span></summary>
         <ul class="checks">{% for check in result.checks.values %}<li>{{ check.label }} <span class="status {{ check.status }}">{{ check.status|capfirst }}</span></li>{% endfor %}</ul>
       </details>

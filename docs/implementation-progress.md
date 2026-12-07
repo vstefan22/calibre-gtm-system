@@ -36,6 +36,12 @@ The implementation lives on the local `calibre-preview` branch. The handoff veri
 
 Apollo writes, event ingestion, coverage and readback remain simulated. No live tenant capability has been verified. Tenant permissions, controlled recipients, approved copy and mappings, sender and mailbox settings, and measured reply visibility remain live rollout gates.
 
+## Screening policy update
+
+`preview-2` removes the prebuilt workflow-scope check. Current Prebuilt screening checks resolved company identity, company HQ in the four sourcing markets, and evidence naming the target SaaS product. Current screening records list each check in plain language, including the evidence expected for commercial signals and the numerical Rescue thresholds. The commercial observations remain evidence flags supplied by the source fixture. This change introduced no hard revenue, headcount or spend minimum.
+
+Run `python manage.py rescreen` after updating an existing preview database. It evaluates the latest stored evidence without rewriting original screens or opening assignments. Two runs against the local demo produced 71 current screens and retained 71 historical screens. All 17 tests passed, including legacy workflow scope handling and the company screening display.
+
 ## Next executable step
 
 To resume local verification, follow the README and run `python manage.py test`. For the next rollout gate, obtain separately authorized controlled Apollo recipients, the approved offer mappings, copy, sender and tenant access. Then execute the [tenant validation checklist](apollo-tenant-validation.md) and attach redacted fixtures and latency measurements. No live capability has been verified.

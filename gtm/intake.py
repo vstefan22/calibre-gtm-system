@@ -11,26 +11,53 @@ from .models import (
     RosterSlot, Screening, SourceRun,
 )
 
-VERSION = "preview-1"
+VERSION = "preview-2"
 MARKETS = {"US", "GB", "CA", "AU"}
 Result = Screening.Result
-BASICS = {"identity": "Confirmed buying company", "market": "HQ in US, UK, Canada or Australia"}
+BASICS = {
+    "identity": "An independent source confirms which company operates the site, storefront or product.",
+    "market": "The company headquarters is in the United States, United Kingdom, Canada or Australia.",
+}
 RULES = {
     Offer.FIT: {
-        "named_tool": "Named Apollo-reported tool", "footprint": "Plausible commercial footprint",
-        "workflow": "Named replacement workflow", "owner": "Identifiable workflow owner",
+        "named_tool": "Apollo identifies the SaaS tool by name for this company.",
+        "footprint": (
+            "The evidence records a company-specific indicator of spending on the tool or workflow, "
+            "such as a documented paid plan, paid seat count or contract value."
+        ),
+        "workflow": "The evidence names a workflow the company uses that could be investigated for custom replacement.",
+        "owner": "The evidence identifies the person or role responsible for that workflow.",
     },
-    Offer.PREBUILT: {"named_product": "Named product", "in_scope": "Visible workflow in prebuilt scope"},
-    Offer.ADOBE: {"live": "Live storefront", "operator": "Confirmed storefront operator", "adobe": "Adobe Commerce edition"},
+    Offer.PREBUILT: {
+        "named_product": "The evidence identifies the target SaaS product by name for this company.",
+    },
+    Offer.ADOBE: {
+        "live": "The storefront is publicly reachable and operating at the observed URL.",
+        "operator": "The evidence identifies the company operating that storefront.",
+        "adobe": "The evidence identifies the storefront edition as Adobe Commerce.",
+    },
     Offer.DRUPAL: {
-        "live": "Exact live production property", "drupal7": "Direct Drupal 7 marker or current owner documentation",
-        "organization": "Business or organization property", "substantial": "More than a placeholder or contact-only site",
+        "live": "The evidence verifies the live production site or subsite at the final URL after redirects.",
+        "drupal7": "A direct marker or current owner documentation identifies Drupal 7 on that exact site or subsite.",
+        "organization": "The site belongs to a business or organization.",
+        "substantial": "The site contains substantive information beyond a placeholder or contact details.",
     },
     Offer.RESCUE: {
-        "product": "Live product outside Shopify apps", "operator": "Confirmed publisher",
-        "footprint": "Plausible commercial footprint", "owner": "Identifiable buyer",
-        "impact": "Core workflow affected", "current": "Recent concrete failure",
-        "persistent": "Persistent instability with full review coverage",
+        "product": "The publisher operates a live software product outside the Shopify app ecosystem.",
+        "operator": "The evidence identifies the company publishing that specific product.",
+        "footprint": (
+            "The evidence records a commercial signal tied to the product, such as paid plans, "
+            "paying customers or a paid contract."
+        ),
+        "owner": "The evidence identifies a potential buyer for the affected product, such as the founder or product lead.",
+        "impact": "The reported failure affects a core product workflow and identifies what users could not do.",
+        "current": "At least one concrete failure was reported in the 90 days through the evidence date.",
+        "persistent": (
+            "The aggregate rating is 3.7 or lower. Bugs appear in at least 30% of deduplicated written "
+            "1–3-star reviews with complete coverage for the measured window. Concrete failures were "
+            "reported on at least two distinct dates in the last 12 calendar months, including at least "
+            "one date in the last six calendar months."
+        ),
     },
 }
 
@@ -106,7 +133,7 @@ def screen(evidence, reason="import", round_number=0):
 
 
 def latest_screen(company):
-    return company.screenings.filter(reason="import").order_by("-evidence__observed_at", "-created_at").first()
+    return company.screenings.filter(reason="import", version=VERSION).order_by("-evidence__observed_at", "-created_at").first()
 
 
 def latest_evidence(company):
@@ -142,6 +169,17 @@ def allocate():
             OfferAssignment.objects.create(
                 company=company, screening=screening, offer=offer, pair=pair, reason="Balanced SaaS experiment pair",
             )
+
+
+@transaction.atomic
+def rescreen_existing():
+    """Evaluate the latest stored observations under the current rules."""
+    serialize_intake()
+    for company in Company.objects.select_for_update().order_by("pk"):
+        evidence = latest_evidence(company)
+        if evidence:
+            screen(evidence)
+    allocate()
 
 
 @transaction.atomic

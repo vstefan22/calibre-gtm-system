@@ -10,6 +10,8 @@ from gtm.intake import import_batch
 from gtm.models import Enrollment, SimulatedApolloUpdate, SourceRun, WorkItem
 from gtm.worker import run_worker
 
+DEMO_BATCH = "calibre-preview-v2"
+
 
 class Command(BaseCommand):
     help = "Load synthetic screening, routing and Apollo activity, then print a local sign-in URL."
@@ -17,7 +19,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         at = now()
         # The documented clock puts all US tasks inside Monday's New York window.
-        import_batch(demo_rows(), at - timedelta(days=1), "calibre-preview")
+        import_batch(demo_rows(), at - timedelta(days=1), DEMO_BATCH)
         run_worker(at)
         enrollments = Enrollment.objects.filter(round=1, slot__rank=1).select_related("company")
         for enrollment in enrollments:
@@ -40,4 +42,4 @@ class Command(BaseCommand):
             operator.set_password(password)
             operator.save(update_fields=["password"])
             self.stdout.write(f"Local operator credentials: preview / {password}")
-        self.stdout.write(f"Loaded {SourceRun.objects.get(key='calibre-preview').row_count} synthetic companies. {work} calls ready.")
+        self.stdout.write(f"Loaded {SourceRun.objects.get(key=DEMO_BATCH).row_count} synthetic companies. {work} calls ready.")

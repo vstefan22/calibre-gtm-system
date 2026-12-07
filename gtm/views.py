@@ -11,7 +11,7 @@ from django.views.decorators.http import require_POST
 
 from .clock import now
 from .eligibility import campaign_reason, work_reason
-from .intake import latest_screen, preview_route
+from .intake import VERSION, latest_screen, preview_route
 from .models import Company, FeedCoverage, Offer, OfferAssignment, OutboxAction, TouchEvent, WorkItem
 from .workspace import CALL_OUTCOMES, LINKEDIN_OUTCOMES, OUTCOMES, action_key, outcome, start
 
@@ -106,7 +106,7 @@ def company_detail(request, company_id):
     screens = company.screenings.select_related("evidence__source_run").order_by("-created_at")
     labels = dict(Offer.choices)
     return render(request, "gtm/company.html", {
-        "section": "pipeline", "company": company, "assignment": assignment, "routing": routing,
+        "section": "pipeline", "company": company, "assignment": assignment, "routing": routing, "current_version": VERSION,
         "readiness": readiness, "roster": company.roster.select_related("contact").order_by("rank"),
         "screens": [(entry, [(labels[offer], result) for offer, result in entry.results.items()]) for entry in screens],
         "events": company.events.select_related("contact").order_by("-occurred_at")[:20],

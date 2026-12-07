@@ -1,7 +1,16 @@
 import os
+import tomllib
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+try:
+    with (BASE_DIR / ".calibre-local.toml").open("rb") as config:
+        local = tomllib.load(config)
+except FileNotFoundError:
+    local = {}
+
+database = local.get("database", {})
+CALIBRE_PREVIEW_TIME = os.getenv("CALIBRE_PREVIEW_TIME", local.get("preview_time"))
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "calibre-local-synthetic-preview-only")
 DEBUG = True
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "testserver"]
@@ -30,11 +39,11 @@ TEMPLATES = [{
 }]
 DATABASES = {"default": {
     "ENGINE": "django.db.backends.postgresql",
-    "NAME": os.getenv("PGDATABASE", "calibre"),
-    "USER": os.getenv("PGUSER", "calibre"),
+    "NAME": os.getenv("PGDATABASE", database.get("name", "calibre")),
+    "USER": os.getenv("PGUSER", database.get("user", "calibre")),
     "PASSWORD": os.getenv("PGPASSWORD", ""),
-    "HOST": os.getenv("PGHOST", "127.0.0.1"),
-    "PORT": os.getenv("PGPORT", "5432"),
+    "HOST": os.getenv("PGHOST", database.get("host", "127.0.0.1")),
+    "PORT": os.getenv("PGPORT", database.get("port", "5432")),
 }}
 TIME_ZONE = "Europe/Amsterdam"
 USE_TZ = True

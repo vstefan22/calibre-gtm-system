@@ -10,7 +10,7 @@ from django.urls import reverse
 from .calendar import shift_months
 
 from .fixtures import fit_pass, prebuilt_pass, row
-from .intake import import_batch
+from .intake import VERSION, import_batch, latest_screen, rescreen_existing
 from .models import (
     Company, Enrollment, Evidence, ExperimentPair, FeedCoverage, Hold, Message, Offer, OfferAssignment,
     OutboxAction, Reentry, Screening, SimulatedApolloUpdate, SimulatedApolloWrite, Suppression, TouchEvent, WorkItem,
@@ -54,6 +54,48 @@ class IntakeTests(TestCase):
         for pair in ExperimentPair.objects.all():
             self.assertCountEqual(pair.offerassignment_set.values_list("offer", flat=True), [Offer.FIT, Offer.PREBUILT])
         self.assertEqual(ExperimentPair.objects.count(), 3)
+
+    def test_prebuilt_requires_a_named_product_and_ignores_legacy_workflow_scope(self):
+        fit_fail = {Offer.FIT: {"named_tool": False}}
+        import_batch([
+            row("prebuilt-legacy", offers={**fit_fail, Offer.PREBUILT: {"named_product": True, "in_scope": False}}),
+            row("prebuilt-current", offers={**fit_fail, Offer.PREBUILT: prebuilt_pass()}),
+            row("prebuilt-unknown", offers={**fit_fail, Offer.PREBUILT: {}}),
+        ], NOW, "prebuilt-policy")
+        for key in ("prebuilt-legacy", "prebuilt-current"):
+            company = Company.objects.get(identity_key=key)
+            self.assertEqual(company.assignment.offer, Offer.PREBUILT)
+            result = latest_screen(company).results[Offer.PREBUILT]
+            self.assertEqual(result["status"], "pass")
+            self.assertEqual(set(result["checks"]), {"identity", "market", "named_product"})
+        self.assertEqual(
+            Screening.objects.get(company__identity_key="prebuilt-unknown").results[Offer.PREBUILT]["status"],
+            "unknown",
+        )
+
+    def test_re_screen_preserves_earlier_results_and_opening_assignment(self):
+        import_batch([row("existing")], NOW, "existing")
+        company = Company.objects.get()
+        assigned = company.assignment
+        prior = company.screenings.get()
+        evidence = prior.evidence
+        evidence.facts["offers"][Offer.PREBUILT] = {"named_product": True, "in_scope": False}
+        evidence.save(update_fields=["facts"])
+        prior.version = "preview-1"
+        prior.results[Offer.PREBUILT]["checks"]["in_scope"] = {"status": "fail"}
+        prior.save(update_fields=["version", "results"])
+
+        rescreen_existing()
+        rescreen_existing()
+
+        current = latest_screen(company)
+        self.assertEqual(current.version, VERSION)
+        self.assertEqual(current.results[Offer.PREBUILT]["status"], "pass")
+        self.assertNotIn("in_scope", current.results[Offer.PREBUILT]["checks"])
+        self.assertEqual(company.screenings.count(), 2)
+        self.assertEqual(company.screenings.get(version="preview-1").results[Offer.PREBUILT]["status"], "fail")
+        self.assertEqual(OfferAssignment.objects.get(company=company).pk, assigned.pk)
+        self.assertEqual(Evidence.objects.count(), 1)
 
     def test_drupal_content_not_complexity_and_conflicts_are_screened(self):
         facts = dict(live=True, drupal7=True, organization=True, substantial=True)
@@ -260,6 +302,14 @@ class WorkspaceTests(TestCase):
         self.assertContains(response, "Review the buyer reply", status_code=409)
         self.item.refresh_from_db()
         self.assertEqual(self.item.state, "ready")
+
+    def test_company_page_spells_out_current_screening_criteria(self):
+        response = self.client.get(reverse("company", args=[self.item.message.enrollment.company_id]))
+        self.assertContains(response, "company-specific indicator of spending on the tool or workflow")
+        self.assertContains(response, "paid plan, paid seat count or contract value")
+        self.assertContains(response, "identifies the target SaaS product by name for this company")
+        self.assertNotContains(response, "Visible workflow in prebuilt scope")
+        self.assertNotContains(response, "Plausible commercial footprint")
 
     def test_operations_displays_balanced_pairs(self):
         both = {Offer.FIT: fit_pass(), Offer.PREBUILT: prebuilt_pass()}

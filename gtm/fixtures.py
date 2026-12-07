@@ -6,14 +6,14 @@ def fit_pass():
 
 
 def prebuilt_pass():
-    return dict(named_product=True, in_scope=True)
+    return dict(named_product=True)
 
 
 def row(key, country="US", offers=None, roster_size=3):
     domain = f"{key}.example"
     url = f"https://{domain}/company"
     if offers is None:
-        offers = {Offer.FIT: fit_pass(), Offer.PREBUILT: dict(named_product=True, in_scope=False)}
+        offers = {Offer.FIT: fit_pass(), Offer.PREBUILT: dict(named_product=False)}
     roles = ("Workflow lead", "Operations lead", "Founder")
     return {
         "identity_key": key, "name": key.replace("-", " ").title(), "domain": domain, "url": url,

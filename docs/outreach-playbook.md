@@ -26,8 +26,8 @@ Store the original source, exact product or property, operator, date observed, a
 |---|---|
 | **Source** | Use the saved Apollo company searches and named technology filters. Match the company and canonical domain against BuiltWith or a comparable independent source. An official website can verify identity when a free provider lookup is unavailable. Recent case studies and job posts can corroborate evidence. Neither is required. |
 | **Record what was verified** | Store company identity separately from tool detection. If the second source confirms the company only, mark the tool as **Apollo-reported** and use conditional language. If a provider sees a named widget, record the widget as the evidence. Internal adoption, plan, seats, and spend remain separate fields. |
-| **Fit Check** | Require a named workflow that could be investigated for custom replacement, a plausible commercial footprint, and an identifiable workflow owner. Log the spend proxy and its basis. Confirm removable spend, dependencies, and renewal timing in discovery. |
-| **Prebuilt shortlist** | Require the named product and a visible workflow that fits the defined prebuilt scope. Use the campaign to measure buying interest before building. An account can qualify for both offers. Apply the assignment rule in §4. |
+| **Fit Check** | Require a named workflow that could be investigated for custom replacement and identify the person or role responsible for it. Record a company-specific spend indicator with its source, such as a documented paid plan, paid seat count or contract value. Confirm removable spend, dependencies, and renewal timing in discovery. |
+| **Prebuilt shortlist** | Require evidence that identifies the target SaaS product by name for the company. Check company identity and HQ in the four sourcing markets. Use the campaign to measure buying interest before building. An account can qualify for both offers. Apply the assignment rule in §4. |
 
 BuiltWith’s free API reports technology categories and counts. Check named-technology coverage and lookup allowances before making a provider part of the production verification process. [BuiltWith Free API](https://api.builtwith.com/free-api) · [BuiltWith Domain API](https://api.builtwith.com/domain-api) · [Wappalyzer plans](https://www.wappalyzer.com/pricing/)
 
@@ -69,7 +69,7 @@ Search for dated evidence about the exact product. Use Google or Trustpilot revi
 | **Persistent instability** | Proposed pilot rule is a pass on the review-led screen and reports on more than one date in the last **12 months**, with at least one in the last **six months**. No minimum gap, third report, or match on the same defect is required. |
 | **Disposition** | Both signals passing gives priority. One signal can go into a lower-priority evidence queue, with severe recent workflow failures and explicit buyer requests reviewed first. Drop old-only evidence from active sourcing. Fix announcements do not change the result. Evaluate later user reports when they appear. |
 
-Check core workflow impact, commercial plausibility and access to a buyer before release. If active-user count, team size or engineering capacity become hard filters, require actual evidence for each. Download counts and missing Apollo titles leave those facts unknown.
+Before release, identify the affected core workflow and what users could not do, record commercial evidence tied to the product such as paid plans, paying customers or a paid contract, and identify a potential buyer such as the founder or product lead. If active-user count, team size or engineering capacity become hard filters, require actual evidence for each. Download counts and missing Apollo titles leave those facts unknown.
 
 ## 3. Monitor live buyer requests
 
