@@ -1,22 +1,24 @@
 # Calibre GTM preview
 
-This local Django and PostgreSQL preview uses synthetic accounts and a database-backed Apollo simulator. The app has no live outbound adapter or activation switch.
+Calibre uses a React and TypeScript workspace, a Django REST Framework API, and PostgreSQL. Django owns sessions, screening, routing, task transitions and the outbox. The database-backed Apollo simulator handles preview activity. The app has no live outbound adapter or activation switch.
 
-## Start the preview
+## Start from a clean checkout
 
-Use Python 3.13, PostgreSQL 17 command-line tools on PATH and libpq. On Homebrew, add `$(brew --prefix postgresql@17)/bin` to PATH. Run the following from the repository root in one shell.
+Use Python 3.13, PostgreSQL 17 command-line tools and libpq, and Node.js 20.19+ or 22.12+. On Homebrew, add `$(brew --prefix postgresql@17)/bin` to PATH. Run the following in the repository root.
 
 ```sh
 python3.13 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
 
 export CALIBRE_DB_DIR="$(mktemp -d /tmp/calibre-preview.XXXXXX)"
 export PGHOST="$CALIBRE_DB_DIR" PGPORT=55439 PGUSER=calibre PGDATABASE=calibre
 initdb -D "$CALIBRE_DB_DIR" -U "$PGUSER" -A trust --no-locale -E UTF8
 pg_ctl -D "$CALIBRE_DB_DIR" -l "$CALIBRE_DB_DIR/server.log" -o "-h '' -p $PGPORT -k $PGHOST" start
 createdb
-cat > .calibre-local.toml <<EOF
+cat > .calibre-local.toml <<EOF_LOCAL
 preview_time = "2026-12-07T16:00:00+00:00"
 
 [database]
@@ -24,45 +26,37 @@ host = "$PGHOST"
 port = "$PGPORT"
 name = "$PGDATABASE"
 user = "$PGUSER"
-EOF
+EOF_LOCAL
 
 python manage.py migrate
 python manage.py demo
 python manage.py runserver "127.0.0.1:${CALIBRE_PREVIEW_PORT:-8000}"
 ```
 
-Open [the local workspace](http://127.0.0.1:8000/) and sign in with the generated local operator credentials printed by `demo`. If port 8000 is in use, set `CALIBRE_PREVIEW_PORT=8001` before starting Django and open [port 8001](http://127.0.0.1:8001/). If you lose the password, run `python manage.py changepassword preview`. The temporary cluster uses a private Unix socket. The fixed preview clock makes the same simulated Monday and New York calling window available on every run.
+Django serves the React build and API from [one local origin](http://127.0.0.1:8000/). Use the operator credentials printed by `demo`. If port 8000 is occupied, set `CALIBRE_PREVIEW_PORT=8001` and open [port 8001](http://127.0.0.1:8001/). The private PostgreSQL socket and fixed preview clock are stored in the git-ignored `.calibre-local.toml`. Once it exists, ordinary `manage.py` commands work in another terminal after activating the virtual environment.
 
-- **Today** shows 63 actionable calls, the 50-call work target, and one held task with a reply reason. Open **Why this company** for evidence and screening. **Start call** checks current eligibility and opens a simulated action with outcome capture.
-- **Pipeline** shows the UK company, the three SaaS overlap companies and the Drupal examples. Search for `community archive` to inspect the qualifying live legacy subsite and the unfilled third roster slot. The two other Drupal examples are rejected.
-- **Operations** shows the balanced 1–1 SaaS pair, four simulator feed timestamps and unresolved actions when present.
+- **Today** starts with 63 actionable calls, the 50-call target, and one held task with a reply reason. Open **Why this company** before using **Start call** and recording a simulated outcome.
+- **Pipeline** supports evidence search and pagination. Search for `community archive` to inspect the Drupal 7 screen and incomplete roster.
+- **Operations** shows simulator feed timestamps, SaaS allocation, uncertain writes, and pending stops or cancellations.
+- Django’s support [admin](http://127.0.0.1:8000/admin/) uses its existing staff permissions. Use `python manage.py createsuperuser` for an admin account or `python manage.py changepassword preview` to change the local operator password.
 
-`demo` runs the worker through import, enrollment, sent-message updates and a late reply. It can be run again without duplicating companies, screens, tasks or sends. To reconcile a recorded outcome, run `python manage.py runworker`, or leave `python manage.py runworker --loop` running in a second shell. The management command runs only the simulator.
+Run `python manage.py runworker` to reconcile an outcome. Use `python manage.py runworker --loop` for repeated simulator cycles. After stopping Django and the worker, stop the temporary cluster with `pg_ctl -D "$CALIBRE_DB_DIR" stop`.
 
-After stopping Django and the optional worker, shut down the temporary database with `pg_ctl -D "$CALIBRE_DB_DIR" stop`. To verify with the database still running, use:
+## Frontend development
+
+Start Django on port 8000, then run `npm --prefix frontend run dev` in another terminal. Open [Vite](http://127.0.0.1:5173/). Vite proxies `/api/`, `/admin/` and `/static/` to Django under the browser’s origin, so the same Django session and CSRF rules apply. To use a different backend port, set `CALIBRE_API_ORIGIN=http://127.0.0.1:8001` when starting Vite. After editing the frontend, run `npm --prefix frontend run build` and restart Django to serve the new build directly.
+
+## Verify
 
 ```sh
 python manage.py check
 python manage.py makemigrations --check --dry-run
 python manage.py test
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
 ```
 
-### Run management commands in another terminal
-
-Django reads the preview database connection and clock from the git-ignored `.calibre-local.toml` file. After activating the virtual environment in a fresh terminal, use the normal Django commands:
-
-```sh
-. .venv/bin/activate
-python manage.py createsuperuser
-```
-
-Django will prompt for the new account details. This is only needed for Django’s support admin. The operator account created by `demo` can already sign into Today.
-
-If you set up the preview before the file was added, copy your running instance’s socket path into `.calibre-local.toml` using the format above. If you see `role "calibre" does not exist` on port 5432, check that the file exists and that a `PGHOST` or `PGPORT` environment variable is not overriding it.
-
-### Replay acceptance cases
-
-The test runner creates and removes its own PostgreSQL database. To replay the acceptance cases separately, initialize and run a fresh replay database in the same shell with the preview database environment:
+The test runner creates and removes its own PostgreSQL database. The independent rollout replay uses a separate fresh database and the PostgreSQL CLI environment from setup:
 
 ```sh
 createdb calibre_replay
@@ -70,6 +64,6 @@ PGDATABASE=calibre_replay python manage.py migrate
 PGDATABASE=calibre_replay python manage.py verify_preview
 ```
 
-The replay leaves synthetic audit records and requires an empty database. It exercises the service and simulator transitions without invoking the Django tests.
+For stored preview evidence from an older screening version, `python manage.py rescreen` appends current results while retaining screening history and opening assignments.
 
-The approved specifications, [implementation plan](docs/implementation-plan.md), [implementation progress](docs/implementation-progress.md) and [Apollo validation checklist](docs/apollo-tenant-validation.md) describe scope and launch gates.
+See the [migration and API map](docs/react-migration.md), [implementation progress](docs/implementation-progress.md) and [Apollo validation checklist](docs/apollo-tenant-validation.md).

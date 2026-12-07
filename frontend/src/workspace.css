@@ -96,3 +96,5 @@ section + section, .evidence + .evidence { margin-block-start: 1rem; }
   .summary small { display: block; }
   .detail-grid { grid-template-columns: 1fr; }
 }
+button:disabled { cursor: wait; opacity: .7; }
+.feedback { padding: .85rem 1rem; border: 1px solid var(--line); background: var(--paper); }

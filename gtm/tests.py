@@ -1,24 +1,19 @@
 from datetime import datetime, timedelta, timezone
 
-from unittest.mock import patch
-
-from django.contrib.auth import get_user_model
 from django.db import DatabaseError, transaction
-from django.test import Client, TestCase
-from django.urls import reverse
+from django.test import TestCase
 
 from .calendar import shift_months
 
 from .fixtures import fit_pass, prebuilt_pass, row
 from .intake import VERSION, import_batch, latest_screen, rescreen_existing
 from .models import (
-    Company, Enrollment, Evidence, ExperimentPair, FeedCoverage, Hold, Message, Offer, OfferAssignment,
+    Company, Enrollment, Evidence, ExperimentPair, Message, Offer, OfferAssignment,
     OutboxAction, Reentry, Screening, SimulatedApolloUpdate, SimulatedApolloWrite, Suppression, TouchEvent, WorkItem,
 )
 from .planning import schedule
 from .simulator import SimulatedApollo
 from .worker import refresh_events, run_worker
-from .workspace import action_key
 
 NOW = datetime(2026, 12, 7, 16, tzinfo=timezone.utc)
 
@@ -249,79 +244,3 @@ class WorkerTests(TestCase):
         run_worker(NOW)
         self.assertEqual(OfferAssignment.objects.count(), 1)
         self.assertFalse(Enrollment.objects.exists())
-
-
-class WorkspaceTests(TestCase):
-    def setUp(self):
-        import_batch([row("studio")], NOW - timedelta(days=1), "studio")
-        run_worker(NOW - timedelta(hours=5))
-        enrollment = Enrollment.objects.get()
-        send(enrollment, NOW - timedelta(hours=4))
-        run_worker(NOW)
-        self.item = WorkItem.objects.get()
-        self.user = get_user_model().objects.create_user("preview")
-        self.client.force_login(self.user)
-        clock = patch("gtm.views.now", return_value=NOW)
-        clock.start()
-        self.addCleanup(clock.stop)
-
-    def test_workspace_shows_evidence_and_successful_start_and_outcome_replays(self):
-        response = self.client.get(reverse("today"))
-        self.assertContains(response, "Start call")
-        self.assertContains(response, "09:00 EST")
-        self.assertContains(response, "50 target")
-        company = self.item.message.enrollment.company
-        detail = self.client.get(reverse("company", args=[company.pk]))
-        for needle in ("Screening and source evidence", "Free Fit Check", "studio.example/company", "Verified"):
-            self.assertContains(detail, needle)
-        self.assertContains(self.client.get("/pipeline/?q=appointment"), "studio.example")
-
-        started = self.client.post(
-            reverse("work-action", args=[self.item.pk, "start"]), {"key": action_key(self.item, "start")}, HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(started, "Simulation ready")
-        self.item.refresh_from_db()
-        form = {"key": action_key(self.item, "outcome"), "outcome": "no_answer"}
-        url = reverse("work-action", args=[self.item.pk, "outcome"])
-        for _ in range(2):
-            saved = self.client.post(url, form, HTTP_HX_REQUEST="true")
-            self.assertContains(saved, "Outcome saved")
-        self.assertEqual(TouchEvent.objects.filter(kind="manual_outcome").count(), 1)
-        self.assertEqual(TouchEvent.objects.filter(kind="actual_call").count(), 1)
-        run_worker(NOW)
-        self.assertEqual(SimulatedApolloWrite.objects.get(operation="create_task").status, "completed")
-
-    def test_start_rechecks_feed_coverage_and_reports_hold(self):
-        FeedCoverage.objects.filter(feed="replies").delete()
-        url = reverse("work-action", args=[self.item.pk, "start"])
-        form = {"key": action_key(self.item, "start")}
-        response = self.client.post(url, form, HTTP_HX_REQUEST="true")
-        self.assertContains(response, "Waiting for fresh replies coverage", status_code=409)
-        Hold.objects.create(company=self.item.message.enrollment.company, reason="Review the buyer reply")
-        response = self.client.post(url, form, HTTP_HX_REQUEST="true")
-        self.assertContains(response, "Review the buyer reply", status_code=409)
-        self.item.refresh_from_db()
-        self.assertEqual(self.item.state, "ready")
-
-    def test_company_page_spells_out_current_screening_criteria(self):
-        response = self.client.get(reverse("company", args=[self.item.message.enrollment.company_id]))
-        self.assertContains(response, "company-specific indicator of spending on the tool or workflow")
-        self.assertContains(response, "paid plan, paid seat count or contract value")
-        self.assertContains(response, "identifies the target SaaS product by name for this company")
-        self.assertNotContains(response, "Visible workflow in prebuilt scope")
-        self.assertNotContains(response, "Plausible commercial footprint")
-
-    def test_operations_displays_balanced_pairs(self):
-        both = {Offer.FIT: fit_pass(), Offer.PREBUILT: prebuilt_pass()}
-        import_batch([row(f"dual-{index}", offers=both) for index in range(2)], NOW, "pair")
-        response = self.client.get(reverse("operations"))
-        self.assertContains(response, "<dd>1</dd>", count=2, html=True)
-        self.assertContains(response, "Free Fit Check")
-        self.assertContains(response, "Prebuilt shortlist")
-
-    def test_workspace_requires_login_and_csrf(self):
-        visitor = Client(enforce_csrf_checks=True)
-        self.assertRedirects(visitor.get("/"), "/login/?next=/")
-        visitor.force_login(self.user)
-        response = visitor.post(reverse("work-action", args=[self.item.pk, "start"]))
-        self.assertEqual(response.status_code, 403)

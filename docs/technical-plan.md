@@ -3,6 +3,8 @@
 
 **Engineering specification · 7 December 2026**
 
+**Implemented presentation architecture.** The current operator workspace uses React, TypeScript and Vite with Django REST Framework. Django sessions, PostgreSQL, the worker and the simulator remain in place. See the [migration and API map](react-migration.md).
+
 **Recommendation.** Build a single-user Django application with PostgreSQL as the system of record, a background worker, and a compact work queue. Apollo sends the four email sequences and stores manual tasks. Google Sheets receives a synchronized view. The application owns the decisions: which companies qualify, who gets contacted next, when each task is due, when an executive returns, and what evidence supports every action.
 
 Every morning you should open **Today**, see the next conversation worth having, and know why. The app should bring decisions to you only when evidence conflicts, a reply needs judgment, a bid needs a go/no-go, or a proposed rule change is ready for approval.
@@ -17,7 +19,7 @@ This specification implements the [outreach playbook](https://chatgpt.com/librar
 
 | Component | Build decision |
 |---|---|
-| Application | Django 5.2 LTS, PostgreSQL, Django templates, HTMX and a small CSS design system. Django admin for support access only. Server-render lists and drawers. Use PostgreSQL full-text search for names, domains, references and evidence. |
+| Application | Django 5.2 LTS, PostgreSQL, Django REST Framework, React, TypeScript, Vite and the existing CSS design system. Django admin remains available for support. The operator workspace reads JSON under the same origin. Use PostgreSQL full-text search for names, domains, references and evidence. |
 | Runtime | One app container, one worker container and PostgreSQL on an existing host or small server. A single scheduler invokes a Django management command. Store jobs and leases in PostgreSQL so deployment can start without Redis, a vector database, or a separate search service. |
 | Worker | Scheduled jobs claim database rows using `SELECT … FOR UPDATE SKIP LOCKED`. Short transactions claim work. Network calls run after commit. Use a transactionally written outbox for external actions. Restarting a container must leave jobs recoverable. |
 | Evidence storage | PostgreSQL holds typed observations and small excerpts. Keep content hashes and fetch metadata. Use a mounted, backed-up volume for compressed snapshots where the source allows retention. Follow source terms and configurable retention. |

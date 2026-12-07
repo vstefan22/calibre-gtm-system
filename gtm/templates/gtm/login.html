@@ -1,9 +1,0 @@
-{% extends "gtm/base.html" %}
-{% block title %}Sign in{% endblock %}
-{% block content %}
-<section class="login">
-  <h1>Sign in</h1>
-  <p>Use the local operator credentials printed when the demo loads.</p>
-  <form method="post">{% csrf_token %}{{ form.as_p }}<button>Sign in</button></form>
-</section>
-{% endblock %}

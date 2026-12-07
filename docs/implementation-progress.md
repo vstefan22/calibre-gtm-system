@@ -42,6 +42,12 @@ Apollo writes, event ingestion, coverage and readback remain simulated. No live 
 
 Run `python manage.py rescreen` after updating an existing preview database. It evaluates the latest stored evidence without rewriting original screens or opening assignments. Two runs against the local demo produced 71 current screens and retained 71 historical screens. All 17 tests passed, including legacy workflow scope handling and the company screening display.
 
+## React and DRF architecture migration
+
+The operator URL and API inventory is in the [migration plan](react-migration.md). Django retains sessions, CSRF, support admin, PostgreSQL, business services, jobs, outbox, and simulator. The React workspace renders Today, Pipeline, Company, Operations and sign-in using typed JSON responses. Existing eligibility, screening and execution services were carried over unchanged.
+
+The DRF Today workflow passed PostgreSQL checks before the UI replacement. In Chrome through Vite, the demo operator signed in, expanded a call's evidence, started the simulated call, and saved **No answer**. Today showed 62 calls remaining and an outcome saved. A separate API read confirmed one logged call, the stored outcome, and one audit event. Pipeline, Company and Operations payloads were also confirmed through the Vite proxy. All 17 original tests and five API tests passed together before the obsolete template routes and HTMX bundle were removed.
+
 ## Next executable step
 
 To resume local verification, follow the README and run `python manage.py test`. For the next rollout gate, obtain separately authorized controlled Apollo recipients, the approved offer mappings, copy, sender and tenant access. Then execute the [tenant validation checklist](apollo-tenant-validation.md) and attach redacted fixtures and latency measurements. No live capability has been verified.

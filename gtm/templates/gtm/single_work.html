@@ -1,7 +1,0 @@
-{% extends 'gtm/base.html' %}
-{% block content %}
-<header class="page-head"><h1>Work item</h1><a href="{% url 'today' %}">Back to Today</a></header>
-<div class="table-wrap"><table class="queue"><tbody>
-{% include "gtm/work_row.html" with item=row.item enrollment=row.enrollment contact=row.contact reason=row.reason notice=row.notice local_due=row.local_due start_key=row.start_key outcome_key=row.outcome_key outcomes=row.outcomes %}
-</tbody></table></div>
-{% endblock %}

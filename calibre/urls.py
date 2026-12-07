@@ -1,16 +1,22 @@
 from django.contrib import admin
-from django.contrib.auth import views as auth
 from django.urls import path
 
-from gtm import views
+from gtm import api
+from gtm.frontend import workspace_shell
 
 urlpatterns = [
-    path("", views.today, name="today"),
-    path("pipeline/", views.pipeline, name="pipeline"),
-    path("companies/<uuid:company_id>/", views.company_detail, name="company"),
-    path("operations/", views.operations, name="operations"),
-    path("work/<uuid:item_id>/<str:action>/", views.work_action, name="work-action"),
-    path("login/", auth.LoginView.as_view(template_name="gtm/login.html"), name="login"),
-    path("logout/", auth.LogoutView.as_view(), name="logout"),
+    path("api/session/", api.SessionAPI.as_view(), name="api-session"),
+    path("api/today/", api.TodayAPI.as_view(), name="api-today"),
+    path("api/pipeline/", api.PipelineAPI.as_view(), name="api-pipeline"),
+    path("api/companies/<uuid:company_id>/", api.CompanyAPI.as_view(), name="api-company"),
+    path("api/operations/", api.OperationsAPI.as_view(), name="api-operations"),
+    path("api/work/<uuid:item_id>/", api.WorkDetailAPI.as_view(), name="api-work"),
+    path("api/work/<uuid:item_id>/start/", api.WorkActionAPI.as_view(action="start"), name="api-work-start"),
+    path("api/work/<uuid:item_id>/outcome/", api.WorkActionAPI.as_view(action="outcome"), name="api-work-outcome"),
+    path("", workspace_shell, name="today"),
+    path("pipeline/", workspace_shell, name="pipeline"),
+    path("companies/<uuid:company_id>/", workspace_shell, name="company"),
+    path("operations/", workspace_shell, name="operations"),
+    path("login/", workspace_shell, name="login"),
     path("admin/", admin.site.urls),
 ]
