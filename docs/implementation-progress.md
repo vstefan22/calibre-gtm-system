@@ -56,6 +56,12 @@ The committed migration booted from a clean clone using the README, with a fresh
 
 Verification passed with 21 PostgreSQL tests, no pending migrations, frontend lint and type checking, three frontend regression tests, and the Vite production build. Chrome showed the failure for a follow-up without a date and then saved one No answer outcome after a double-click. A separate API replay returned the same outcome. PostgreSQL contained one manual outcome and one confirmed simulated completion, with no invalid follow-up. Read-only checks on the existing preview preserved 71 companies, 142 screens, 64 work items and 70 audit events. All outbound activity stayed simulated.
 
+## Five-tab CRM rebuild
+
+The [parity matrix and implementation plan](crm-implementation.md) map the five included workbook gids and metrics A–P. Added the versioned import, CRM actions, synced activity, deal milestones, experiments and metrics to the existing Django and React app. The existing worker pulls simulated Apollo tasks, reconciles messages, and handles approved personalization and task completion through the outbox. The spreadsheet and Apps Script stayed read-only.
+
+Verified the four record-tab header ranges and relevant Metrics formula ranges against the live workbook via read-only access. Synthetic fixtures expose historical date precision, broken formulas, manually entered experiment results, source provenance and unlinked identities. Thirteen CRM regression tests and frontend checks passed. The [controlled Apollo checklist](crm-apollo-validation.md) records request shapes, access and tenant readbacks still required. The next verification step is the clean-checkout run and browser handoff.
+
 ## Next executable step
 
 To resume local verification, follow the README and run `python manage.py test`. For the next rollout gate, obtain separately authorized controlled Apollo recipients, the approved offer mappings, copy, sender and tenant access. Then execute the [tenant validation checklist](apollo-tenant-validation.md) and attach redacted fixtures and latency measurements. No live capability has been verified.

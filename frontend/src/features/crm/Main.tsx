@@ -5,7 +5,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { DataTable, EmptyRow, Pagination } from '../../shared/ui'
 import { crmList, crmQuery, useCrmWrite } from './api'
 import { ImportPanel } from './ImportPanel'
-import type { Detail, Fields, Personalization, Prospect } from './types'
+import type { Detail, Personalization, Prospect } from './types'
 import { Facts, Filters, QueryStatus, RecordDrawer, TextForm, WriteMessage, display, title } from './ui'
 
 const prospectFields = ['company_label','contact_name','linkedin','linkedin_status','personalization','buyer_role','email','website',
@@ -61,7 +61,7 @@ export function Main() {
     </>}
     {params.get('prospect') && <ProspectDetail key={params.get('prospect')} id={params.get('prospect')!} close={() => open('')}/>}
     {panel === 'import' && <RecordDrawer label="CRM import preview" close={() => setPanel('')}><ImportPanel/></RecordDrawer>}
-    {panel === 'new' && <RecordDrawer label="New lead" close={() => setPanel('')}><EditLead close={id => {setPanel(''); open(id)}}/></RecordDrawer>}
+    {panel === 'new' && <RecordDrawer label="New lead" close={() => setPanel('')}><EditLead close={id => {setPanel(''); open(id)}}/><Typography variant="h6">Or apply a reviewed AI proposal</Typography><AIReview/></RecordDrawer>}
     {panel === 'personalization' && <RecordDrawer label="Selected personalization" close={() => setPanel('')}>
       <PersonalizationPanel ids={selected}/></RecordDrawer>}
   </>
@@ -167,14 +167,14 @@ function ActionPanel({id}: {id: string}) {
   </Stack>
 }
 
-function AIReview({prospect}: {prospect: Prospect}) {
+function AIReview({prospect}: {prospect?: Prospect}) {
   const [text, setText] = useState('')
   const [problem, setProblem] = useState('')
   const reviewed = useCrmWrite<{preview?: boolean; fields: string[]}>()
   function send(apply: boolean) {
     setProblem('')
     try {
-      reviewed.mutate({path:'ai-review/',data:{key:crypto.randomUUID(),id:prospect.id,company_id:prospect.company,
+      reviewed.mutate({path:'ai-review/',data:{key:crypto.randomUUID(),id:prospect?.id ?? null,company_id:prospect?.company ?? null,
         changes:JSON.parse(text),apply}})
     } catch {setProblem('Provide a JSON list of reviewed field, expected and value entries.')}
   }

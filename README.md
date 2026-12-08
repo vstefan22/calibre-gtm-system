@@ -69,3 +69,32 @@ PGDATABASE=calibre_replay python manage.py verify_preview
 For stored preview evidence from an older screening version, `python manage.py rescreen` appends current results while retaining screening history and opening assignments.
 
 See the [code quality notes](docs/code-quality.md), [migration and API map](docs/react-migration.md), [implementation progress](docs/implementation-progress.md) and [Apollo validation checklist](docs/apollo-tenant-validation.md).
+
+## Five-tab CRM preview
+
+The workspace's **CRM** link opens Main CRM, Metrics Sheet, Tests/Experiments, Activity Log and Opportunities. The main preview setup above also works for the CRM. To load the five-tab synthetic snapshot and pull the matching simulated call into Today, run:
+
+```sh
+python manage.py migrate
+python manage.py crm_demo
+python manage.py runserver 127.0.0.1:8000
+```
+
+Open [Main CRM](http://127.0.0.1:8000/crm/main/) and use the local preview credentials. The command appends the synthetic CRM fixture to the current preview. For its isolated acceptance conditions, use it on a fresh PostgreSQL database with the documented preview clock. Use `python manage.py crm_demo --history-only --snapshot-out /tmp/calibre-crm-snapshot.json` to see the history-only segment and save a synthetic input you can examine in Import preview. The destination file must be new.
+
+Run `python manage.py runworker` after saving an outcome to reconcile its simulated Apollo completion. The explicit **Edit status / Convert** action opens the Qualified opportunity. **Activity Log** shows both operations separately.
+
+For the automated flow from a fresh database:
+
+```sh
+createdb calibre_crm_verify
+PGDATABASE=calibre_crm_verify python manage.py migrate
+PGDATABASE=calibre_crm_verify python manage.py verify_crm_preview
+python manage.py test
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+The [parity checklist](docs/crm-implementation.md) records the source anchors. The [controlled integration checklist](docs/crm-apollo-validation.md) lists the separate live credentials and tests.

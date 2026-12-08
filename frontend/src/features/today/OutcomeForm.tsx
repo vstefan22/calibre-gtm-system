@@ -8,7 +8,7 @@ export function OutcomeForm({ work, pending, submit }: { work: Work; pending: bo
     const form = new FormData(event.currentTarget)
     submit({
       kind: 'outcome', key: work.outcome_key, outcome: String(form.get('outcome') ?? ''),
-      requested_at: form.get('requested_at')?.toString() || null,
+      requested_at: form.get('requested_at')?.toString() || null, notes: String(form.get('notes') ?? ''),
     })
   }
 
@@ -18,10 +18,11 @@ export function OutcomeForm({ work, pending, submit }: { work: Work; pending: bo
       <option value="">Choose outcome</option>
       {work.outcomes.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </TextField>
-    <details><summary>Agreed follow-up date</summary>
+    <details><summary>Meeting, callback or follow-up date</summary>
       <TextField id={'follow-up-' + work.id} label="Amsterdam time" type="datetime-local" name="requested_at"
         slotProps={{ inputLabel: { shrink: true } }}/>
     </details>
+    <TextField name="notes" label="Outcome notes"/>
     <Button type="submit" disabled={pending}>{pending ? 'Saving…' : 'Save outcome'}</Button>
   </form>
 }

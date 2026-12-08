@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from gtm.calendar import business_days
 from gtm.intake import digest, serialize_intake
+from gtm.eligibility import hold_reason, suppressed
 from gtm.models import Company, Hold
 from gtm.transitions import enforce_holds, opt_out
 
@@ -17,8 +18,8 @@ STATES = ("New", "Active Outreach", "Engaged", "Converted to Opportunity", "Disq
 NEXT_ACTIONS = ("Connect", "Reach Out", "Follow Up", "Book a meeting", "Attend a meeting", "Close a deal", "No Action")
 CALLS = ("No connection", "Voicemail", "Meeting booked", "Slight interest / send email", "Negative", "DNC", "Callback", "Wrong number", "Other")
 LINKEDIN = {
-    "request": "Connection Request (No Note)", "request_with_note": "Connection Request (With Note)",
-    "accepted": "Connection Accepted", "opening": "Opening Message", "follow_up": "Follow-up Message", "inmail": "InMail",
+    "request": "Connection Request Sent - No Note", "request_with_note": "Connection Request Sent - With Note",
+    "accepted": "Connection Accepted", "opening": "Opening Message Sent", "follow_up": "Follow-Up Message Sent", "inmail": "InMail Sent",
 }
 MILESTONES = {
     "fit_offered": ("Fit Check", "fit_offered_date"), "fit_accepted": ("Fit Check", "fit_accepted_date"),
@@ -103,7 +104,7 @@ def initialize(prospect, at):
     }.items():
         if not getattr(prospect, field):
             setattr(prospect, field, value)
-    assign_copy(prospect, day)
+    assign_copy(prospect, day, at)
     prospect.save()
 
 
@@ -119,7 +120,11 @@ def pause(prospect):
 def outbound(prospect, channel, detail, at, actor, **extra):
     if prospect.status in ("", "New"):
         prospect.status = "Active Outreach"
-    if prospect.status not in ("Paused", "Disqualified", "Converted to Opportunity"):
+    route = {"Phone": "call", "Email": "email", "LinkedIn": "linkedin"}.get(channel)
+    blocked = prospect.company_id and (
+        hold_reason(prospect.company, at) or (route and prospect.contact_id and suppressed(prospect.company, prospect.contact, route))
+    )
+    if not blocked and prospect.status not in ("Paused", "Disqualified", "Converted to Opportunity"):
         set_schedule(prospect, "Follow Up", business_days(local_day(at), 3))
     return activity(prospect, "Outbound Touch", at, actor, channel=channel, detail=detail, **extra)
 
@@ -268,7 +273,7 @@ def apply_prospect_action(prospect, data, at, actor):
             prospect.status = "Engaged"
             if response in {"Positive", "Referral"}:
                 set_schedule(prospect, "Book a meeting" if response == "Positive" else "Reach Out", business_on_or_after(local_day(at)))
-        activity(prospect, "Reply", at, actor, channel=channel, response=response, message_text=text, notes=notes)
+        activity(prospect, "Reply Received", at, actor, channel=channel, response=response, message_text=text, notes=notes)
         if prospect.company_id:
             Hold.objects.get_or_create(company=prospect.company, reason="CRM reply needs review", released_at=None)
             enforce_holds(prospect.company, at)
@@ -330,7 +335,12 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
     from .importer import company_contact
 
     def execute():
+        reference = Prospect.objects.filter(pk=pk).first() if pk else None
+        if reference and reference.company_id:
+            Company.objects.select_for_update().get(pk=reference.company_id)
         prospect = Prospect.objects.select_for_update().get(pk=pk) if pk else Prospect()
+        if prospect.company_id and "company_label" in changes and changes["company_label"].strip().casefold() != prospect.company.name.casefold():
+            raise ValidationError("Resolve company identity before changing the linked company label.")
         previous_linkedin = prospect.linkedin
         if "status" in changes and changes["status"] in {"Disqualified", "Converted to Opportunity"}:
             raise ValidationError("Use the controlled status action for Disqualified or Converted to Opportunity.")
@@ -338,8 +348,10 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
             setattr(prospect, field, value)
         if not prospect.company_label.strip():
             raise ValidationError("Company is required.")
-        if not pk or not prospect.company_id:
-            prospect.company, prospect.contact, _ = company_contact(prospect.__dict__)
+        if not pk or not prospect.company_id or not prospect.contact_id:
+            company, contact, _ = company_contact(prospect.__dict__)
+            if not prospect.company_id or prospect.company_id == getattr(company, "pk", None):
+                prospect.company, prospect.contact = company, contact
         if not pk or not prospect.date_added:
             initialize(prospect, at)
         prospect.save()
@@ -384,6 +396,9 @@ def validate_ai(prospect, changes):
 @transaction.atomic
 def review_ai(pk, company_id, changes, key, at, actor, *, apply=False):
     def validate():
+        reference = Prospect.objects.filter(pk=pk).first() if pk else None
+        if reference and reference.company_id:
+            Company.objects.select_for_update().get(pk=reference.company_id)
         prospect = Prospect.objects.select_for_update().get(pk=pk) if pk else Prospect(id=None)
         if str(prospect.company_id or "") != (company_id or ""):
             raise Conflict("Prospect identity changed.")

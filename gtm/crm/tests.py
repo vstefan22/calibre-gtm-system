@@ -1,0 +1,340 @@
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from gtm.fixtures import row
+from gtm.intake import import_batch
+from gtm.models import Company, Enrollment, Hold, Message, OutboxAction, SimulatedApolloUpdate, Suppression, TouchEvent, WorkItem
+from gtm.simulator import SimulatedApollo
+from gtm.worker import run_worker
+from gtm.workspace import action_key
+
+from .actions import Conflict, deal_command, prospect_command, review_ai
+from .apollo import capture_outbound, personalization_preview, queue_personalizations
+from .experiments import experiment_results
+from .fixtures import snapshot
+from .importer import import_snapshot
+from .metrics import metrics
+from .models import Activity, ApolloContactSnapshot, ApolloTask, CopyAssignment, Deal, Experiment, ImportBatch, ImportRow, Prospect
+from .schema import ACTIVITY, MAIN, METRICS
+
+AT = datetime(2026, 12, 7, 16, tzinfo=timezone.utc)
+FRIDAY = AT - timedelta(days=3)
+
+
+class CRMFixture(TestCase):
+    def setUp(self):
+        import_batch([row("crm-studio")], AT - timedelta(days=1), "crm-source")
+        self.company = Company.objects.get()
+        self.contact = self.company.roster.get(rank=1).contact
+        self.payload = snapshot(self.company, self.contact)
+
+    def upload(self):
+        import_snapshot(self.payload, apply=True)
+        return Prospect.objects.get(company=self.company, contact=self.contact)
+
+    def command(self, prospect, action, at=AT, **fields):
+        result = prospect_command(prospect.pk, {"action": action, **fields}, uuid4(), at, "operator")
+        prospect.refresh_from_db()
+        return result
+
+    def provider_task(self, state="scheduled"):
+        run_worker(AT - timedelta(hours=5))
+        enrollment = Enrollment.objects.get(company=self.company)
+        sent = AT - timedelta(hours=4)
+        message = Message.objects.create(provider_id="sim-linked-crm-email", enrollment=enrollment, sent_at=sent,
+                                         step=1, revision=0)
+        SimulatedApolloUpdate.objects.create(provider_id=message.provider_id, enrollment=enrollment, revision=1,
+                                           step=1, kind="sent", occurred_at=sent)
+        return ApolloTask.objects.create(message=message, channel="call", due_at=AT - timedelta(minutes=5),
+                                         remote_id="sim-crm-test-call", state=state)
+
+
+class HistoricalImportTests(CRMFixture):
+    def test_preview_repeat_and_no_operational_writes(self):
+        row = self.payload["tabs"][ACTIVITY]["rows"][0][:]
+        row[self.payload["tabs"][ACTIVITY]["headers"].index("Event ID")] = ""
+        self.payload["tabs"][ACTIVITY]["rows"] = [row, row[:]]
+        outcome = import_snapshot(self.payload)
+        self.assertTrue(outcome["dry_run"])
+        self.assertFalse(Prospect.objects.exists())
+        self.assertFalse(ImportBatch.objects.exists())
+        self.upload()
+        self.assertEqual(Activity.objects.filter(source="historical").count(), 2)
+        self.assertFalse(Activity.objects.exclude(occurred_at=None).exists())
+        self.assertTrue(import_snapshot(self.payload, apply=True)["replay"])
+        same_rows = deepcopy(self.payload)
+        same_rows["snapshot"] = "a-later-export"
+        import_snapshot(same_rows, apply=True)
+        self.assertEqual(Activity.objects.count(), 2)
+        for ledger in (Enrollment, WorkItem, TouchEvent, OutboxAction, CopyAssignment):
+            self.assertFalse(ledger.objects.exists(), ledger.__name__)
+        self.assertTrue(ImportRow.objects.filter(gid=METRICS, status="snapshot").exists())
+        self.assertIn("25%", Experiment.objects.get().manual.values())
+
+    def test_scope_and_normalized_headers_and_row_errors(self):
+        extra = deepcopy(self.payload)
+        extra["tabs"]["other-tab"] = {}
+        with self.assertRaisesRegex(ValueError, "five specified gids"):
+            import_snapshot(extra)
+        self.payload["tabs"][MAIN]["headers"][0] = "   COMPANY  "
+        self.payload["tabs"][MAIN]["rows"].append(["=HYPERLINK(1)"] + [""] * 26)
+        self.payload["tabs"][MAIN]["rows"].append(["malformed"])
+        result = import_snapshot(self.payload, apply=True)
+        self.assertEqual(result["tabs"][MAIN]["error"], 2)
+        self.assertEqual(Prospect.objects.count(), 2)
+        broken = deepcopy(self.payload)
+        broken["tabs"][MAIN]["headers"][1] = "Company  "
+        with self.assertRaisesRegex(ValueError, "duplicate company"):
+            import_snapshot(broken)
+
+
+    def test_positional_apollo_stage_warns_and_initializes_once(self):
+        from .models import ApolloImportStage
+        from .staging import drain_stages, schedule_stage, snapshot_apollo
+
+        email = self.contact.email
+        payload = snapshot_apollo(
+            f"{self.company.name},{self.contact.name},{email},Atlantis\n"
+            "Example,Second,second@company.example,=FORMULA()\n"
+            "Incomplete,Row",
+            "apos1", {"Company": 1, "Contact Name": 2, "Email": 3, "Country": 4}, has_header=False,
+        )
+        result = schedule_stage(payload, "operator")
+        self.assertEqual(result["scheduled"], "queued")
+        self.assertFalse(Prospect.objects.exists())
+        self.assertEqual(result["tabs"][MAIN]["error"], 2)
+        drain_stages(AT)
+        drain_stages(AT)
+        prospect = Prospect.objects.get()
+        self.assertEqual((prospect.status, prospect.campaign, prospect.date_added), ("New", "Campaign A", AT.date()))
+        self.assertEqual(ApolloImportStage.objects.get().state, "applied")
+        self.assertTrue(ImportRow.objects.filter(issue__contains="Country could not be resolved").exists())
+        self.assertFalse(Enrollment.objects.exists())
+        self.assertFalse(TouchEvent.objects.exists())
+
+    def test_sheet_timestamp_keeps_date_precision_and_rejects_ambiguous_wall_time(self):
+        from .actions import time_fields
+        from .importer import parse_date, parse_timestamp
+
+        self.assertIsNone(parse_timestamp("2026-03-29"))
+        self.assertEqual(parse_date("12/07/2026"), AT.date())
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            parse_timestamp("2026-10-25T02:30:00")
+        summer = parse_timestamp("2026-03-29T15:00:00+02:00")
+        winter = parse_timestamp("2026-11-02T15:00:00+01:00")
+        self.assertTrue(time_fields(summer, "America/New_York")["buyer_local_time"].endswith("-04:00"))
+        self.assertTrue(time_fields(winter, "America/New_York")["buyer_local_time"].endswith("-05:00"))
+        self.assertEqual(time_fields(winter, "Unknown"), {})
+
+
+class CRMActionTests(CRMFixture):
+    def test_initializer_schedule_and_exact_linkedin_reply_follow_up(self):
+        prospect = self.upload()
+        before = prospect.date_added
+        self.command(prospect, "initialize")
+        self.assertEqual(prospect.date_added, before)
+        self.assertFalse(prospect.linkedin_autolog)
+        self.command(prospect, "outbound", FRIDAY, channel="Email", text="Exact body")
+        self.assertEqual(prospect.next_action_date.isoformat(), "2026-12-09")
+        self.assertEqual(Activity.objects.get(message_text="Exact body").time_bucket, "10:00–12:00")
+        self.command(prospect, "linkedin", value="request")
+        self.assertEqual(prospect.linkedin_status, "Pending")
+        with self.assertRaises(Conflict):
+            self.command(prospect, "linkedin", value="request")
+        self.command(prospect, "linkedin", value="accepted")
+        for value in ("opening", "follow_up", "inmail"):
+            self.command(prospect, "linkedin", value=value, text=f"Exact {value}")
+        self.command(prospect, "reply", channel="LinkedIn", value="Positive", text="  Yes, Monday.  ")
+        self.assertTrue(Activity.objects.filter(message_text="  Yes, Monday.  ", response="Positive").exists())
+        self.assertEqual(prospect.next_action, "Book a meeting")
+        self.assertTrue(Hold.objects.filter(company=self.company).exists())
+
+    def test_phone_booking_callback_dnc_and_deal_audit(self):
+        prospect = self.upload()
+        future = AT.date() + timedelta(days=2)
+        for disposition in ("Voicemail", "Negative", "Wrong number", "Callback"):
+            self.command(prospect, "phone", value=disposition, date=future)
+        self.command(prospect, "phone", value="Meeting booked", date=future)
+        self.assertEqual(prospect.next_action, "Attend a meeting")
+        self.assertEqual(Activity.objects.filter(kind="Meeting Booked").count(), 1)
+        self.command(prospect, "meeting", value="Meeting Held")
+        self.assertEqual(prospect.next_action, "")
+        self.command(prospect, "phone", value="DNC")
+        self.assertEqual(prospect.status, "Paused")
+        self.assertTrue(Suppression.objects.filter(scope="person", key=self.contact.person_key, channel="call").exists())
+        self.assertEqual(Activity.objects.filter(kind="Opt Out").count(), 1)
+        converted = self.command(prospect, "status", value="Converted to Opportunity")
+        self.assertEqual(self.command(prospect, "status", value="Converted to Opportunity")["deal"], converted["deal"])
+        deal = Deal.objects.get(pk=converted["deal"])
+        deal_command(deal.pk, "fit_offered", "", uuid4(), AT, "operator")
+        deal_command(deal.pk, "fit_offered", "", uuid4(), AT + timedelta(days=3), "operator")
+        deal.refresh_from_db()
+        self.assertEqual(deal.fit_offered_date, AT.date())
+        result = deal_command(deal.pk, "won", "", uuid4(), AT, "operator")
+        self.assertIn("unknown", result["notice"])
+        with self.assertRaisesRegex(ValidationError, "lost reason"):
+            deal_command(deal.pk, "lost", "", uuid4(), AT, "operator")
+        self.assertTrue(Activity.objects.filter(deal=deal, kind="Opportunity milestone", detail="won").exists())
+
+    def test_reviewed_ai_protects_history_and_checks_changed_replay(self):
+        prospect = self.upload()
+        fields = [{"field": "industry", "expected": "", "value": "Manufacturing"}]
+        key = uuid4()
+        self.assertTrue(review_ai(prospect.pk, str(self.company.pk), fields, key, AT, "operator")["preview"])
+        self.assertTrue(review_ai(prospect.pk, str(self.company.pk), fields, key, AT, "operator", apply=True))
+        self.assertTrue(review_ai(prospect.pk, str(self.company.pk), fields, key, AT, "operator", apply=True))
+        with self.assertRaises(Conflict):
+            review_ai(prospect.pk, str(self.company.pk), [{**fields[0], "value": "Other"}], key, AT, "operator", apply=True)
+        with self.assertRaises(ValidationError):
+            review_ai(prospect.pk, str(self.company.pk), [{"field": "date_added", "expected": "", "value": "2025-01-01"}],
+                      uuid4(), AT, "operator")
+        self.assertFalse(TouchEvent.objects.exists())
+
+
+class MetricsExperimentTests(CRMFixture):
+    def test_metrics_sections_and_trusted_fixture_arithmetic(self):
+        prospect = self.upload()
+        self.command(prospect, "outbound", channel="Email")
+        self.command(prospect, "phone", value="Meeting booked", date=AT.date() + timedelta(days=2))
+        self.command(prospect, "reply", channel="Email", value="Positive", text="Yes")
+        self.command(prospect, "status", value="Converted to Opportunity")
+        all_sections = {entry["code"]: entry for entry in metrics(AT, {})["sections"]}
+        self.assertEqual("".join(all_sections), "ABCDEFGHIJKLMNOP")
+        entries = lambda code: {r["label"]: r for r in all_sections[code]["rows"]}
+        self.assertEqual(entries("A")["Touches"]["value"], 2)
+        self.assertEqual(entries("A")["Messages sent"]["value"], 1)
+        self.assertEqual(entries("B")["Last 7 days"]["companies_contacted"], 1)
+        self.assertEqual(entries("C")["Meetings booked"]["count"], 1)
+        self.assertEqual(entries("H")["Operations"]["touches"], 3)
+        self.assertEqual(entries("M")["Stale opportunity"]["count"], 1)
+        self.assertEqual(all_sections["E"]["validation"], "source formula error")
+        self.assertIsNone(entries("P")["Reliable email opens"]["count"])
+
+    def test_copy_assignment_is_company_level_and_maturity_is_explicit(self):
+        prospect = self.upload()
+        other = Prospect.objects.create(company=self.company, company_label=self.company.name, campaign="Campaign A")
+        experiment = Experiment.objects.create(
+            code="COPY-NEW", eligible_campaigns=["Campaign A"], enrollment_start=AT.date(),
+            enrollment_stop=AT.date() + timedelta(days=3), status="Running", window_days=10,
+            classifier="positive_reply", variant_a="A", variant_b="B",
+        )
+        self.command(prospect, "initialize")
+        self.command(other, "initialize")
+        self.assertEqual(prospect.test_group, other.test_group)
+        self.assertEqual(CopyAssignment.objects.count(), 1)
+        count = experiment_results(experiment, AT)["arms"][prospect.test_group]
+        self.assertEqual(count["mature"], 0)
+        self.assertIsNone(count["rate"])
+        self.command(prospect, "outbound", AT + timedelta(days=1), channel="Email")
+        self.command(prospect, "reply", AT + timedelta(days=2), channel="Email", value="Positive", text="Interested")
+        mature = experiment_results(experiment, AT + timedelta(days=15))["arms"][prospect.test_group]
+        self.assertEqual((mature["assigned"], mature["exposed"], mature["mature"], mature["converted"]), (1, 1, 1, 1))
+        self.assertEqual(mature["rate"], 1.0)
+        ambiguous = Prospect.objects.create(company=self.company, company_label=self.company.name, campaign="Campaign A")
+        experiment.pk = None
+        experiment.code = "COPY-AMBIGUOUS"
+        experiment.save()
+        self.command(ambiguous, "initialize")
+        self.assertEqual(ambiguous.test_group, "")
+
+
+@override_settings(CALIBRE_PREVIEW_TIME=AT.isoformat())
+class ApolloCRMTests(CRMFixture):
+    def test_historical_to_today_outcome_and_opportunity(self):
+        prospect = self.upload()
+        self.assertFalse(Enrollment.objects.exists())
+        self.assertFalse(WorkItem.objects.exists())
+        self.assertFalse(TouchEvent.objects.exists())
+        self.assertFalse(OutboxAction.objects.exists())
+        remote = self.provider_task()
+        run_worker(AT)
+        task = WorkItem.objects.get(remote_id=remote.remote_id)
+        self.assertEqual(task.state, "ready")
+        self.assertFalse(OutboxAction.objects.filter(operation="create_task", work=task).exists())
+        client = APIClient()
+        client.force_login(get_user_model().objects.create_user("operator"))
+        self.assertEqual(client.get("/api/today/").json()["work"][0]["id"], str(task.pk))
+        start = client.post(f"/api/work/{task.pk}/start/", {"key": action_key(task, "start")}, format="json")
+        self.assertEqual(start.status_code, 200)
+        data = {"key": start.json()["work"]["outcome_key"], "outcome": "crm_meeting", "requested_at": "2026-12-09T15:00:00+01:00"}
+        for _ in range(2):
+            saved = client.post(f"/api/work/{task.pk}/outcome/", data, format="json")
+            self.assertEqual(saved.status_code, 200, saved.data)
+        self.assertEqual(TouchEvent.objects.filter(kind="manual_outcome").count(), 1)
+        self.assertEqual(Activity.objects.filter(kind="Meeting Booked").count(), 1)
+        outbox = OutboxAction.objects.get(operation="complete", work=task)
+        adapter = SimulatedApollo(delayed_keys=[outbox.key])
+        run_worker(AT, adapter)
+        outbox.refresh_from_db()
+        self.assertEqual(outbox.state, "uncertain")
+        remote.refresh_from_db()
+        self.assertEqual(remote.state, "completed")
+        run_worker(AT, adapter)
+        from gtm.models import SimulatedApolloWrite
+        SimulatedApolloWrite.objects.filter(operation_key=outbox.key).update(visible=True)
+        run_worker(AT, adapter)
+        outbox.refresh_from_db()
+        self.assertEqual((outbox.state, outbox.attempts), ("confirmed", 1))
+        converted = client.post(f"/api/crm/prospects/{prospect.pk}/action/",
+                                {"key": str(uuid4()), "action": "status", "value": "Converted to Opportunity"}, format="json")
+        self.assertEqual(converted.status_code, 200, converted.data)
+        deal = Deal.objects.get(pk=converted.json()["deal"])
+        self.assertTrue(Activity.objects.filter(kind="Converted to Opportunity", deal=deal).exists())
+        for endpoint in ("prospects", "activity", "opportunities", "metrics", "experiments"):
+            self.assertEqual(client.get(f"/api/crm/{endpoint}/").status_code, 200)
+
+    def test_removed_task_and_receipts_do_not_create_touches(self):
+        self.upload()
+        remote = self.provider_task()
+        run_worker(AT)
+        task = WorkItem.objects.get(remote_id=remote.remote_id)
+        remote.state = "deleted"
+        remote.save()
+        run_worker(AT)
+        task.refresh_from_db()
+        self.assertEqual(task.state, "removed")
+        self.assertFalse(TouchEvent.objects.filter(kind__startswith="actual").exists())
+        body = {"event_type": "email.sent", "recipients": [self.contact.email], "key": "receipt-1",
+                "message_id": "unmatched", "capture": False}
+        first = capture_outbound(body, AT)
+        self.assertEqual(first.status, "needs_reconciliation")
+        self.assertEqual(capture_outbound(body, AT).pk, first.pk)
+        self.assertEqual(TouchEvent.objects.filter(kind="sent").count(), 1)
+
+    def test_already_completed_remote_task_is_state_only(self):
+        self.upload()
+        remote = self.provider_task(state="completed")
+        run_worker(AT)
+        self.assertEqual(WorkItem.objects.get(remote_id=remote.remote_id).state, "remote_done")
+        self.assertFalse(TouchEvent.objects.filter(kind="manual_outcome").exists())
+        self.assertFalse(OutboxAction.objects.filter(operation__in=["create_task", "complete"]).exists())
+        self.assertTrue(Activity.objects.filter(kind="Apollo task sync", sync_status="simulated_completed").exists())
+
+    def test_personalization_is_explicit_and_saved_contact_only(self):
+        prospect = self.upload()
+        remote = ApolloContactSnapshot.objects.create(remote_id=self.contact.apollo_id, email=self.contact.email,
+                                                     fields={"unrelated": "retained"})
+        twin = ApolloContactSnapshot.objects.create(remote_id="sim-other", email=self.contact.email)
+        self.assertEqual(personalization_preview(prospect)["status"], "skipped")
+        twin.delete()
+        token = personalization_preview(prospect)["preview_token"]
+        self.assertFalse(OutboxAction.objects.exists())
+        selection = [{"id": str(prospect.pk), "preview_token": token}]
+        result = queue_personalizations(selection, uuid4(), "operator")
+        self.assertEqual(result["results"][0]["status"], "queued")
+        prospect.personalization = "edited after approval"
+        prospect.save()
+        run_worker(AT)
+        self.assertEqual(OutboxAction.objects.get(operation="update_contact").state, "canceled")
+        refreshed = [{"id": str(prospect.pk), "preview_token": personalization_preview(prospect)["preview_token"]}]
+        queue_personalizations(refreshed, uuid4(), "operator")
+        run_worker(AT)
+        remote.refresh_from_db()
+        self.assertEqual(remote.fields, {"calibre_personalization": "edited after approval", "unrelated": "retained"})
+        self.assertFalse(TouchEvent.objects.exists())

@@ -1,11 +1,9 @@
-import csv
-from io import StringIO
 from uuid import UUID, uuid5
 
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import OuterRef, Q, Subquery
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -19,10 +17,10 @@ from .actions import Conflict, MILESTONES, activity, deal_command, edit_prospect
 from .apollo import capture_outbound, personalization_preview, queue_personalizations
 from .experiments import experiment_results
 from .forms import ActionForm, ActivityForm, DealActionForm, DealForm, ExperimentForm, OperationForm, ProspectForm, ReceiptForm
-from .importer import heading, import_snapshot
+from .importer import import_snapshot
 from .metrics import last_milestone, metrics
 from .models import Activity, Deal, Experiment, ImportRow, Prospect
-from .schema import MAIN, SCHEMAS
+from .staging import apply_stage, schedule_stage, snapshot_apollo
 
 
 def validated(form, data):
@@ -155,13 +153,19 @@ class DealsAPI(CRMView):
     def get(self, request):
         qs = filtered(Deal.objects.order_by("-qualified_date", "pk"), request.query_params,
                       ("company_label", "champion", "economic_buyer", "problem"), {"stage": "stage"})
-        data = paged(request, qs, DealForm)
-        for representation in data["rows"]:
-            deal = Deal(**{key: serializers.DateField().to_internal_value(representation[key]) if representation.get(key) else None
-                           for key in ("decision_date", "proposal_date", "assessment_sold_date", "fit_completed_date", "qualified_date", "discovery_date")})
+        next_prospect = Prospect.objects.filter(company_id=OuterRef("company_id")).exclude(
+            next_action="",
+        ).order_by("next_action_date", "pk")
+        qs = qs.annotate(current_action=Subquery(next_prospect.values("next_action")[:1]),
+                         current_due=Subquery(next_prospect.values("next_action_date")[:1]))
+        page = Paginator(qs, 40).get_page(request.query_params.get("page"))
+        rows = []
+        for deal in page:
             milestone = last_milestone(deal)
-            representation["last_milestone"] = milestone.isoformat() if milestone else None
-        return Response(data)
+            rows.append({**DealForm(deal).data, "last_milestone": milestone.isoformat() if milestone else None,
+                         "next_action": deal.current_action,
+                         "next_action_date": deal.current_due.isoformat() if deal.current_due else None})
+        return Response({"rows": rows, "page": page_data(page)})
 
 
 class DealAPI(CRMView):
@@ -257,27 +261,15 @@ class ImportAPI(CRMView):
 class ApolloImportAPI(CRMView):
     def post(self, request):
         csv_text = serializers.CharField(max_length=250000, trim_whitespace=False).run_validation(request.data.get("csv"))
-        aliases = {"company": "Company", "contact name": "Contact Name", "full name": "Contact Name", "title": "Buyer Role",
-                   "buyer role": "Buyer Role", "email": "Email", "industry": "Industry", "website": "Website", "country": "Country"}
-        reader = list(csv.reader(StringIO(csv_text)))
-        if not reader or len(reader) > 101:
-            raise ValidationError("Supply an Apollo export with a header and at most 100 candidates.")
-        columns = [aliases.get(heading(name)) for name in reader[0]]
-        selected = [field for field in columns if field]
-        if len(set(selected)) != len(selected) or not {"Company", "Contact Name", "Email"} <= set(selected):
-            raise ValidationError("Resolve the CSV mapping for Company, Contact Name and Email. Duplicate recognized headings are invalid.")
-        headers = list(SCHEMAS[MAIN]) + ["Raw Apollo row"]
-        rows = []
-        for raw in reader[1:]:
-            if len(raw) != len(columns):
-                rows.append(raw)
-                continue
-            mapped = dict(zip(columns, raw))
-            rows.append([mapped.get(field, "") for field in SCHEMAS[MAIN]] + [dict(zip(reader[0], raw))])
-        tabs = {gid: {"headers": list(schema), "rows": []} for gid, schema in SCHEMAS.items()}
-        tabs[MAIN] = {"headers": headers, "rows": rows}
-        return Response(import_snapshot({"workbook": "apollo-stage", "snapshot": request.data.get("snapshot"), "tabs": tabs},
-                                        apply=request.data.get("apply") is True))
+        payload = snapshot_apollo(
+            csv_text, request.data.get("snapshot"), request.data.get("mapping"),
+            has_header=request.data.get("has_header") is not False,
+        )
+        if request.data.get("schedule") is True:
+            return Response(schedule_stage(payload, request.user.get_username()))
+        if request.data.get("apply") is True:
+            return Response(apply_stage(payload, now(), request.user.get_username()))
+        return Response(import_snapshot(payload))
 
 
 class PersonalizationAPI(CRMView):

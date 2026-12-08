@@ -39,7 +39,7 @@ class Prospect(Record):
 class Deal(Record):
     company = models.ForeignKey("gtm.Company", on_delete=models.PROTECT, null=True, blank=True)
     company_label = models.CharField(max_length=240)
-    legacy_slot = models.OneToOneField("gtm.Company", on_delete=models.PROTECT, null=True, related_name="crm_deal")
+    legacy_slot = models.OneToOneField("gtm.Company", on_delete=models.PROTECT, null=True, blank=True, related_name="crm_deal")
     campaign = models.CharField(max_length=180, blank=True)
     variant = models.CharField(max_length=180, blank=True)
     buyer_role = models.CharField(max_length=160, blank=True)
@@ -80,8 +80,8 @@ class Activity(Record):
     contact = models.ForeignKey("gtm.Contact", on_delete=models.PROTECT, null=True, blank=True)
     company_label = models.CharField(max_length=240, blank=True)
     contact_name = models.CharField(max_length=240, blank=True)
-    date = models.DateField(null=True, db_index=True)
-    occurred_at = models.DateTimeField(null=True)
+    date = models.DateField(null=True, blank=True, db_index=True)
+    occurred_at = models.DateTimeField(null=True, blank=True)
     channel = models.CharField(max_length=100, blank=True)
     kind = models.CharField(max_length=100)
     response = models.CharField(max_length=100, blank=True)
@@ -106,7 +106,7 @@ class Activity(Record):
 class Experiment(Record):
     code = models.CharField(max_length=160, unique=True)
     eligibility_text = models.TextField(blank=True)
-    eligible_campaigns = models.JSONField(default=list)
+    eligible_campaigns = models.JSONField(default=list, blank=True)
     hypothesis = models.TextField(blank=True)
     variant_a = models.TextField(blank=True)
     variant_b = models.TextField(blank=True)
@@ -127,6 +127,9 @@ class CopyAssignment(Record):
     company = models.ForeignKey("gtm.Company", on_delete=models.PROTECT)
     experiment = models.ForeignKey(Experiment, on_delete=models.PROTECT)
     arm = models.CharField(max_length=1)
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    frozen_window_days = models.PositiveIntegerField(null=True, blank=True)
+    frozen_classifier = models.CharField(max_length=40, blank=True)
     variant = models.TextField(blank=True)
     reason = models.CharField(max_length=180)
 
@@ -190,3 +193,12 @@ class OutboundReceipt(Record):
     recipient = models.EmailField()
     provider_message_id = models.CharField(max_length=120, blank=True)
     status = models.CharField(max_length=40)
+
+
+class ApolloImportStage(Record):
+    snapshot = models.CharField(max_length=240, unique=True)
+    digest = models.CharField(max_length=64)
+    payload = models.JSONField()
+    actor = models.CharField(max_length=150)
+    state = models.CharField(max_length=20, default="queued")
+    report = models.JSONField(default=dict)

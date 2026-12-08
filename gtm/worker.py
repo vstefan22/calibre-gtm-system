@@ -5,6 +5,7 @@ from django.db.models import Case, IntegerField, Value, When
 from django.db.models.functions import Coalesce
 
 from .crm.apollo import log_sync, prepare_personalization, project_message_event, pull_tasks
+from .crm.staging import drain_stages
 from .eligibility import enrollment_reason, feed_reason, work_reason
 from .models import Company, Enrollment, FeedCoverage, OutboxAction, SimulatedApolloUpdate, WorkItem
 from .planning import schedule
@@ -46,7 +47,7 @@ def ingest_update(update_id, at):
 
 def prepare_action(action, at):
     if action.operation == "update_contact":
-        return prepare_personalization(action)
+        return not feed_reason(at, "contacts") and prepare_personalization(action)
     enrollment = action.enrollment
     if action.operation == "enroll":
         if enrollment.state != Enrollment.State.PENDING:
@@ -153,5 +154,6 @@ def run_worker(at, adapter=None):
     refresh_events(adapter, at)
     pull_tasks(adapter, at)
     reconcile(adapter, at)
+    drain_stages(at)
     schedule(at)
     dispatch(adapter, at)

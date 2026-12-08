@@ -181,6 +181,13 @@ def import_record(gid, workbook, raw, occurrences):
             fingerprint = digest(raw)
             occurrences[fingerprint] += 1
             key = f"{fingerprint}:{occurrences[fingerprint]}"
+    if gid == MAIN and workbook == "apollo-stage":
+        if not data["email"] or not data["contact_name"].strip():
+            raise ValueError("Apollo candidate needs an email and contact name.")
+        if data["country"] not in {"US", "UK", "CA", "AU"}:
+            note = "; ".join(filter(None, (note, "Country could not be resolved to a pilot market.")))
+        if any(isinstance(value, str) and value.lstrip().startswith("=") for value in raw.get("Raw Apollo row", [])):
+            raise ValueError("Formula found in the raw Apollo candidate.")
     model = MODELS[gid]
     pk = stable_id(workbook, gid, key)
     existing = model.objects.filter(pk=pk).first()

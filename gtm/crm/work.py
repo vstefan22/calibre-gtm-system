@@ -5,7 +5,7 @@ from .apollo import matching_prospect
 
 CRM_PHONE = {
     "crm_voicemail": "Voicemail", "crm_meeting": "Meeting booked", "crm_email_interest": "Slight interest / send email",
-    "crm_negative": "Negative", "crm_callback": "Callback", "crm_wrong_number": "Wrong number", "crm_other": "Other",
+    "crm_negative": "Negative", "crm_dnc": "DNC", "crm_callback": "Callback", "crm_wrong_number": "Wrong number", "crm_other": "Other",
 }
 
 

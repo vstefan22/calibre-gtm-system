@@ -13,7 +13,7 @@ export type Work = {
   due_at: string
   local_zone: string | null
   email_sent_at: string | null
-  state: 'ready' | 'pending' | 'started' | 'held' | 'done'
+  state: 'ready' | 'pending' | 'started' | 'held' | 'done' | 'remote_done' | 'removed'
   state_label: string
   reason: string
   start_key: string
@@ -33,7 +33,7 @@ export type WorkUpdate = { work: Work; summary: Summary; notice: string }
 
 
 export type StartPayload = { key: string }
-export type OutcomePayload = StartPayload & { outcome: string; requested_at: string | null }
+export type OutcomePayload = StartPayload & { outcome: string; requested_at: string | null; notes?: string }
 export type WorkAction =
   | ({ kind: 'start' } & StartPayload)
   | ({ kind: 'outcome' } & OutcomePayload)

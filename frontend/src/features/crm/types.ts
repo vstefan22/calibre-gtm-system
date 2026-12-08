@@ -32,7 +32,7 @@ export type Section = {
   validation: string; limits: string[]; rows: Fields[]; comparators: Record<string, unknown>[]; drilldown: string
 }
 export type Report = {
-  tabs: Record<string, Record<string, number>>; snapshot: string; dry_run: boolean; replay?: boolean
+  tabs: Record<string, Record<string, number>>; snapshot: string; dry_run: boolean; replay?: boolean; scheduled?: string
   issues: {gid: string; row: number; message: string}[]
 }
 export type Personalization = { status: string; reason?: string; preview_token?: string; field?: string; contact_id?: string; already_synced?: boolean }

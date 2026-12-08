@@ -37,6 +37,12 @@ function ExperimentPanel({id,close}:{id:string;close:()=>void}) {
   const [edit,setEdit] = useState(isNew)
   const write = useCrmWrite()
   const exp = detail.data
+  const values: Fields = {}
+  if (exp) {
+    for (const field of fields) {
+      values[field] = field === 'eligible_campaigns' ? exp.eligible_campaigns.join(', ') : exp[field]
+    }
+  }
   function save(changes: Fields) {
     const {eligible_campaigns,...rest} = changes
     const adjusted = typeof eligible_campaigns === 'string' ? {eligible_campaigns:eligible_campaigns.split(',').map(s=>s.trim()).filter(Boolean)} : {}
@@ -47,7 +53,7 @@ function ExperimentPanel({id,close}:{id:string;close:()=>void}) {
     {!isNew && !exp ? <QueryStatus error={detail.error} retry={() => void detail.refetch()}/> : <>
       {edit && <><Typography>Eligible campaigns use comma-separated exact names. Supported classifiers include reply, positive_reply, meeting and qualified.</Typography>
         <TextForm fields={isNew ? fields : fields.filter(f=>f!=='code')}
-          values={exp ? {...exp,eligible_campaigns:exp.eligible_campaigns.join(', '),manual:undefined} as Fields : undefined}
+          values={values}
           pending={write.isPending} submit={save}/></>}
       <WriteMessage error={write.error} ok={write.isSuccess?'Experiment saved.':undefined}/>
       {exp && <>

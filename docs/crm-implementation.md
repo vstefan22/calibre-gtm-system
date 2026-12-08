@@ -51,3 +51,7 @@ Every section is exposed by `/api/crm/metrics/` and rendered in Metrics. Tests u
 | P, 190–230 | Missing provenance/time, formula gaps and attribution limits |
 
 Decisions pending for live cutover: source export and deployment revision, exact reviewed-AI live handler allowlist, campaign eligibility when free text, downstream/opens attribution, and authenticated Apollo permissions and exact response bodies. Use safe explicit preview defaults while those remain unverified.
+
+## Read-only workbook verification
+
+Verified the four record-tab header ranges and Metrics cells A5:N10, A13:J18, A21:H33, H78:P91, A174:J178 and A184:J193 using the authenticated workbook connector. Section A uses Reply Received and an exact list of message details. B All Time includes undated company, touch and reply rows with a company label, and won rows without a decision date. H uses ordered role matching and non-exclusive company membership for legacy downstream counts. M uses a ten-row workbook display and the specified stale fallback. The app preserves the original type/detail text, reimplements the calculation in Python, and exposes role membership values separately from explicit downstream attribution. The test population is synthetic. A dated, authorized snapshot covering all five tables is still required for count-by-count reconciliation of the live workbook.

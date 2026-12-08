@@ -19,10 +19,10 @@ export function CRM() {
   return <>
     <Box sx={{borderBottom:1,borderColor:'divider',mb:3}}>
       <Tabs value={key} variant="scrollable" scrollButtons="auto" aria-label="CRM sections">
-        {tabs.map(([value,name])=><Tab component={Link} to={`/crm/${value}/`} key={value} value={value} label={name}/>)}
+        {tabs.map(([value,name])=><Tab component={Link} to={`/crm/${value}/`} key={value} value={value} label={name} id={`crm-tab-${value}`} aria-controls={`crm-panel-${value}`}/>)}
       </Tabs>
     </Box>
     <Typography variant="h4" component="h1" gutterBottom>{label}</Typography>
-    <Screen/>
+    <Box role="tabpanel" id={`crm-panel-${key}`} aria-labelledby={`crm-tab-${key}`}><Screen/></Box>
   </>
 }

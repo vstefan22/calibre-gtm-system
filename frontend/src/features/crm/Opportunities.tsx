@@ -25,12 +25,12 @@ export function Opportunities() {
   return <>
     <Filters names={['q','stage']}/>
     {!deals.data ? <QueryStatus error={deals.error} retry={() => void deals.refetch()}/> : <>
-      <DataTable columns={['Company','Stage','Champion','Economic buyer','Last milestone','Proposed','Contracted','Cash collected']}>
+      <DataTable columns={['Company','Stage','Champion','Economic buyer','Last milestone','Next action','Due','Proposed','Contracted','Cash collected']}>
         {deals.data.rows.length ? deals.data.rows.map(deal => <TableRow key={deal.id}>
           <TableCell><Button variant="text" onClick={() => select(deal.id)}>{deal.company_label}</Button></TableCell>
-          {['stage','champion','economic_buyer','last_milestone','proposed_value','contracted_revenue','cash_collected'].map(field =>
+          {['stage','champion','economic_buyer','last_milestone','next_action','next_action_date','proposed_value','contracted_revenue','cash_collected'].map(field =>
             <TableCell key={field}>{display(deal[field])}</TableCell>)}
-        </TableRow>) : <EmptyRow columns={8}>No matching opportunities. Convert a lead in Main CRM to open one.</EmptyRow>}
+        </TableRow>) : <EmptyRow columns={10}>No matching opportunities. Convert a lead in Main CRM to open one.</EmptyRow>}
       </DataTable><Pagination page={deals.data.page}/>
     </>}
     {params.get('deal') && <DealPanel key={params.get('deal')} id={params.get('deal')!} close={() => select('')}/>}

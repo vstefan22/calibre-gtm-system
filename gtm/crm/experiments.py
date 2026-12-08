@@ -21,7 +21,7 @@ def eligible_experiments(campaign, day):
     ]
 
 
-def assign_copy(prospect, day):
+def assign_copy(prospect, day, at):
     if not prospect.company_id or prospect.test or prospect.test_group:
         return
     candidates = eligible_experiments(prospect.campaign, day)
@@ -32,12 +32,19 @@ def assign_copy(prospect, day):
         return
     assignment = CopyAssignment.objects.filter(company=prospect.company, experiment=experiment).first()
     if assignment is None:
-        historical = set(prospect.__class__.objects.filter(
-            company=prospect.company, test=experiment.code,
-        ).exclude(test_group="").values_list("test_group", flat=True))
+        prior = {}
+        for company_id, arm in prospect.__class__.objects.filter(
+            company__isnull=False, test=experiment.code,
+        ).exclude(test_group="").values_list("company_id", "test_group"):
+            prior.setdefault(company_id, set()).add(arm)
+        historical = prior.get(prospect.company_id, set())
         if historical and (len(historical) != 1 or not historical <= {"A", "B"}):
             return
-        counted = Counter(CopyAssignment.objects.filter(experiment=experiment).values_list("arm", flat=True))
+        existing = dict(CopyAssignment.objects.filter(experiment=experiment).values_list("company_id", "arm"))
+        counted = Counter(existing.values())
+        for company_id, arms in prior.items():
+            if company_id not in existing and len(arms) == 1 and arms <= {"A", "B"}:
+                counted.update(arms)
         if historical:
             arm, = historical
             reason = "Unambiguous historical company assignment"
@@ -48,8 +55,9 @@ def assign_copy(prospect, day):
             arm = "A" if counted["A"] < counted["B"] else "B"
             reason = "Less-populated copy arm by company"
         assignment = CopyAssignment.objects.create(
-            company=prospect.company, experiment=experiment, arm=arm,
+            company=prospect.company, experiment=experiment, arm=arm, assigned_at=at,
             variant=experiment.variant_a if arm == "A" else experiment.variant_b, reason=reason,
+            frozen_window_days=experiment.window_days, frozen_classifier=experiment.classifier,
         )
     prospect.test = experiment.code
     prospect.test_group = assignment.arm
@@ -73,37 +81,42 @@ def experiment_results(experiment, at):
     supported = experiment.classifier in CLASSIFIERS and experiment.window_days is not None
     for assignment in assignments:
         events = [event for event in by_company.get(assignment.company_id, []) if event.test_group == assignment.arm
-                  and event.occurred_at and assignment.created_at <= event.occurred_at <= at]
+                  and event.occurred_at and (assignment.assigned_at or assignment.created_at) <= event.occurred_at <= at]
         first = next((e for e in events if e.kind.casefold() == "outbound touch" and e.variant == assignment.variant), None)
-        cutoff = first.occurred_at + timedelta(days=experiment.window_days) if first and supported else None
+        window = assignment.frozen_window_days if assignment.assigned_at else experiment.window_days
+        classifier = assignment.frozen_classifier if assignment.assigned_at else experiment.classifier
+        measurable = classifier in CLASSIFIERS and window is not None
+        cutoff = first.occurred_at + timedelta(days=window) if first and measurable else None
         mature = bool(cutoff and cutoff <= at)
         converted = False
         if mature:
             observed = [e for e in events if first.occurred_at <= e.occurred_at <= cutoff]
-            if experiment.classifier == "qualified":
+            if classifier == "qualified":
                 converted = any(
                     company == assignment.company_id and timezone.localdate(first.occurred_at) < day <= timezone.localdate(cutoff)
                     for company, day in qualified
                 )
             else:
                 converted = any(
-                    (experiment.classifier == "reply" and e.kind.casefold() == "reply")
-                    or (experiment.classifier == "positive_reply" and e.kind.casefold() == "reply" and e.response.casefold() == "positive")
-                    or (experiment.classifier == "meeting" and e.kind.casefold() == "meeting booked")
+                    (classifier == "reply" and e.kind.casefold() in {"reply", "reply received"})
+                    or (classifier == "positive_reply" and e.kind.casefold() in {"reply", "reply received"} and e.response.casefold() == "positive")
+                    or (classifier == "meeting" and e.kind.casefold() == "meeting booked")
                     for e in observed
                 )
         arms[assignment.arm].append({
             "company": str(assignment.company_id), "variant": assignment.variant, "reason": assignment.reason,
             "exposed": first.occurred_at.isoformat() if first else None, "cutoff": cutoff.isoformat() if cutoff else None,
-            "mature": mature, "converted": converted if mature else None,
+            "mature": mature, "converted": converted if mature else None, "classifier": classifier,
+            "window_days": window, "measurable": measurable,
         })
     counts = {}
     for arm, cohort in arms.items():
         mature = sum(row["mature"] for row in cohort)
         converted = sum(row["converted"] is True for row in cohort)
+        arm_supported = supported or any(row["measurable"] for row in cohort)
         counts[arm] = {
             "assigned": len(cohort), "exposed": sum(bool(row["exposed"]) for row in cohort),
-            "mature": mature if supported else None, "converted": converted if supported else None,
+            "mature": mature if arm_supported else None, "converted": converted if arm_supported else None,
             "rate": converted / mature if mature else None, "cohort": cohort,
         }
     day = timezone.localdate(at)

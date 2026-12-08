@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 from datetime import timedelta
 from statistics import median
@@ -9,17 +10,20 @@ from .schema import METRICS
 VERSION = "crm-metrics-1"
 ACTIVE = {"New", "Active Outreach", "Engaged"}
 CLOSED = {"Closed Won", "Closed Lost"}
-MESSAGES = {"email sent", "opening message", "follow-up message", "inmail", "connection request (with note)"}
+MESSAGES = {
+    "email sent", "opening message sent", "follow-up message sent", "inmail sent", "connection request sent - with note",
+    "opening message", "follow-up message", "inmail", "connection request (with note)",
+}
 FALLBACK = ("decision_date", "proposal_date", "assessment_sold_date", "fit_completed_date", "qualified_date", "discovery_date")
 MILESTONES = ("qualified_date", "fit_offered_date", "fit_accepted_date", "fit_completed_date", "assessment_offered_date",
               "assessment_sold_date", "proposal_date", "decision_date")
 ROLE_PATTERNS = (
-    ("Executive/Owner", ("executive", "owner", "founder", "chief executive", "ceo", "president")),
-    ("Finance", ("finance", "financial", "cfo", "controller")),
-    ("Operations", ("operations", "coo", "ops")),
-    ("IT/Technology", ("technology", "cto", "cio", "engineer", "it ", "it/")),
-    ("Functional Owner", ("functional", "workflow", "product", "marketing", "sales")),
-    ("Procurement", ("procurement", "purchasing", "sourcing")),
+    ("Finance", r"\b(cfo|fcfo)\b|chief financial|financ|controller|treasurer"),
+    ("Operations", r"\b(coo|fcoo)\b|chief operating|operations|operation|operating officer"),
+    ("IT/Technology", r"\b(cio|cto|fcio|fcto|it)\b|chief information|chief technology|technology|information technology"),
+    ("Procurement", r"procurement|purchasing|sourcing"),
+    ("Executive/Owner", r"\b(ceo|fceo)\b|chief executive|founder|owner|president|managing director|managing partner"),
+    ("Functional Owner", r"director|head of|vice president|\bvp\b|manager|chief"),
 )
 
 
@@ -27,9 +31,7 @@ def role_group(value):
     role = value.strip().casefold()
     if not role or role == "unknown":
         return "Unknown"
-    if role == "it":
-        return "IT/Technology"
-    return next((label for label, terms in ROLE_PATTERNS if any(term in role for term in terms)), "Other")
+    return next((label for label, pattern in ROLE_PATTERNS if re.search(pattern, role)), "Other")
 
 
 def identity(record):
@@ -53,7 +55,9 @@ def row(label, **values):
 
 
 def is_kind(event, kind):
-    return event.kind.strip().casefold() == kind.casefold()
+    actual = event.kind.strip().casefold()
+    expected = kind.casefold()
+    return actual == expected or (expected == "reply" and actual == "reply received")
 
 
 def total_money(records, field):
@@ -117,14 +121,17 @@ def metrics(at, filters):
     stale = [d for d in opened if (stamp := last_milestone(d)) and (today - stamp).days > threshold]
 
     def executions(low=None, high=None):
-        selected_touches = [e for e in touches if in_range(e.date, low, high)]
+        all_time = all(value is None for value in (low, high, start, end))
+        def dated_or_all(day):
+            return all_time or in_range(day, low, high)
+        selected_touches = [e for e in touches if e.company_label and dated_or_all(e.date)]
         return {
-            "companies_added": distinct([p for p in prospects if in_range(p.date_added, low, high)]),
+            "companies_added": distinct([p for p in prospects if dated_or_all(p.date_added)]),
             "touches": len(selected_touches), "companies_contacted": distinct(selected_touches),
-            "replies": sum(in_range(e.date, low, high) for e in replies),
+            "replies": sum(bool(e.company_label) and dated_or_all(e.date) for e in replies),
             "qualified": None if test else sum(in_range(d.qualified_date, low, high) for d in deals),
             "proposals": None if test else sum(in_range(d.proposal_date, low, high) for d in deals),
-            "wins": None if test else sum(d.stage == "Closed Won" and in_range(d.decision_date, low, high) for d in deals),
+            "wins": None if test else sum(d.stage == "Closed Won" and dated_or_all(d.decision_date) for d in deals),
         }
 
     def deal_count(field, stage=None):
@@ -209,10 +216,29 @@ def metrics(at, filters):
         if grouping:
             labels.update(label_of(p) or "Unknown" for p in prospects)
         downstream = label_of if code in ("E", "F", "H") else None
-        add(code, name, breakdown(key, labels, lambda label: performance(label, label_of, label_of if grouping else None, downstream)),
-            "Distinct company and event, downstream deal", "Event-time dimension and milestone",
-            "Replying companies ÷ contacted companies, with explicit opportunity dimension",
-            ["Channel qualification attribution is unavailable."] if code == "G" else ["Missing downstream attribution remains unknown."])
+        rows = breakdown(key, labels, lambda label: performance(label, label_of, label_of if grouping else None, downstream))
+        limits = ["Missing downstream attribution remains unknown."]
+        if code == "G":
+            limits = ["Channel qualification attribution is unavailable."]
+        if code == "H":
+            role_labels = [*(name for name, _ in ROLE_PATTERNS), "Other", "Unknown"]
+            identities_by_role = {
+                name: {identity(p) for p in prospects if role_group(p.buyer_role) == name} - {None}
+                for name in role_labels
+            }
+            rows = []
+            for label in role_labels:
+                values = performance(label, label_of, label_of, downstream)
+                matches = [d for d in deals if identity(d) in identities_by_role[label]]
+                values["legacy_qualified"] = None if test else sum(in_range(d.qualified_date) for d in matches)
+                values["legacy_wins"] = None if test else sum(d.stage == "Closed Won" and (in_range(d.decision_date) or
+                    not (start or end)) for d in matches)
+                # With no deal attribution, the source's name-based membership remains separately visible.
+                rows.append(row(label, **values))
+            limits.append("Legacy downstream numbers use non-exclusive company membership. Explicit deal attribution is separate.")
+        add(code, name, rows, "Distinct company and event, downstream deal", "Event-time dimension and milestone",
+            "Replying companies ÷ contacted companies, with explicit opportunity dimension", limits)
+
 
     attributes = {
         "Software": lambda p: p.software or "Unknown",
@@ -261,12 +287,14 @@ def metrics(at, filters):
 
     def duration(label, pairs):
         measured, invalid, same_day = [], 0, 0
-        for first, last in pairs:
+        for first_value, last_value in pairs:
+            first, first_at = first_value if isinstance(first_value, tuple) else (first_value, None)
+            last, last_at = last_value if isinstance(last_value, tuple) else (last_value, None)
             if not first or not last:
                 continue
-            if last < first:
+            if last < first or (first_at and last_at and last_at < first_at):
                 invalid += 1
-            elif last == first:
+            elif last == first and not (first_at and last_at):
                 same_day += 1
             else:
                 measured.append((last - first).days)
@@ -277,8 +305,13 @@ def metrics(at, filters):
         result = {}
         for record in records:
             key = identity(record)
-            if key and record.date and (key not in result or record.date < result[key]):
-                result[key] = record.date
+            if not key or not record.date:
+                continue
+            old = result.get(key)
+            if old is None or record.date < old[0]:
+                result[key] = (record.date, record.occurred_at)
+            elif record.date == old[0]:
+                result[key] = (record.date, min(old[1], record.occurred_at) if old[1] and record.occurred_at else None)
         return result
 
     first_touch, first_reply = first_days(touches), first_days(replies)

@@ -46,7 +46,7 @@ def start(item_id, key, at):
     return item, ""
 
 
-def previous_outcome_matches(item, key, value, requested_at):
+def previous_outcome_matches(item, key, value, requested_at, notes):
     if item.outcome != value or key != action_key(item, "outcome", version=item.version - 1):
         return False
     if not TouchEvent.objects.filter(
@@ -56,7 +56,7 @@ def previous_outcome_matches(item, key, value, requested_at):
     if value in CRM_PHONE:
         saved = TouchEvent.objects.get(key=f"work:{key}").details
         stamp = saved.get("requested_at")
-        return (datetime.fromisoformat(stamp) if stamp else None) == requested_at
+        return (datetime.fromisoformat(stamp) if stamp else None) == requested_at and saved.get("notes", "") == notes
     if value != "follow_up":
         return True
     due_at = TouchEvent.objects.filter(key=f"follow-up:{item.pk}", kind="follow_up_requested").values_list(
@@ -70,7 +70,7 @@ def outcome(item_id, key, value, at, requested_at=None, actor="", notes=""):
     item = lock_item(item_id)
     event_key = f"work:{key}"
     if item.state == WorkItem.State.DONE:
-        if previous_outcome_matches(item, key, value, requested_at):
+        if previous_outcome_matches(item, key, value, requested_at, notes):
             return item, ""
         return item, "An outcome is already saved for this task."
     if item.state != WorkItem.State.STARTED:

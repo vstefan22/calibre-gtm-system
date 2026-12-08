@@ -88,9 +88,12 @@ def log_sync(action, at, status):
     else:
         return
     if prospect:
+        notes = "Simulated provider operation."
+        if action.operation == "update_contact" and personalization_preview(prospect).get("preview_token") != payload.get("preview_token"):
+            status, notes = "simulated_stale_ack", "Apollo accepted older approved text. Review current personalization before any new sync."
         activity(
             prospect, "Apollo sync", at, payload.get("actor", ""), detail=action.operation, sync_status=status,
-            source="apollo_simulator", notes="Simulated provider operation.",
+            source="apollo_simulator", notes=notes,
         )
 
 
@@ -113,27 +116,46 @@ def reconcile_task(pk, at):
         ApolloTask.objects.filter(pk=pk).update(issue="Verified US company HQ required.")
         return
     item = WorkItem.objects.filter(message=task.message, channel=task.channel).first()
+    if item and item.remote_id is None and task.state == "scheduled":
+        can_adopt = OutboxAction.objects.filter(
+            work=item, operation="create_task", state=OutboxAction.State.QUEUED, attempts=0,
+        ).update(state=OutboxAction.State.CANCELED)
+        if can_adopt:
+            item.remote_id = task.remote_id
+            item.save(update_fields=["remote_id"])
+            if item.state == WorkItem.State.PENDING:
+                update_work(item, WorkItem.State.READY)
     if item and item.remote_id != task.remote_id:
         ApolloTask.objects.filter(pk=pk).update(issue="Conflicting remote task for the managed outreach step.")
         return
-    if not item and (task.state != "scheduled" or not task.message.sent_at):
+    provider_states = {
+        "scheduled": (WorkItem.State.READY, ""),
+        "completed": (WorkItem.State.REMOTE_DONE, ""),
+        "deleted": (WorkItem.State.REMOVED, "Removed in Apollo"),
+        "skipped": (WorkItem.State.HELD, "Skipped in Apollo"),
+    }
+    if task.state not in provider_states or (not item and not task.message.sent_at):
         return
+    state, reason = provider_states[task.state]
+    changed = False
     if not item:
         item = WorkItem.objects.create(
             message=task.message, channel=task.channel, due_at=task.due_at,
-            remote_id=task.remote_id, state=WorkItem.State.READY,
+            remote_id=task.remote_id, state=state, reason=reason,
         )
-        if reason := work_reason(item, at, check_coverage=False):
-            if reason != "Work is not due yet":
+        if state == WorkItem.State.READY:
+            reason = work_reason(item, at, check_coverage=False)
+            if reason and reason != "Work is not due yet":
                 cancel_work(item, reason)
-    if item.state == WorkItem.State.DONE:
-        return
-    if task.state == "deleted":
-        update_work(item, WorkItem.State.REMOVED, "Removed in Apollo")
-    elif task.state == "completed":
-        update_work(item, WorkItem.State.REMOTE_DONE)
-    elif task.state == "skipped" and item.state not in (WorkItem.State.HELD, WorkItem.State.REMOVED):
-        update_work(item, WorkItem.State.HELD, "Skipped in Apollo")
+        changed = True
+    elif item.state not in {WorkItem.State.DONE, WorkItem.State.REMOVED} and task.state != "scheduled" and item.state != state:
+        update_work(item, state, reason)
+        changed = True
+    if changed:
+        prospect = matching_prospect(enrollment.company_id, enrollment.slot.contact_id)
+        if prospect:
+            activity(prospect, "Apollo task sync", at, "", sync_status=f"simulated_{task.state}",
+                     detail=task.remote_id, source="apollo_simulator", notes="Provider task state only.")
 
 
 def project_message_event(update):
@@ -158,7 +180,7 @@ def project_message_event(update):
         prospect.save()
     else:
         activity(
-            prospect, "Opt Out" if update.kind == "opt_out" else "Reply", event.occurred_at, "",
+            prospect, "Opt Out" if update.kind == "opt_out" else "Reply Received", event.occurred_at, "",
             touch=event, source="apollo_simulator", channel="Email", message_text=update.details.get("text", ""),
             response=update.details.get("response", ""), round_ref=str(update.enrollment_id), email_step=str(update.step),
         )

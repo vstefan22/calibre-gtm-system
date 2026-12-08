@@ -1,0 +1,104 @@
+import csv
+from io import StringIO
+from uuid import NAMESPACE_URL, uuid5
+
+from django.db import transaction
+
+from gtm.intake import digest
+
+from .actions import Conflict, prospect_command
+from .importer import heading, import_snapshot
+from .models import ApolloImportStage, ImportRow
+from .schema import MAIN, SCHEMAS
+
+ALIASES = {
+    "company": "Company", "company name": "Company", "contact name": "Contact Name", "full name": "Contact Name",
+    "title": "Buyer Role", "buyer role": "Buyer Role", "email": "Email", "industry": "Industry",
+    "website": "Website", "company website": "Website", "country": "Country", "company country": "Country",
+}
+COUNTRY = {
+    "us": "US", "usa": "US", "united states": "US", "united states of america": "US",
+    "gb": "UK", "uk": "UK", "united kingdom": "UK", "ca": "CA", "canada": "CA", "au": "AU", "australia": "AU",
+}
+
+
+def snapshot_apollo(csv_text, snapshot, mapping=None, *, has_header=True):
+    try:
+        lines = list(csv.reader(StringIO(csv_text), strict=True))
+    except csv.Error as exc:
+        raise ValueError(f"Malformed CSV: {exc}") from exc
+    if not lines or len(lines) - int(has_header) > 100:
+        raise ValueError("Supply at most 100 Apollo candidates.")
+    width = len(lines[0])
+    if mapping is not None:
+        if not isinstance(mapping, dict) or set(mapping) - set(ALIASES.values()) or any(
+            type(index) is not int or index < 1 or index > width for index in mapping.values()
+        ) or len(set(mapping.values())) != len(mapping):
+            raise ValueError("Positional mapping needs unique 1-based columns and supported CRM field names.")
+        positions = {field: index-1 for field, index in mapping.items()}
+    elif has_header:
+        selected = [(ALIASES[heading(name)], index) for index, name in enumerate(lines[0]) if heading(name) in ALIASES]
+        positions = dict(selected)
+        if len(positions) != len(selected):
+            raise ValueError("Apollo export has duplicate mapped columns.")
+    else:
+        raise ValueError("Supply an explicit positional map for an Apollo export without headers.")
+    if not {"Company", "Contact Name", "Email"} <= positions.keys():
+        raise ValueError("Resolve the CSV mapping for Company, Contact Name and Email.")
+    headers = list(SCHEMAS[MAIN]) + ["Raw Apollo row"]
+    data = []
+    for raw in lines[int(has_header):]:
+        if len(raw) != width:
+            data.append({"raw": raw, "reason": "Row width does not match the CSV header or first row."})
+            continue
+        mapped = {field: raw[index] for field, index in positions.items()}
+        original_country = mapped.get("Country", "")
+        mapped["Country"] = COUNTRY.get(heading(original_country), original_country)
+        data.append([mapped.get(field, "") for field in SCHEMAS[MAIN]] + [raw])
+    tabs = {gid: {"headers": list(schema), "rows": []} for gid, schema in SCHEMAS.items()}
+    tabs[MAIN] = {"headers": headers, "rows": data}
+    return {"workbook": "apollo-stage", "snapshot": snapshot, "tabs": tabs}
+
+
+@transaction.atomic
+def apply_stage(payload, at, actor):
+    result = import_snapshot(payload, apply=True)
+    if not result.get("replay"):
+        rows = ImportRow.objects.filter(
+            batch__workbook=payload["workbook"], batch__snapshot=payload["snapshot"], gid=MAIN,
+            record_id__isnull=False, status__in=["imported", "review"],
+        ).order_by("row_number")
+        for imported in rows:
+            if "Possible duplicate prospect" not in imported.issue:
+                key = uuid5(NAMESPACE_URL, f"calibre-apollo-initialize:{imported.record_id}")
+                prospect_command(imported.record_id, {"action": "initialize"}, key, at, actor)
+    return result
+
+
+@transaction.atomic
+def schedule_stage(payload, actor):
+    preview = import_snapshot(payload)
+    if preview.get("replay"):
+        return preview
+    checksum = digest(payload)
+    staged, _ = ApolloImportStage.objects.get_or_create(
+        snapshot=payload["snapshot"], defaults={"digest": checksum, "payload": payload, "actor": actor},
+    )
+    if staged.digest != checksum:
+        raise Conflict("The staged snapshot ID already identifies different content.")
+    return {**preview, "scheduled": staged.state}
+
+
+def drain_stages(at):
+    for pk in ApolloImportStage.objects.filter(state="queued").values_list("pk", flat=True)[:10]:
+        with transaction.atomic():
+            stage = ApolloImportStage.objects.select_for_update(skip_locked=True).filter(pk=pk, state="queued").first()
+            if not stage:
+                continue
+            try:
+                stage.report = apply_stage(stage.payload, at, stage.actor)
+            except ValueError as exc:
+                stage.state, stage.report = "error", {"error": str(exc)}
+            else:
+                stage.state = "applied"
+            stage.save(update_fields=["state", "report"])
