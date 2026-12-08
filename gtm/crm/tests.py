@@ -77,6 +77,22 @@ class HistoricalImportTests(CRMFixture):
         self.assertTrue(ImportRow.objects.filter(gid=METRICS, status="snapshot").exists())
         self.assertIn("25%", Experiment.objects.get().manual.values())
 
+    def test_historical_opt_out_applies_consent_without_operational_actions(self):
+        tab = self.payload["tabs"][ACTIVITY]
+        record = tab["rows"][0]
+        for field, value in (("Event ID", "historical-optout"), ("Activity Type", "Opt Out"), ("Outreach Channel", "Phone")):
+            record[tab["headers"].index(field)] = value
+        preview = import_snapshot(self.payload)
+        self.assertTrue(preview["dry_run"])
+        self.assertFalse(Suppression.objects.exists())
+        self.upload()
+        self.assertTrue(Suppression.objects.filter(scope="person", key=self.contact.person_key, channel="call").exists())
+        self.assertEqual(Activity.objects.filter(source="historical", kind="Opt Out").count(), 1)
+        self.assertFalse(TouchEvent.objects.exists())
+        self.assertFalse(OutboxAction.objects.exists())
+        self.assertFalse(WorkItem.objects.exists())
+        self.assertFalse(Enrollment.objects.exists())
+
     def test_scope_and_normalized_headers_and_row_errors(self):
         extra = deepcopy(self.payload)
         extra["tabs"]["other-tab"] = {}
@@ -288,6 +304,22 @@ class ApolloCRMTests(CRMFixture):
         self.assertTrue(Activity.objects.filter(kind="Converted to Opportunity", deal=deal).exists())
         for endpoint in ("prospects", "activity", "opportunities", "metrics", "experiments"):
             self.assertEqual(client.get(f"/api/crm/{endpoint}/").status_code, 200)
+
+    def test_late_reply_echoes_dedupe_and_distinct_reply_ids_survive(self):
+        prospect = self.upload()
+        remote = self.provider_task()
+        run_worker(AT)
+        message = remote.message
+        for revision, reply_id, body in ((2, "reply-a", "First"), (3, "reply-a", "First"), (4, "reply-b", "Second")):
+            SimulatedApolloUpdate.objects.create(
+                provider_id=message.provider_id, enrollment=message.enrollment, revision=revision,
+                kind="reply", occurred_at=AT, details={"reply_id": reply_id, "text": body},
+            )
+        run_worker(AT)
+        replies = Activity.objects.filter(prospect=prospect, kind="Reply Received").order_by("message_text")
+        self.assertEqual(list(replies.values_list("message_text", flat=True)), ["First", "Second"])
+        self.assertEqual(OutboxAction.objects.filter(operation="skip").count(), 1)
+        self.assertTrue(Hold.objects.filter(company=self.company).exists())
 
     def test_removed_task_and_receipts_do_not_create_touches(self):
         self.upload()

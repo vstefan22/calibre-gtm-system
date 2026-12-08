@@ -55,3 +55,12 @@ Decisions pending for live cutover: source export and deployment revision, exact
 ## Read-only workbook verification
 
 Verified the four record-tab header ranges and Metrics cells A5:N10, A13:J18, A21:H33, H78:P91, A174:J178 and A184:J193 using the authenticated workbook connector. Section A uses Reply Received and an exact list of message details. B All Time includes undated company, touch and reply rows with a company label, and won rows without a decision date. H uses ordered role matching and non-exclusive company membership for legacy downstream counts. M uses a ten-row workbook display and the specified stale fallback. The app preserves the original type/detail text, reimplements the calculation in Python, and exposes role membership values separately from explicit downstream attribution. The test population is synthetic. A dated, authorized snapshot covering all five tables is still required for count-by-count reconciliation of the live workbook.
+
+## Deliberate behavior differences
+
+- Corroborated historical opt-outs preserve consent state, but import never queues cancellation, outreach, enrollment, or provider operations. Ambiguous consent records enter import review. The existing worker applies suppression on later work.
+- LinkedIn first-URL logging starts disabled and requires explicit confirmation that the operator actually sent the request. The app does not infer outreach from a link by itself.
+- Historical AI email requires matching saved Apollo evidence. Unsupported AI fields, stale expected values and changed receipts are rejected. The exact live Apps Script allowlist and legacy positional CSV indexes still need cutover verification; the preview uses typed fields and an explicit positional map.
+- Closed Lost needs a reason for new actions. Reasonless imported losses remain visible in the integrity audit. Closed Won can retain unknown revenue. Ambiguous historical deal matches require review.
+- Historical date-only rows are shown as such. Metrics do not infer missing timestamps, openings, classification, or channel attribution. A legacy company can appear in more than one buyer-role group. Stable GTM IDs take precedence over a coincidentally shared display label.
+- Simulated provider completion, deletion or a repeated webhook receipt cannot manufacture an actual touch or its disposition. Duplicate reply observations use a corroborated reply ID where present. Without a stable reply ID, the fixture preserves the first correlated observation and the live reply-identity gate remains open.

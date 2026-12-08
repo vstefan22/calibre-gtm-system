@@ -11,7 +11,7 @@ from django.db import IntegrityError, transaction
 from django.db.models.functions import Lower
 
 from gtm.intake import digest, serialize_intake
-from gtm.models import Company, Contact, RosterSlot
+from gtm.models import Company, Contact, RosterSlot, Suppression
 
 from .models import Activity, Deal, Experiment, ImportBatch, ImportRow, Prospect
 from .schema import ACTIVITY, DATE_FIELDS, DEALS, MAIN, MANUAL_FIELDS, METRICS, MONEY_FIELDS, NUMBER_FIELDS, SCHEMAS, TESTS
@@ -128,6 +128,22 @@ def company_contact(data, company_ref="", contact_ref=""):
     return company, contact, ""
 
 
+def preserve_historical_suppression(data):
+    kind = data["kind"].strip().casefold()
+    channel = data["channel"].strip().casefold()
+    phone_dnc = channel in {"phone", "call"} and data["response"].strip().casefold() == "dnc"
+    if kind not in {"opt out", "opt-out"} and not phone_dnc:
+        return ""
+    scope = {"email": "email", "phone": "call", "call": "call", "linkedin": "linkedin"}.get(channel)
+    if not scope or not data["company"] or not data["contact"]:
+        return "Historical opt-out needs channel or contact review."
+    Suppression.objects.get_or_create(
+        scope="person", key=data["contact"].person_key, channel=scope,
+        defaults={"reason": "Corroborated historical CRM opt-out"},
+    )
+    return ""
+
+
 def validate_snapshot(payload):
     if not isinstance(payload, dict) or not all(isinstance(payload.get(k), str) and 0 < len(payload[k]) <= 240
                                                 for k in ("workbook", "snapshot")):
@@ -198,6 +214,8 @@ def import_record(gid, workbook, raw, occurrences):
             candidate = {field: value for field, value in data.items() if field not in {"company", "contact", "prospect"}}
             if any(getattr(existing, field) != value for field, value in candidate.items()):
                 return existing.pk, "Existing Event ID has different facts. Review conflicting source rows.", "review"
+        if gid == ACTIVITY:
+            note = "; ".join(filter(None, (note, preserve_historical_suppression(data))))
         return existing.pk, note, "duplicate"
     if gid == MAIN and (company or data["email"]):
         duplicates = Prospect.objects.filter(company=company, contact=contact) if contact else Prospect.objects.filter(
@@ -208,6 +226,8 @@ def import_record(gid, workbook, raw, occurrences):
     record = model(id=pk, **data)
     record.full_clean()
     record.save(force_insert=True)
+    if gid == ACTIVITY:
+        note = "; ".join(filter(None, (note, preserve_historical_suppression(data))))
     return pk, note, "review" if note else "imported"
 
 

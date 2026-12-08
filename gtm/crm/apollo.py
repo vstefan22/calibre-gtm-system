@@ -168,7 +168,11 @@ def project_message_event(update):
     prospect = matching_prospect(event.company_id, event.contact_id)
     if not prospect:
         return
-    if Activity.objects.filter(touch__message_id=event.message_id, touch__kind=event.kind).exists():
+    previous = Activity.objects.filter(touch__message_id=event.message_id, touch__kind=event.kind)
+    reply_id = update.details.get("reply_id")
+    if reply_id and update.kind in {"reply", "ambiguous_reply"}:
+        previous = previous.filter(touch__details__reply_id=reply_id)
+    if previous.exists():
         return
     if update.kind == "sent":
         if prospect.status not in {"Paused", "Disqualified", "Converted to Opportunity"}:
