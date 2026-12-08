@@ -69,3 +69,27 @@ Safari loaded Main CRM, Metrics A–P, the historical experiment, Activity Log a
 ## Next executable step
 
 For CRM acceptance, migrate a fresh database and run `python manage.py verify_crm_preview`. Before separately authorized cutover, obtain the approved five-tab snapshot, remaining Apps Script handler shapes and controlled Apollo recipients, permissions and field IDs. Then execute the [CRM tenant validation checklist](crm-apollo-validation.md) and attach redacted fixtures and latency measurements. The local adapter is simulated.
+
+## Local CRM startup and admin recovery
+
+The terminal prompt showed an active virtual environment, but the shell resolved `python` to macOS Python 3.9. The README now uses the explicit project interpreter, and `manage.py` reports the interpreter mismatch before importing Django. Port 8000 was serving an older process and its database was missing the CRM migrations. Applied the migrations, loaded the synthetic CRM snapshot and restarted the loopback server on port 8000. Verified the existing admin credentials through the Django login form and read the seeded prospect through the authenticated CRM API. The separate verification database on port 8014 has its own accounts. For the next local restart, run `./.venv/bin/python manage.py runserver 127.0.0.1:8000` from the repository root.
+
+## Independent operator confirmation removed
+
+`preview-3` drops the shared independent-source check from offer screening. Canonical matching and specific Adobe operator, Drupal site, and Rescue publisher checks still apply. The 16 focused intake/API tests and all 38 PostgreSQL tests passed. Two local `rescreen` runs produced 72 current screens, retained 143 historical screens and preserved the existing opening assignments. Restarted port 8000 and confirmed the current and historical checks through the authenticated company API. On another stored preview, run `./.venv/bin/python manage.py rescreen` after updating the code.
+
+## CRM campaign and experiment catalog
+
+Added the Campaigns tab, backfilled CRM references into protected relationships, and connected the shared campaign and experiment dropdowns, attribution and drilldowns. The current localhost preview was migrated and restarted. Verified legacy values before and after the migration, all four statuses and a campaign-filtered lead in Safari, 40 PostgreSQL tests, frontend lint and type checking, three frontend tests and the Vite production build. Campaigns default to In preparation when imported historically. Use Campaigns to activate a campaign for new assignments and Tests/Experiments to choose eligible campaigns. See [campaign catalog behavior and verification](crm-campaigns.md).
+
+## CRM country choices
+
+Main CRM lead forms and filters use US, UK, Canada, Australia and Other. The filter recognizes existing stored codes and country names. Other covers recorded values outside the four named markets, and blank country remains unspecified. Stored historical values and verified HQ call eligibility are preserved. Safari verified both controls and the US filter. All 41 PostgreSQL tests, frontend lint and type checking, three frontend tests and the production build passed. Port 8000 serves the updated preview.
+
+## CRM role choices
+
+Added the eleven requested roles to lead forms and role filters in Main CRM, Activity Log, Opportunities and Metrics. Existing titles are preserved. Common full executive titles and VP match their equivalent options, and existing Metrics role-group links remain supported. Verified the lead form and filter choices in Safari. The focused catalog tests, all 42 PostgreSQL tests, frontend lint and type checking, three frontend tests and the production build passed. Port 8000 serves the updated preview.
+
+## CRM lead status dropdown
+
+Main CRM now uses the six existing lead statuses in its filter and under Change status on a lead. The same catalog feeds Log or convert. Saves use the audited CRM command, including the existing opportunity conversion. Safari verified both dropdowns. The focused API tests and all 43 PostgreSQL tests passed, including idempotent audited updates and conversion. Frontend lint, type checking, three tests and the production build passed. Port 8000 serves the updated preview.

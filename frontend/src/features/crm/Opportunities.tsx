@@ -9,7 +9,7 @@ import type { Deal, DealDetail } from './types'
 import { display, Facts, Filters, QueryStatus, RecordDrawer, TextForm, title, WriteMessage } from './ui'
 
 const milestones = ['fit_offered','fit_accepted','fit_completed','assessment_offered','assessment_sold','proposal_sent','decision','won','lost']
-const editFields = ['discovery_date','champion','economic_buyer','current_spend','avoidable_spend','feasibility','renewal_date','users',
+const editFields = ['campaign','discovery_date','champion','economic_buyer','current_spend','avoidable_spend','feasibility','renewal_date','users',
   'integrations','problem','pain','proposed_value','contracted_revenue','alternative','cash_collected','risk_notes']
 
 export function Opportunities() {
@@ -23,14 +23,14 @@ export function Opportunities() {
     setParams(next)
   }
   return <>
-    <Filters names={['q','stage']}/>
+    <Filters names={['q','campaign','experiment','role','stage']}/>
     {!deals.data ? <QueryStatus error={deals.error} retry={() => void deals.refetch()}/> : <>
-      <DataTable columns={['Company','Stage','Champion','Economic buyer','Last milestone','Next action','Due','Proposed','Contracted','Cash collected']}>
+      <DataTable columns={['Company','Campaign','Experiment','Stage','Champion','Economic buyer','Last milestone','Next action','Due','Proposed','Contracted','Cash collected']}>
         {deals.data.rows.length ? deals.data.rows.map(deal => <TableRow key={deal.id}>
           <TableCell><Button variant="text" onClick={() => select(deal.id)}>{deal.company_label}</Button></TableCell>
-          {['stage','champion','economic_buyer','last_milestone','next_action','next_action_date','proposed_value','contracted_revenue','cash_collected'].map(field =>
+          {['campaign','test','stage','champion','economic_buyer','last_milestone','next_action','next_action_date','proposed_value','contracted_revenue','cash_collected'].map(field =>
             <TableCell key={field}>{display(deal[field])}</TableCell>)}
-        </TableRow>) : <EmptyRow columns={10}>No matching opportunities. Convert a lead in Main CRM to open one.</EmptyRow>}
+        </TableRow>) : <EmptyRow columns={12}>No matching opportunities. Convert a lead in Main CRM to open one.</EmptyRow>}
       </DataTable><Pagination page={deals.data.page}/>
     </>}
     {params.get('deal') && <DealPanel key={params.get('deal')} id={params.get('deal')!} close={() => select('')}/>}

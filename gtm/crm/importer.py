@@ -13,7 +13,7 @@ from django.db.models.functions import Lower
 from gtm.intake import digest, serialize_intake
 from gtm.models import Company, Contact, RosterSlot, Suppression
 
-from .models import Activity, Deal, Experiment, ImportBatch, ImportRow, Prospect
+from .models import Activity, Campaign, Deal, Experiment, ImportBatch, ImportRow, Prospect
 from .schema import ACTIVITY, DATE_FIELDS, DEALS, MAIN, MANUAL_FIELDS, METRICS, MONEY_FIELDS, NUMBER_FIELDS, SCHEMAS, TESTS
 
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
@@ -197,6 +197,15 @@ def import_record(gid, workbook, raw, occurrences):
             fingerprint = digest(raw)
             occurrences[fingerprint] += 1
             key = f"{fingerprint}:{occurrences[fingerprint]}"
+        campaign_name = data.pop("campaign", raw.get("Campaign", ""))
+        test_code = data.pop("test", raw.get("Test", ""))
+        if campaign_name:
+            data["campaign_ref"] = historical_campaign(campaign_name)
+        if test_code:
+            test_code = catalog_label(test_code)
+            data["experiment"] = Experiment.objects.get_or_create(
+                code=test_code, defaults={"historical_reference": True},
+            )[0]
     if gid == MAIN and workbook == "apollo-stage":
         if not data["email"] or not data["contact_name"].strip():
             raise ValueError("Apollo candidate needs an email and contact name.")
@@ -209,6 +218,14 @@ def import_record(gid, workbook, raw, occurrences):
     existing = model.objects.filter(pk=pk).first()
     if not existing and gid == TESTS:
         existing = Experiment.objects.filter(code=data["code"]).first()
+        if existing and existing.historical_reference:
+            for field, value in data.items():
+                setattr(existing, field, value)
+            existing.historical_reference = False
+            existing.full_clean()
+            existing.save()
+            link_imported_campaigns(existing, raw)
+            return existing.pk, note, "imported"
     if existing:
         if gid == ACTIVITY and raw.get("Event ID"):
             candidate = {field: value for field, value in data.items() if field not in {"company", "contact", "prospect"}}
@@ -226,9 +243,28 @@ def import_record(gid, workbook, raw, occurrences):
     record = model(id=pk, **data)
     record.full_clean()
     record.save(force_insert=True)
+    if gid == TESTS:
+        link_imported_campaigns(record, raw)
     if gid == ACTIVITY:
         note = "; ".join(filter(None, (note, preserve_historical_suppression(data))))
     return pk, note, "review" if note else "imported"
+
+
+def catalog_label(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 180 or value.lstrip().startswith("="):
+        raise ValueError("Campaign and experiment references need a name of at most 180 characters.")
+    return value
+
+
+def historical_campaign(name):
+    return Campaign.objects.get_or_create(name=catalog_label(name))[0]
+
+
+def link_imported_campaigns(experiment, raw):
+    names = raw.get("Eligible Campaigns") or []
+    if not isinstance(names, list):
+        names = [names]
+    experiment.campaigns.add(*(historical_campaign(name) for name in names))
 
 
 @transaction.atomic
@@ -244,7 +280,7 @@ def import_snapshot(payload, *, apply=False):
         return {**existing.report, "replay": True}
     batch = ImportBatch.objects.create(workbook=workbook, snapshot=snapshot, digest=checksum)
     results, issues = {}, []
-    for gid in (MAIN, TESTS, ACTIVITY, DEALS, METRICS):
+    for gid in (TESTS, MAIN, ACTIVITY, DEALS, METRICS):
         tab = tabs[gid]
         names = {heading(name): name for name in SCHEMAS[gid]}
         headers = [names.get(heading(h), str(h)) for h in tab["headers"]]

@@ -1,12 +1,14 @@
 import { Alert, Button, Checkbox, Stack, TextField } from '@mui/material'
 import { useState } from 'react'
 import { useCrmWrite } from './api'
+import { CatalogSelect } from './CatalogSelect'
 import type { Report } from './types'
 import { WriteMessage } from './ui'
 
 export function ImportPanel() {
   const [raw, setRaw] = useState('')
   const [snapshot, setSnapshot] = useState('')
+  const [campaign, setCampaign] = useState('')
   const [kind, setKind] = useState<'history' | 'apollo'>('history')
   const [mapping, setMapping] = useState('')
   const [header, setHeader] = useState(true)
@@ -15,7 +17,7 @@ export function ImportPanel() {
   function send(apply: boolean, schedule = false) {
     setProblem('')
     try {
-      if (kind === 'apollo') action.mutate({ path: 'apollo/import/', data: { csv: raw, snapshot, apply, schedule, has_header: header, mapping: mapping ? JSON.parse(mapping) : null } })
+      if (kind === 'apollo') action.mutate({ path: 'apollo/import/', data: { csv: raw, snapshot, campaign, apply, schedule, has_header: header, mapping: mapping ? JSON.parse(mapping) : null } })
       else action.mutate({ path: 'import/', data: { data: JSON.parse(raw), apply } })
     } catch { setProblem('Provide valid JSON for the snapshot or positional map.') }
   }
@@ -26,6 +28,7 @@ export function ImportPanel() {
     </Stack>
     {kind === 'apollo' && <>
       <TextField label="Snapshot identifier" value={snapshot} onChange={e => {setSnapshot(e.target.value); action.reset()}}/>
+      <CatalogSelect field="campaign" selected={campaign} assignment change={value => {setCampaign(value); action.reset()}}/>
       <label><Checkbox checked={header} onChange={(_,checked)=>{setHeader(checked);action.reset()}}/>CSV includes a header</label>
       <TextField label="Positional column map (optional)" value={mapping} onChange={e=>{setMapping(e.target.value);action.reset()}}
         placeholder={'{"Company":1,"Contact Name":2,"Email":3}'}/>

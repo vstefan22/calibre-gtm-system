@@ -4,12 +4,14 @@ from datetime import timedelta
 from statistics import median
 
 from .actions import NEXT_ACTIONS, local_day
+from .campaigns import ACTIVE_PROSPECT_STATES, CLOSED_STAGES
 from .models import Activity, Deal, ImportRow, Prospect
+from .roles import role_option
 from .schema import METRICS
 
 VERSION = "crm-metrics-1"
-ACTIVE = {"New", "Active Outreach", "Engaged"}
-CLOSED = {"Closed Won", "Closed Lost"}
+ACTIVE = ACTIVE_PROSPECT_STATES
+CLOSED = CLOSED_STAGES
 MESSAGES = {
     "email sent", "opening message sent", "follow-up message sent", "inmail sent", "connection request sent - with note",
     "opening message", "follow-up message", "inmail", "connection request (with note)",
@@ -86,6 +88,9 @@ def metrics(at, filters):
     today = local_day(at)
     start, end = filters.get("start"), filters.get("end")
     campaign, test, role = (filters.get(key) for key in ("campaign", "experiment", "role"))
+    selected_role = role_option(role) if role else ""
+    role_key = role_option if selected_role else role_group
+    role_filter = selected_role or role
     snapshots = comparator_rows()
     threshold = 14
     for snapshot in snapshots:
@@ -97,12 +102,20 @@ def metrics(at, filters):
             except (TypeError, ValueError):
                 pass
 
-    def dimensions(record):
-        return (not campaign or record.campaign == campaign) and (not role or role_group(record.buyer_role) == role)
+    dimensions = {}
+    if campaign:
+        dimensions["campaign_ref__name"] = campaign
+    if test:
+        dimensions["experiment__code"] = test
 
-    prospects = [p for p in Prospect.objects.all() if dimensions(p) and (not test or p.test == test)]
-    all_events = [e for e in Activity.objects.all() if dimensions(e) and (not test or e.test == test)]
-    deals = [d for d in Deal.objects.all() if dimensions(d)] if not test else []
+    def matching(model):
+        return [
+            record for record in model.objects.filter(**dimensions).select_related("campaign_ref")
+            if not role_filter or role_key(record.buyer_role) == role_filter
+        ]
+
+    prospects, all_events, deals = matching(Prospect), matching(Activity), matching(Deal)
+    unknown_deal_attribution = bool(test and not deals)
     opened = [d for d in deals if d.stage not in CLOSED]
 
     def in_range(day, low=None, high=None):
@@ -129,13 +142,13 @@ def metrics(at, filters):
             "companies_added": distinct([p for p in prospects if dated_or_all(p.date_added)]),
             "touches": len(selected_touches), "companies_contacted": distinct(selected_touches),
             "replies": sum(bool(e.company_label) and dated_or_all(e.date) for e in replies),
-            "qualified": None if test else sum(in_range(d.qualified_date, low, high) for d in deals),
-            "proposals": None if test else sum(in_range(d.proposal_date, low, high) for d in deals),
-            "wins": None if test else sum(d.stage == "Closed Won" and dated_or_all(d.decision_date) for d in deals),
+            "qualified": None if unknown_deal_attribution else sum(in_range(d.qualified_date, low, high) for d in deals),
+            "proposals": None if unknown_deal_attribution else sum(in_range(d.proposal_date, low, high) for d in deals),
+            "wins": None if unknown_deal_attribution else sum(d.stage == "Closed Won" and dated_or_all(d.decision_date) for d in deals),
         }
 
     def deal_count(field, stage=None):
-        return None if test else sum((stage is None or d.stage == stage) and in_range(getattr(d, field)) for d in deals)
+        return None if unknown_deal_attribution else sum((stage is None or d.stage == stage) and in_range(getattr(d, field)) for d in deals)
 
     def breakdown(group, labels, build):
         return [row(label, **build(label)) for label in sorted(set(labels))]
@@ -156,7 +169,7 @@ def metrics(at, filters):
     a = executions(today, today)
     a.update({
         "messages_sent": sum(in_range(e.date, today, today) and e.detail.casefold() in MESSAGES for e in touches),
-        "open_opportunities": None if test else len(opened), "open_proposed_pipeline": total_money(opened, "proposed_value")[0],
+        "open_opportunities": None if unknown_deal_attribution else len(opened), "open_proposed_pipeline": total_money(opened, "proposed_value")[0],
         "contracted_revenue": total_money(scope_deals, "contracted_revenue")[0],
         "cash_collected": total_money(scope_deals, "cash_collected")[0],
         "due_today": len(due) - len(overdue), "overdue": len(overdue), "missing_schedule": len(missing), "due_now": len(due),
@@ -196,7 +209,7 @@ def metrics(at, filters):
         t = [e for e in touches if (extract(e) or "Unknown") == label]
         r = [e for e in replies if (extract(e) or "Unknown") == label]
         subset = [d for d in deals if deal_extract and deal_extract(d) and deal_extract(d) == label]
-        available = bool(deal_extract and not test and any(deal_extract(d) for d in deals) and label != "Unknown")
+        available = bool(deal_extract and not unknown_deal_attribution and any(deal_extract(d) for d in deals) and label != "Unknown")
         population = distinct(t)
         return {
             "companies": distinct([p for p in prospects if (prospect_extract(p) or "Unknown") == label]) if prospect_extract else distinct(t + r),
@@ -209,7 +222,7 @@ def metrics(at, filters):
 
     for code, name, key, grouping in (("E", "Campaign", "campaign", True), ("F", "Message variant", "variant", False),
                                       ("G", "Channel", "channel", False), ("H", "Buyer role", "buyer_role", True)):
-        raw = lambda obj: getattr(obj, key)
+        raw = lambda obj: (obj.campaign_ref.name if obj.campaign_ref_id else "") if key == "campaign" else getattr(obj, key)
         extract = role_group if code == "H" else None
         label_of = lambda obj: extract(raw(obj)) if extract else raw(obj)
         labels = {label_of(e) or "Unknown" for e in touches + replies}
@@ -230,8 +243,8 @@ def metrics(at, filters):
             for label in role_labels:
                 values = performance(label, label_of, label_of, downstream)
                 matches = [d for d in deals if identity(d) in identities_by_role[label]]
-                values["legacy_qualified"] = None if test else sum(in_range(d.qualified_date) for d in matches)
-                values["legacy_wins"] = None if test else sum(d.stage == "Closed Won" and (in_range(d.decision_date) or
+                values["legacy_qualified"] = None if unknown_deal_attribution else sum(in_range(d.qualified_date) for d in matches)
+                values["legacy_wins"] = None if unknown_deal_attribution else sum(d.stage == "Closed Won" and (in_range(d.decision_date) or
                     not (start or end)) for d in matches)
                 # With no deal attribution, the source's name-based membership remains separately visible.
                 rows.append(row(label, **values))
@@ -261,8 +274,8 @@ def metrics(at, filters):
     losses = [d for d in scope_deals if d.stage == "Closed Lost" and in_range(d.decision_date)]
     wins = [d for d in scope_deals if d.stage == "Closed Won" and in_range(d.decision_date)]
     metrics_rows = [row(label.replace("_date", "").replace("_", " ").capitalize(), count=deal_count(label)) for label in MILESTONES[:-1]]
-    metrics_rows.extend([row("Won", count=None if test else len(wins)), row("Lost", count=None if test else len(losses)),
-                         row("Proposal to won", rate=ratio(None if test else len(wins), deal_count("proposal_date")))])
+    metrics_rows.extend([row("Won", count=None if unknown_deal_attribution else len(wins)), row("Lost", count=None if unknown_deal_attribution else len(losses)),
+                         row("Proposal to won", rate=ratio(None if unknown_deal_attribution else len(wins), deal_count("proposal_date")))])
     for label, pool, field in (
         ("Open proposed pipeline", opened, "proposed_value"), ("Contracted revenue", scope_deals, "contracted_revenue"),
         ("Won revenue", wins, "contracted_revenue"), ("Cash collected", scope_deals, "cash_collected"),
@@ -346,12 +359,12 @@ def metrics(at, filters):
     duplicate_labels = Counter(p.company_label.strip().casefold() for p in prospects)
     for p in prospects:
         checks = (
-            (p.status in ACTIVE and not p.campaign, "Active missing campaign"),
+            (p.status in ACTIVE and not p.campaign_ref_id, "Active missing campaign"),
             (p.status in ACTIVE and not p.buyer_role, "Active missing role"),
             (p.status in ACTIVE and not p.next_action, "Active missing action"),
             (not p.status or not p.date_added, "Missing status or Date Added"),
             (p.status == "Disqualified" and not p.disqualification_reason, "Disqualified without reason"),
-            (p.status == "Converted to Opportunity" and p.company_id not in deal_ids and not test, "Converted without opportunity"),
+            (p.status == "Converted to Opportunity" and p.company_id not in deal_ids and not unknown_deal_attribution, "Converted without opportunity"),
             (duplicate_labels[p.company_label.strip().casefold()] > 1, "Repeated company reference"),
         )
         issues.extend(row(label, company=p.company_label, id=str(p.pk)) for applies, label in checks if applies)
@@ -367,7 +380,7 @@ def metrics(at, filters):
         "Opportunity", "Recorded operator context", "No inferred qualitative or financial values")
     add("P", "Attribution and coverage limits", [
         row("Activity lacks exact timestamps", count=sum(e.occurred_at is None for e in events)),
-        row("Activity lacks campaign", count=sum(not e.campaign for e in events)),
+        row("Activity lacks campaign", count=sum(not e.campaign_ref_id for e in events)),
         row("Activity lacks linked identity", count=sum(not e.company_id or not e.contact_id for e in events)),
         row("Broken snapshot formulas", count=sum("#REF!" in str(value) for value in snapshots) if snapshots else None),
         row("Reliable email opens", count=None), row("Qualified or won attribution by channel", count=None),

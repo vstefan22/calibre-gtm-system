@@ -9,7 +9,7 @@ Use Python 3.13, PostgreSQL 17 command-line tools and libpq, and Node.js 20.19+ 
 ```sh
 python3.13 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt
+./.venv/bin/python -m pip install -r requirements.txt
 npm --prefix frontend ci
 npm --prefix frontend run build
 
@@ -28,19 +28,19 @@ name = "$PGDATABASE"
 user = "$PGUSER"
 EOF_LOCAL
 
-python manage.py migrate
-python manage.py demo
-python manage.py runserver "127.0.0.1:${CALIBRE_PREVIEW_PORT:-8000}"
+./.venv/bin/python manage.py migrate
+./.venv/bin/python manage.py demo
+./.venv/bin/python manage.py runserver "127.0.0.1:${CALIBRE_PREVIEW_PORT:-8000}"
 ```
 
-Django serves the React build and API from [one local origin](http://127.0.0.1:8000/). Use the operator credentials printed by `demo`. If port 8000 is occupied, set `CALIBRE_PREVIEW_PORT=8001` and open [port 8001](http://127.0.0.1:8001/). The private PostgreSQL socket and fixed preview clock are stored in the git-ignored `.calibre-local.toml`. Once it exists, ordinary `manage.py` commands work in another terminal after activating the virtual environment.
+Django serves the React build and API from [one local origin](http://127.0.0.1:8000/). Use the operator credentials printed by `demo`. If port 8000 is occupied, set `CALIBRE_PREVIEW_PORT=8001` and open [port 8001](http://127.0.0.1:8001/). The private PostgreSQL socket and fixed preview clock are stored in the git-ignored `.calibre-local.toml`. Once it exists, the commands below work from the repository root in any terminal. The explicit virtual-environment path bypasses shell aliases that can select macOS Python 3.9 even when the prompt shows `(.venv)`.
 
 - **Today** starts with 63 actionable calls, the 50-call target, and one held task with a reply reason. Open **Why this company** before using **Start call** and recording a simulated outcome.
 - **Pipeline** supports evidence search and pagination. Search for `community archive` to inspect the Drupal 7 screen and incomplete roster.
 - **Operations** shows simulator feed timestamps, SaaS allocation, uncertain writes, and pending stops or cancellations.
-- Django’s support [admin](http://127.0.0.1:8000/admin/) uses its existing staff permissions. Use `python manage.py createsuperuser` for an admin account or `python manage.py changepassword preview` to change the local operator password.
+- Django’s support [admin](http://127.0.0.1:8000/admin/) uses its existing staff permissions. Use `./.venv/bin/python manage.py createsuperuser` for an admin account or `./.venv/bin/python manage.py changepassword admin` to reset an existing admin account. User accounts belong to the configured PostgreSQL database. A separate verification server can have different credentials. If the local server is already running on port 8000, use that server and skip the second `runserver` command.
 
-Run `python manage.py runworker` to reconcile an outcome. Use `python manage.py runworker --loop` for repeated simulator cycles. After stopping Django and the worker, stop the temporary cluster with `pg_ctl -D "$CALIBRE_DB_DIR" stop`.
+Run `./.venv/bin/python manage.py runworker` to reconcile an outcome. Use `./.venv/bin/python manage.py runworker --loop` for repeated simulator cycles. After stopping Django and the worker, stop the temporary cluster with `pg_ctl -D "$CALIBRE_DB_DIR" stop`.
 
 ## Frontend development
 
@@ -49,9 +49,9 @@ Start Django on port 8000, then run `npm --prefix frontend run dev` in another t
 ## Verify
 
 ```sh
-python manage.py check
-python manage.py makemigrations --check --dry-run
-python manage.py test
+./.venv/bin/python manage.py check
+./.venv/bin/python manage.py makemigrations --check --dry-run
+./.venv/bin/python manage.py test
 npm --prefix frontend run lint
 npm --prefix frontend run typecheck
 npm --prefix frontend test
@@ -62,11 +62,11 @@ The test runner creates and removes its own PostgreSQL database. The independent
 
 ```sh
 createdb calibre_replay
-PGDATABASE=calibre_replay python manage.py migrate
-PGDATABASE=calibre_replay python manage.py verify_preview
+PGDATABASE=calibre_replay ./.venv/bin/python manage.py migrate
+PGDATABASE=calibre_replay ./.venv/bin/python manage.py verify_preview
 ```
 
-For stored preview evidence from an older screening version, `python manage.py rescreen` appends current results while retaining screening history and opening assignments.
+For stored preview evidence from an older screening version, `./.venv/bin/python manage.py rescreen` appends current results while retaining screening history and opening assignments.
 
 See the [code quality notes](docs/code-quality.md), [migration and API map](docs/react-migration.md), [implementation progress](docs/implementation-progress.md) and [Apollo validation checklist](docs/apollo-tenant-validation.md).
 
@@ -75,22 +75,22 @@ See the [code quality notes](docs/code-quality.md), [migration and API map](docs
 The workspace's **CRM** link opens Main CRM, Metrics Sheet, Tests/Experiments, Activity Log and Opportunities. The main preview setup above also works for the CRM. To load the five-tab synthetic snapshot and pull the matching simulated call into Today, run:
 
 ```sh
-python manage.py migrate
-python manage.py crm_demo
-python manage.py runserver 127.0.0.1:8000
+./.venv/bin/python manage.py migrate
+./.venv/bin/python manage.py crm_demo
+./.venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
-Open [Main CRM](http://127.0.0.1:8000/crm/main/) and use the local preview credentials. The command appends the synthetic CRM fixture to the current preview. For its isolated acceptance conditions, use it on a fresh PostgreSQL database with the documented preview clock. Use `python manage.py crm_demo --history-only --snapshot-out /tmp/calibre-crm-snapshot.json` to see the history-only segment and save a synthetic input you can examine in Import preview. The destination file must be new.
+Open [Main CRM](http://127.0.0.1:8000/crm/main/) and use the local preview credentials. The command appends the synthetic CRM fixture to the current preview. For its isolated acceptance conditions, use it on a fresh PostgreSQL database with the documented preview clock. Use `./.venv/bin/python manage.py crm_demo --history-only --snapshot-out /tmp/calibre-crm-snapshot.json` to see the history-only segment and save a synthetic input you can examine in Import preview. The destination file must be new.
 
-Run `python manage.py runworker` after saving an outcome to reconcile its simulated Apollo completion. The explicit **Edit status / Convert** action opens the Qualified opportunity. **Activity Log** shows both operations separately.
+Run `./.venv/bin/python manage.py runworker` after saving an outcome to reconcile its simulated Apollo completion. The explicit **Edit status / Convert** action opens the Qualified opportunity. **Activity Log** shows both operations separately.
 
 For the automated flow from a fresh database:
 
 ```sh
 createdb calibre_crm_verify
-PGDATABASE=calibre_crm_verify python manage.py migrate
-PGDATABASE=calibre_crm_verify python manage.py verify_crm_preview
-python manage.py test
+PGDATABASE=calibre_crm_verify ./.venv/bin/python manage.py migrate
+PGDATABASE=calibre_crm_verify ./.venv/bin/python manage.py verify_crm_preview
+./.venv/bin/python manage.py test
 npm --prefix frontend run lint
 npm --prefix frontend run typecheck
 npm --prefix frontend test

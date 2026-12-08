@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { DataTable, EmptyRow, Pagination } from '../../shared/ui'
 import { crmList, crmQuery, useCrmWrite } from './api'
+import { CatalogSelect } from './CatalogSelect'
 import { ImportPanel } from './ImportPanel'
 import type { Detail, Personalization, Prospect } from './types'
 import { Facts, Filters, QueryStatus, RecordDrawer, TextForm, WriteMessage, display, title } from './ui'
@@ -13,7 +14,7 @@ const prospectFields = ['company_label','contact_name','linkedin','linkedin_stat
   'disqualification_reason','notes','buyer_zone','next_action','next_action_date']
 const actions: Record<string, {label: string; values?: string[]; channels?: string[]}> = {
   initialize: {label: 'Initialize lead'},
-  status: {label: 'Edit status / Convert', values: ['New','Active Outreach','Engaged','Converted to Opportunity','Disqualified','Paused']},
+  status: {label: 'Edit status / Convert'},
   outbound: {label: 'Log outbound touch', channels: ['Email','Other']},
   phone: {label: 'Log phone disposition', values: ['No connection','Voicemail','Meeting booked','Slight interest / send email','Negative','DNC','Callback','Wrong number','Other']},
   linkedin: {label: 'Log LinkedIn action', values: ['request','request_with_note','accepted','opening','follow_up','inmail']},
@@ -45,7 +46,7 @@ export function Main() {
       <Button variant="outlined" component={Link} to="/">Open Today</Button>
     </Stack>
     <WriteMessage error={write.error} ok={write.isSuccess ? 'Selected prospects initialized.' : undefined}/>
-    <Filters names={['q','campaign','status','next_action','date','role','experiment','country']}/>
+    <Filters names={['q','campaign','status','next_action','date','role','experiment','country']} prospectStatuses/>
     {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
       <DataTable columns={['Select','Company','Contact','Status','Next action','Due','Campaign','Role','Country','Experiment']}>
         {data.data.rows.length ? data.data.rows.map(p => <TableRow key={p.id}>
@@ -54,8 +55,8 @@ export function Main() {
           <TableCell><Button variant="text" onClick={() => open(p.id)}>{p.company_label}</Button></TableCell>
           <TableCell>{display(p.contact_name)}</TableCell><TableCell>{display(p.status)}</TableCell>
           <TableCell>{display(p.next_action)}</TableCell><TableCell>{display(p.next_action_date)}</TableCell>
-          <TableCell>{display(p.campaign)}</TableCell><TableCell>{display(p.buyer_role)}</TableCell>
-          <TableCell>{display(p.country)}</TableCell><TableCell>{display(p.test)}</TableCell>
+          <TableCell>{display(p.campaign)}</TableCell><TableCell>{display(p.role_option || p.buyer_role)}</TableCell>
+          <TableCell>{display(p.country_option)}</TableCell><TableCell>{display(p.test)}</TableCell>
         </TableRow>) : <EmptyRow columns={10}>No matching prospects.</EmptyRow>}
       </DataTable><Pagination page={data.data.page}/>
     </>}
@@ -92,15 +93,15 @@ function ProspectDetail({ id, close }: { id: string; close: () => void }) {
   return <RecordDrawer label={prospect?.company_label ?? 'Prospect'} close={close}>
     {!prospect ? <QueryStatus error={detail.error} retry={() => void detail.refetch()}/> : <>
       <Stack direction="row" flexWrap="wrap" gap={1} mb={2}>
-        {[['action','Log or convert'],['edit','Edit lead'],['ai','Reviewed AI import'],['personalization','Personalization sync']].map(([value,label]) =>
+        {[['status','Change status'],['action','Log or convert'],['edit','Edit lead'],['ai','Reviewed AI import'],['personalization','Personalization sync']].map(([value,label]) =>
           <Button key={value} variant={mode===value ? 'contained' : 'outlined'} onClick={() => setMode(mode===value ? '' : value)}>{label}</Button>)}
       </Stack>
-      {mode === 'action' && <ActionPanel id={id}/>}
+      {(mode === 'status' || mode === 'action') && <ActionPanel key={mode} id={id} statusOnly={mode === 'status'} currentStatus={prospect.status}/>}
       {mode === 'edit' && <EditLead prospect={prospect} close={() => setMode('')}/>}
       {mode === 'ai' && <AIReview prospect={prospect}/>}
       {mode === 'personalization' && <PersonalizationPanel ids={[id]}/>}
       {!prospect.company && <Alert severity="warning">Company identity needs review.</Alert>}
-      <Facts data={prospect} omit={['id','company','contact','company_label']}/>
+      <Facts data={prospect} omit={['id','company','contact','company_label','country_option','role_option']}/>
       <Typography variant="h6" mt={2}>Recent activity</Typography>
       <Button component={Link} to={`/crm/activity/?q=${encodeURIComponent(prospect.company_label)}`}>Open Activity Log</Button>
       {prospect.activity.map(event => <div key={event.id}>{event.date ?? 'Unknown date'} · {event.kind} · {event.detail}</div>)}
@@ -129,23 +130,29 @@ export function SourceEvidence({id}: {id: string}) {
   </Stack>
 }
 
-function ActionPanel({id}: {id: string}) {
-  const [action, setAction] = useState('initialize')
+function ActionPanel({id, currentStatus, statusOnly}: {id: string; currentStatus: string; statusOnly: boolean}) {
+  const [action, setAction] = useState(statusOnly ? 'status' : 'initialize')
+  const [newStatus, setNewStatus] = useState<string>()
+  const selectedStatus = newStatus ?? currentStatus
+  const unchanged = action === 'status' && (!selectedStatus || selectedStatus === currentStatus)
   const write = useCrmWrite<{deal: string | null}>()
   const {values, channels} = actions[action]
   return <Stack component="form" gap={1.5} mb={3} onSubmit={event => {
     event.preventDefault()
-    if (write.isPending) return
+    if (write.isPending || unchanged) return
     const fields = Object.fromEntries(new FormData(event.currentTarget).entries())
     if (!fields.date) delete fields.date
     if (!fields.occurred_at) delete fields.occurred_at
-    write.mutate({path:`prospects/${id}/action/`,data:{key:crypto.randomUUID(),action,...fields}})
+    write.mutate({path:`prospects/${id}/action/`,data:{key:crypto.randomUUID(),action,...fields}},
+      {onSuccess: () => {if (action === 'status') setNewStatus(undefined)}})
   }}>
-    <TextField select label="CRM action" value={action} onChange={e => setAction(e.target.value)}>
+    {!statusOnly && <TextField select label="CRM action" value={action} onChange={e => setAction(e.target.value)}>
       {Object.entries(actions).map(([key, info]) => <MenuItem key={key} value={key}>{info.label}</MenuItem>)}
-    </TextField>
+    </TextField>}
     <Stack key={action} gap={1.5}>
-      {values && <TextField select name="value" label="Disposition or status" defaultValue={values[0]}>
+      {action === 'status' && <CatalogSelect field="status" name="value" selected={selectedStatus} assignment disabled={write.isPending}
+        change={value => {write.reset(); setNewStatus(value)}}/>}
+      {values && <TextField select name="value" label="Disposition" defaultValue={values[0]}>
         {values.map(value => <MenuItem key={value} value={value}>{title(value)}</MenuItem>)}
       </TextField>}
       {channels && <TextField select name="channel" label="Channel" defaultValue={channels[0]}>
@@ -161,8 +168,8 @@ function ActionPanel({id}: {id: string}) {
       {action === 'linkedin' && <TextField name="variant" label="Message variant"/>}
       <TextField name="notes" label={action==='reply' ? 'Notes / source for Other' : 'Notes'} multiline/>
     </Stack>
-    <Button type="submit" disabled={write.isPending}>Record action</Button>
-    <WriteMessage error={write.error} ok={write.isSuccess ? 'Action recorded.' : undefined}/>
+    <Button type="submit" disabled={write.isPending || unchanged}>{action === 'status' ? 'Save status' : 'Record action'}</Button>
+    <WriteMessage error={write.error} ok={write.isSuccess ? (action === 'status' ? 'Status saved.' : 'Action recorded.') : undefined}/>
     {write.data?.deal && <Link to={`/crm/opportunities/?deal=${write.data.deal}`}>Open linked opportunity</Link>}
   </Stack>
 }

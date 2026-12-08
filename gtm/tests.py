@@ -62,11 +62,41 @@ class IntakeTests(TestCase):
             self.assertEqual(company.assignment.offer, Offer.PREBUILT)
             result = latest_screen(company).results[Offer.PREBUILT]
             self.assertEqual(result["status"], "pass")
-            self.assertEqual(set(result["checks"]), {"identity", "market", "named_product"})
+            self.assertEqual(set(result["checks"]), {"market", "named_product"})
         self.assertEqual(
             Screening.objects.get(company__identity_key="prebuilt-unknown").results[Offer.PREBUILT]["status"],
             "unknown",
         )
+
+    def test_independent_source_is_no_longer_a_common_screening_check(self):
+        dual = {Offer.FIT: fit_pass(), Offer.PREBUILT: prebuilt_pass()}
+        unknown = row("missing-source", offers=dual)
+        del unknown["facts"]["identity"]
+        conflict = row("conflicting-source", offers=dual)
+        conflict["facts"]["identity"]["identity"] = "conflict"
+        import_batch([unknown, conflict], NOW, "independent-source-policy")
+
+        self.assertCountEqual(OfferAssignment.objects.values_list("offer", flat=True), [Offer.FIT, Offer.PREBUILT])
+        for screening in Screening.objects.all():
+            for result in screening.results.values():
+                self.assertEqual(result["status"], "pass")
+                self.assertNotIn("identity", result["checks"])
+
+    def test_rescue_keeps_one_signal_in_review_without_an_independent_source(self):
+        rescue = dict(
+            product=True, operator=True, footprint=True, owner=True, impact=True,
+            failure_dates=[NOW.date().isoformat()], review_coverage="full",
+            low_reviews=10, bug_reviews=3, rating=3.7,
+        )
+        candidate = row("rescue-candidate", offers={Offer.RESCUE: rescue})
+        del candidate["facts"]["identity"]
+        import_batch([candidate], NOW, "rescue-policy")
+
+        result = Screening.objects.get().results[Offer.RESCUE]
+        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["checks"]["current"]["status"], "pass")
+        self.assertEqual(result["checks"]["persistent"]["status"], "fail")
+        self.assertFalse(OfferAssignment.objects.exists())
 
     def test_re_screen_preserves_earlier_results_and_opening_assignment(self):
         import_batch([row("existing")], NOW, "existing")
@@ -75,9 +105,11 @@ class IntakeTests(TestCase):
         prior = company.screenings.get()
         evidence = prior.evidence
         evidence.facts["offers"][Offer.PREBUILT] = {"named_product": True, "in_scope": False}
+        evidence.facts["identity"]["identity"] = None
         evidence.save(update_fields=["facts"])
-        prior.version = "preview-1"
-        prior.results[Offer.PREBUILT]["checks"]["in_scope"] = {"status": "fail"}
+        prior.version = "preview-2"
+        prior.results[Offer.PREBUILT]["status"] = "unknown"
+        prior.results[Offer.PREBUILT]["checks"]["identity"] = {"status": "unknown"}
         prior.save(update_fields=["version", "results"])
 
         rescreen_existing()
@@ -87,8 +119,11 @@ class IntakeTests(TestCase):
         self.assertEqual(current.version, VERSION)
         self.assertEqual(current.results[Offer.PREBUILT]["status"], "pass")
         self.assertNotIn("in_scope", current.results[Offer.PREBUILT]["checks"])
+        self.assertNotIn("identity", current.results[Offer.PREBUILT]["checks"])
         self.assertEqual(company.screenings.count(), 2)
-        self.assertEqual(company.screenings.get(version="preview-1").results[Offer.PREBUILT]["status"], "fail")
+        previous = company.screenings.get(version="preview-2").results[Offer.PREBUILT]
+        self.assertEqual(previous["status"], "unknown")
+        self.assertIn("identity", previous["checks"])
         self.assertEqual(OfferAssignment.objects.get(company=company).pk, assigned.pk)
         self.assertEqual(Evidence.objects.count(), 1)
 

@@ -2,8 +2,16 @@
 import os
 import sys
 
-from django.core.management import execute_from_command_line
-
 if __name__ == "__main__":
+    if sys.version_info < (3, 11):
+        sys.exit(
+            f"Calibre requires Python 3.11 or newer. This command used Python "
+            f"{sys.version_info.major}.{sys.version_info.minor} at {sys.executable}.\n"
+            "From the repository root, run ./.venv/bin/python manage.py with the same arguments. "
+            "See README.md if .venv needs setup."
+        )
+
+    from django.core.management import execute_from_command_line
+
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "calibre.settings")
     execute_from_command_line(sys.argv)

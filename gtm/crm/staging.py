@@ -4,11 +4,12 @@ from uuid import NAMESPACE_URL, uuid5
 
 from django.db import transaction
 
-from gtm.intake import digest
+from gtm.intake import digest, serialize_intake
 
 from .actions import Conflict, prospect_command
+from .countries import normalize_country
 from .importer import heading, import_snapshot
-from .models import ApolloImportStage, ImportRow
+from .models import ApolloImportStage, Campaign, ImportRow
 from .schema import MAIN, SCHEMAS
 
 ALIASES = {
@@ -16,13 +17,9 @@ ALIASES = {
     "title": "Buyer Role", "buyer role": "Buyer Role", "email": "Email", "industry": "Industry",
     "website": "Website", "company website": "Website", "country": "Country", "company country": "Country",
 }
-COUNTRY = {
-    "us": "US", "usa": "US", "united states": "US", "united states of america": "US",
-    "gb": "UK", "uk": "UK", "united kingdom": "UK", "ca": "CA", "canada": "CA", "au": "AU", "australia": "AU",
-}
 
 
-def snapshot_apollo(csv_text, snapshot, mapping=None, *, has_header=True):
+def snapshot_apollo(csv_text, snapshot, mapping=None, *, has_header=True, campaign=""):
     try:
         lines = list(csv.reader(StringIO(csv_text), strict=True))
     except csv.Error as exc:
@@ -52,8 +49,8 @@ def snapshot_apollo(csv_text, snapshot, mapping=None, *, has_header=True):
             data.append({"raw": raw, "reason": "Row width does not match the CSV header or first row."})
             continue
         mapped = {field: raw[index] for field, index in positions.items()}
-        original_country = mapped.get("Country", "")
-        mapped["Country"] = COUNTRY.get(heading(original_country), original_country)
+        mapped["Country"] = normalize_country(mapped.get("Country", ""))
+        mapped["Campaign"] = campaign
         data.append([mapped.get(field, "") for field in SCHEMAS[MAIN]] + [raw])
     tabs = {gid: {"headers": list(schema), "rows": []} for gid, schema in SCHEMAS.items()}
     tabs[MAIN] = {"headers": headers, "rows": data}
@@ -62,6 +59,15 @@ def snapshot_apollo(csv_text, snapshot, mapping=None, *, has_header=True):
 
 @transaction.atomic
 def apply_stage(payload, at, actor):
+    serialize_intake()
+    tab = payload["tabs"][MAIN]
+    column = tab["headers"].index("Campaign")
+    names = {row[column] for row in tab["rows"] if isinstance(row, list) and row[column]}
+    active = set(Campaign.objects.select_for_update(no_key=True).filter(
+        name__in=names, status=Campaign.Status.ACTIVE,
+    ).order_by("pk").values_list("name", flat=True))
+    if active != names:
+        raise ValueError("The selected campaign must be Active to apply this staged import.")
     result = import_snapshot(payload, apply=True)
     if not result.get("replay"):
         rows = ImportRow.objects.filter(

@@ -11,11 +11,10 @@ from .models import (
     RosterSlot, Screening, SourceRun,
 )
 
-VERSION = "preview-2"
+VERSION = "preview-3"
 MARKETS = {"US", "GB", "CA", "AU"}
 Result = Screening.Result
 BASICS = {
-    "identity": "An independent source confirms which company operates the site, storefront or product.",
     "market": "The company headquarters is in the United States, United Kingdom, Canada or Australia.",
 }
 RULES = {
@@ -92,7 +91,7 @@ def rescue_signals(facts, observed_at):
 
 def evaluate(evidence):
     facts = evidence.facts
-    common = {**facts["identity"], "market": facts["country"] in MARKETS if facts["country"] else None}
+    common = {"market": facts["country"] in MARKETS if facts["country"] else None}
     lanes = facts["offers"]
     results = {}
     applicable = set(lanes)
@@ -111,7 +110,7 @@ def evaluate(evidence):
         if Result.CONFLICT in statuses:
             status = Result.CONFLICT
         elif offer == Offer.RESCUE and (
-            all(checks[key]["status"] == Result.PASS for key in ("identity", "market", "product", "operator", "footprint", "owner", "impact"))
+            all(checks[key]["status"] == Result.PASS for key in ("market", "product", "operator", "footprint", "owner", "impact"))
             and ((checks["current"]["status"] == Result.PASS) != (checks["persistent"]["status"] == Result.PASS))
         ):
             status = Result.UNKNOWN

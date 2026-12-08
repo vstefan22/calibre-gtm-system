@@ -20,7 +20,7 @@ from .experiments import experiment_results
 from .fixtures import snapshot
 from .importer import import_snapshot
 from .metrics import metrics
-from .models import Activity, ApolloContactSnapshot, ApolloTask, CopyAssignment, Deal, Experiment, ImportBatch, ImportRow, Prospect
+from .models import Activity, ApolloContactSnapshot, ApolloTask, Campaign, CopyAssignment, Deal, Experiment, ImportBatch, ImportRow, Prospect
 from .schema import ACTIVITY, MAIN, METRICS
 
 AT = datetime(2026, 12, 7, 16, tzinfo=timezone.utc)
@@ -115,11 +115,12 @@ class HistoricalImportTests(CRMFixture):
         from .staging import drain_stages, schedule_stage, snapshot_apollo
 
         email = self.contact.email
+        campaign = Campaign.objects.create(name="Campaign A", status=Campaign.Status.ACTIVE)
         payload = snapshot_apollo(
             f"{self.company.name},{self.contact.name},{email},Atlantis\n"
             "Example,Second,second@company.example,=FORMULA()\n"
             "Incomplete,Row",
-            "apos1", {"Company": 1, "Contact Name": 2, "Email": 3, "Country": 4}, has_header=False,
+            "apos1", {"Company": 1, "Contact Name": 2, "Email": 3, "Country": 4}, has_header=False, campaign=campaign.name,
         )
         result = schedule_stage(payload, "operator")
         self.assertEqual(result["scheduled"], "queued")
@@ -128,7 +129,7 @@ class HistoricalImportTests(CRMFixture):
         drain_stages(AT)
         drain_stages(AT)
         prospect = Prospect.objects.get()
-        self.assertEqual((prospect.status, prospect.campaign, prospect.date_added), ("New", "Campaign A", AT.date()))
+        self.assertEqual((prospect.status, prospect.campaign_ref, prospect.date_added), ("New", campaign, AT.date()))
         self.assertEqual(ApolloImportStage.objects.get().state, "applied")
         self.assertTrue(ImportRow.objects.filter(issue__contains="Country could not be resolved").exists())
         self.assertFalse(Enrollment.objects.exists())
@@ -234,12 +235,16 @@ class MetricsExperimentTests(CRMFixture):
 
     def test_copy_assignment_is_company_level_and_maturity_is_explicit(self):
         prospect = self.upload()
-        other = Prospect.objects.create(company=self.company, company_label=self.company.name, campaign="Campaign A")
+        campaign = prospect.campaign_ref
+        campaign.status = Campaign.Status.ACTIVE
+        campaign.save(update_fields=["status"])
+        other = Prospect.objects.create(company=self.company, company_label=self.company.name, campaign_ref=campaign)
         experiment = Experiment.objects.create(
-            code="COPY-NEW", eligible_campaigns=["Campaign A"], enrollment_start=AT.date(),
+            code="COPY-NEW", enrollment_start=AT.date(),
             enrollment_stop=AT.date() + timedelta(days=3), status="Running", window_days=10,
             classifier="positive_reply", variant_a="A", variant_b="B",
         )
+        experiment.campaigns.add(campaign)
         self.command(prospect, "initialize")
         self.command(other, "initialize")
         self.assertEqual(prospect.test_group, other.test_group)
@@ -252,10 +257,11 @@ class MetricsExperimentTests(CRMFixture):
         mature = experiment_results(experiment, AT + timedelta(days=15))["arms"][prospect.test_group]
         self.assertEqual((mature["assigned"], mature["exposed"], mature["mature"], mature["converted"]), (1, 1, 1, 1))
         self.assertEqual(mature["rate"], 1.0)
-        ambiguous = Prospect.objects.create(company=self.company, company_label=self.company.name, campaign="Campaign A")
+        ambiguous = Prospect.objects.create(company=self.company, company_label=self.company.name, campaign_ref=campaign)
         experiment.pk = None
         experiment.code = "COPY-AMBIGUOUS"
         experiment.save()
+        experiment.campaigns.add(campaign)
         self.command(ambiguous, "initialize")
         self.assertEqual(ambiguous.test_group, "")
 
@@ -307,8 +313,11 @@ class ApolloCRMTests(CRMFixture):
 
     def test_late_reply_echoes_dedupe_and_distinct_reply_ids_survive(self):
         prospect = self.upload()
+        original_campaign = prospect.campaign_ref
         remote = self.provider_task()
         run_worker(AT)
+        prospect.campaign_ref = Campaign.objects.create(name="Replacement campaign", status=Campaign.Status.ACTIVE)
+        prospect.save(update_fields=["campaign_ref"])
         message = remote.message
         for revision, reply_id, body in ((2, "reply-a", "First"), (3, "reply-a", "First"), (4, "reply-b", "Second")):
             SimulatedApolloUpdate.objects.create(
@@ -318,6 +327,7 @@ class ApolloCRMTests(CRMFixture):
         run_worker(AT)
         replies = Activity.objects.filter(prospect=prospect, kind="Reply Received").order_by("message_text")
         self.assertEqual(list(replies.values_list("message_text", flat=True)), ["First", "Second"])
+        self.assertEqual(set(replies.values_list("campaign_ref_id", flat=True)), {original_campaign.pk})
         self.assertEqual(OutboxAction.objects.filter(operation="skip").count(), 1)
         self.assertTrue(Hold.objects.filter(company=self.company).exists())
 
@@ -370,3 +380,176 @@ class ApolloCRMTests(CRMFixture):
         remote.refresh_from_db()
         self.assertEqual(remote.fields, {"calibre_personalization": "edited after approval", "unrelated": "retained"})
         self.assertFalse(TouchEvent.objects.exists())
+
+
+@override_settings(CALIBRE_PREVIEW_TIME=AT.isoformat())
+class CampaignCatalogTests(CRMFixture):
+    def setUp(self):
+        super().setUp()
+        self.client = APIClient()
+        self.client.force_login(get_user_model().objects.create_user("campaign-operator"))
+
+    def post(self, path, data):
+        return self.client.post(f"/api/crm/{path}", data, format="json")
+
+    def get(self, path, **params):
+        response = self.client.get(f"/api/crm/{path}", params)
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.json()
+
+    def create_campaign(self, name, status=Campaign.Status.ACTIVE):
+        response = self.post("campaigns/", {"name": name, "status": status})
+        self.assertEqual(response.status_code, 201, response.data)
+        return Campaign.objects.get(pk=response.data["id"])
+
+    def test_campaign_links_counts_filters_and_future_assignment(self):
+        campaign = self.create_campaign("Booking pilot")
+        prep = self.create_campaign("Future pilot", Campaign.Status.PREPARATION)
+        prospect = self.upload()
+        self.assertEqual(prospect.campaign_ref.status, Campaign.Status.PREPARATION)
+
+        new = {"company_label": "Another lead"}
+        for rejected in (prep.name, "Made up"):
+            response = self.post("prospects/", {"key": str(uuid4()), "changes": {**new, "campaign": rejected}})
+            self.assertEqual(response.status_code, 400, response.data)
+
+        definition = {
+            "code": "BOOKING-COPY", "status": "Running", "enrollment_start": AT.date().isoformat(),
+            "enrollment_stop": (AT.date() + timedelta(days=7)).isoformat(), "window_days": 3, "classifier": "reply",
+        }
+        response = self.post("experiments/", {**definition, "eligible_campaigns": [prep.name]})
+        self.assertEqual(response.status_code, 400, response.data)
+        response = self.post("experiments/", {**definition, "eligible_campaigns": [campaign.name]})
+        self.assertEqual(response.status_code, 201, response.data)
+        experiment = Experiment.objects.get(code=definition["code"])
+
+        response = self.post(f"prospects/{prospect.pk}/", {"key": str(uuid4()), "changes": {"campaign": campaign.name}})
+        self.assertEqual(response.status_code, 200, response.data)
+        prospect.refresh_from_db()
+        self.assertEqual(prospect.campaign_ref, campaign)
+        self.assertEqual(prospect.experiment, experiment)
+        second_contact = Prospect.objects.create(
+            company=self.company, company_label=self.company.name, campaign_ref=campaign, status="Engaged",
+        )
+        self.command(prospect, "reply", channel="Email", value="Positive", text="Interested")
+        self.command(prospect, "status", value="Converted to Opportunity")
+        deal = Deal.objects.get(company=self.company)
+        self.assertEqual((deal.campaign_ref, deal.experiment), (campaign, experiment))
+        Prospect.objects.create(company=self.company, company_label=self.company.name, campaign_ref=campaign, status="New")
+        Deal.objects.create(company_label="Closed", campaign_ref=campaign, stage="Closed Won")
+
+        counts = next(item for item in self.get("campaigns/") if item["id"] == str(campaign.pk))
+        self.assertEqual((counts["active_companies"], counts["replies"], counts["open_opportunities"]), (1, 1, 1))
+        filters = {"campaign": campaign.name, "experiment": experiment.code}
+        self.assertEqual([item["id"] for item in self.get("prospects/", **filters)["rows"]], [str(prospect.pk)])
+        self.assertEqual([item["id"] for item in self.get("opportunities/", open="1", **filters)["rows"]], [str(deal.pk)])
+        self.assertEqual(len(self.get("activity/", replies="1", **filters)["rows"]), 1)
+        self.assertEqual(len(self.get("experiments/", **filters)["rows"]), 1)
+        section = next(section for section in self.get("metrics/", **filters)["sections"] if section["code"] == "A")
+        self.assertEqual(next(row["value"] for row in section["rows"] if row["label"] == "Replies"), 1)
+
+        response = self.post(f"campaigns/{campaign.pk}/", {"status": "paused"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(len(self.get("prospects/", active="1", campaign=campaign.name)["rows"]), 2)
+        response = self.post("prospects/", {"key": str(uuid4()), "changes": {**new, "campaign": campaign.name}})
+        self.assertEqual(response.status_code, 400, response.data)
+        self.command(second_contact, "initialize")
+        self.assertIsNone(second_contact.experiment_id)
+
+    def test_historical_references_are_filterable_and_can_gain_a_definition(self):
+        first = self.payload["tabs"][MAIN]
+        first["rows"][0][first["headers"].index("Test")] = "HISTORICAL-TEST"
+        self.assertFalse(Campaign.objects.exists())
+        import_snapshot(self.payload)
+        self.assertFalse(Campaign.objects.exists())
+        prospect = self.upload()
+        placeholder = prospect.experiment
+        self.assertTrue(placeholder.historical_reference)
+        self.assertIn(placeholder.code, [entry["code"] for entry in self.get("catalog/")["experiments"]])
+        self.assertEqual(len(self.get("prospects/", experiment=placeholder.code)["rows"]), 1)
+        response = self.post(f"experiments/{placeholder.pk}/", {"hypothesis": "Explicit operator definition"})
+        self.assertEqual(response.status_code, 200, response.data)
+        placeholder.refresh_from_db()
+        self.assertFalse(placeholder.historical_reference)
+        self.assertEqual(placeholder.hypothesis, "Explicit operator definition")
+
+    def test_country_options_match_existing_leads_and_save_new_selections(self):
+        for label, country in (
+            ("First US", "US"), ("Second US", "United States"),
+            ("First UK", "GB"), ("Second UK", "UK"),
+            ("First Canada", "CA"), ("Second Canada", "Canada"),
+            ("First Australia", "AU"), ("Second Australia", "Australia"),
+            ("Foreign", "France"), ("Explicit Other", "Other"), ("Unknown", ""),
+        ):
+            Prospect.objects.create(company_label=label, country=country)
+
+        catalog = self.get("catalog/")
+        self.assertEqual(catalog["countries"], ["US", "UK", "Canada", "Australia", "Other"])
+        for country in catalog["countries"][:-1]:
+            rows = self.get("prospects/", country=country)["rows"]
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({row["country_option"] for row in rows}, {country})
+        rows = self.get("prospects/", country="Other")["rows"]
+        self.assertEqual({row["country"] for row in rows}, {"France", "Other"})
+        self.assertEqual({row["country_option"] for row in rows}, {"Other"})
+
+        response = self.post("prospects/", {"key": str(uuid4()), "changes": {"company_label": "New lead", "country": "Canada"}})
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(Prospect.objects.get(pk=response.data["prospect"]).country, "CA")
+        self.assertEqual(Prospect.objects.get(company_label="Foreign").country, "France")
+
+    def test_role_dropdown_filters_titles_without_rewriting_history(self):
+        for label, role in (
+            ("First CEO", "CEO"), ("Second CEO", "Chief Executive Officer"),
+            ("CFO", "Chief Financial Officer"), ("Director", "Director"),
+            ("Managing Director", "Managing Director"), ("Historical", "Operations"),
+        ):
+            Prospect.objects.create(company_label=label, buyer_role=role)
+        self.assertEqual(self.get("catalog/")["roles"], [
+            "CEO", "Owner", "Founder", "CFO", "COO", "Head of Operations", "Head of Finance",
+            "Director", "Managing Director", "President", "Vice President",
+        ])
+        self.assertEqual(
+            {row["company_label"] for row in self.get("prospects/", role="CEO")["rows"]},
+            {"First CEO", "Second CEO"},
+        )
+        self.assertEqual([row["company_label"] for row in self.get("prospects/", role="Director")["rows"]], ["Director"])
+        self.assertEqual([row["role_option"] for row in self.get("prospects/", role="CFO")["rows"]], ["CFO"])
+
+        Activity.objects.create(
+            company_label="Finance", buyer_role="Chief Financial Officer", kind="Reply Received",
+            source="historical", date=AT.date(),
+        )
+        Deal.objects.create(company_label="Finance", buyer_role="CFO", stage="Qualified")
+        self.assertEqual(len(self.get("activity/", role="CFO")["rows"]), 1)
+        self.assertEqual(self.get("opportunities/", role="CFO")["rows"][0]["company_label"], "Finance")
+        for role in ("CFO", "Finance"):
+            section = next(section for section in self.get("metrics/", role=role)["sections"] if section["code"] == "A")
+            self.assertEqual(next(row["value"] for row in section["rows"] if row["label"] == "Replies"), 1)
+
+        response = self.post("prospects/", {"key": str(uuid4()), "changes": {"company_label": "New lead", "buyer_role": "Founder"}})
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(Prospect.objects.get(pk=response.data["prospect"]).buyer_role, "Founder")
+        self.assertEqual(Prospect.objects.get(company_label="Second CEO").buyer_role, "Chief Executive Officer")
+        self.assertEqual(Prospect.objects.get(company_label="Historical").buyer_role, "Operations")
+
+    def test_prospect_status_dropdown_options_and_audited_actions(self):
+        prospect = self.upload()
+        statuses = ["New", "Active Outreach", "Engaged", "Converted to Opportunity", "Disqualified", "Paused"]
+        self.assertEqual(self.get("catalog/")["prospect_statuses"], statuses)
+        path = f"prospects/{prospect.pk}/action/"
+        invalid = self.post(path, {"key": str(uuid4()), "action": "status", "value": "Completed"})
+        self.assertEqual(invalid.status_code, 400, invalid.data)
+
+        for status in statuses:
+            payload = {"key": str(uuid4()), "action": "status", "value": status}
+            response = self.post(path, payload)
+            self.assertEqual(response.status_code, 200, response.data)
+            replay = self.post(path, payload)
+            self.assertEqual(replay.data, response.data)
+            self.assertEqual([item["id"] for item in self.get("prospects/", status=status)["rows"]], [str(prospect.pk)] + (
+                [str(Prospect.objects.get(company_label="Unresolved Archive").pk)] if status == "Engaged" else []
+            ))
+        self.assertEqual(Activity.objects.filter(prospect=prospect, kind="Prospect status updated").count(), 5)
+        self.assertEqual(Activity.objects.filter(prospect=prospect, kind="Converted to Opportunity").count(), 1)
+        self.assertEqual(Deal.objects.filter(company=self.company).count(), 1)

@@ -3,6 +3,22 @@ from django.db import models
 from gtm.models import Record
 
 
+class Campaign(Record):
+    class Status(models.TextChoices):
+        PREPARATION = "in_preparation", "In preparation"
+        ACTIVE = "active", "Active"
+        PAUSED = "paused", "Paused"
+        COMPLETED = "completed", "Completed"
+
+    name = models.CharField(max_length=180, unique=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PREPARATION)
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=models.Q(status__in=[
+            "in_preparation", "active", "paused", "completed",
+        ]), name="crm_campaign_valid_status")]
+
+
 class Prospect(Record):
     company = models.ForeignKey("gtm.Company", on_delete=models.PROTECT, null=True, blank=True)
     contact = models.ForeignKey("gtm.Contact", on_delete=models.PROTECT, null=True, blank=True)
@@ -17,7 +33,7 @@ class Prospect(Record):
     buyer_role = models.CharField(max_length=160, blank=True)
     email = models.EmailField(blank=True)
     website = models.URLField(max_length=500, blank=True)
-    campaign = models.CharField(max_length=180, blank=True)
+    campaign_ref = models.ForeignKey(Campaign, on_delete=models.PROTECT, null=True, blank=True)
     positioning = models.TextField(blank=True)
     industry = models.CharField(max_length=180, blank=True)
     employee_count = models.PositiveIntegerField(null=True, blank=True)
@@ -29,7 +45,7 @@ class Prospect(Record):
     spend_evidence = models.TextField(blank=True)
     disqualification_reason = models.TextField(blank=True)
     date_added = models.DateField(null=True, blank=True)
-    test = models.CharField(max_length=180, blank=True)
+    experiment = models.ForeignKey("Experiment", on_delete=models.PROTECT, null=True, blank=True)
     test_group = models.CharField(max_length=40, blank=True)
     notes = models.TextField(blank=True)
     buyer_zone = models.CharField(max_length=100, blank=True)
@@ -40,7 +56,8 @@ class Deal(Record):
     company = models.ForeignKey("gtm.Company", on_delete=models.PROTECT, null=True, blank=True)
     company_label = models.CharField(max_length=240)
     legacy_slot = models.OneToOneField("gtm.Company", on_delete=models.PROTECT, null=True, blank=True, related_name="crm_deal")
-    campaign = models.CharField(max_length=180, blank=True)
+    campaign_ref = models.ForeignKey(Campaign, on_delete=models.PROTECT, null=True, blank=True)
+    experiment = models.ForeignKey("Experiment", on_delete=models.PROTECT, null=True, blank=True)
     variant = models.CharField(max_length=180, blank=True)
     buyer_role = models.CharField(max_length=160, blank=True)
     discovery_date = models.DateField(null=True, blank=True)
@@ -85,8 +102,8 @@ class Activity(Record):
     channel = models.CharField(max_length=100, blank=True)
     kind = models.CharField(max_length=100)
     response = models.CharField(max_length=100, blank=True)
-    campaign = models.CharField(max_length=180, blank=True)
-    test = models.CharField(max_length=180, blank=True)
+    campaign_ref = models.ForeignKey(Campaign, on_delete=models.PROTECT, null=True, blank=True)
+    experiment = models.ForeignKey("Experiment", on_delete=models.PROTECT, null=True, blank=True)
     test_group = models.CharField(max_length=40, blank=True)
     buyer_role = models.CharField(max_length=160, blank=True)
     buyer_zone = models.CharField(max_length=100, blank=True)
@@ -104,9 +121,10 @@ class Activity(Record):
 
 
 class Experiment(Record):
-    code = models.CharField(max_length=160, unique=True)
+    code = models.CharField(max_length=180, unique=True)
     eligibility_text = models.TextField(blank=True)
-    eligible_campaigns = models.JSONField(default=list, blank=True)
+    campaigns = models.ManyToManyField(Campaign, blank=True, related_name="experiments")
+    historical_reference = models.BooleanField(default=False)
     hypothesis = models.TextField(blank=True)
     variant_a = models.TextField(blank=True)
     variant_b = models.TextField(blank=True)

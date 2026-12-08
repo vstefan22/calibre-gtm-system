@@ -7,34 +7,35 @@ from django.utils import timezone
 
 from gtm.models import Company
 
-from .models import Activity, CopyAssignment, Experiment
+from .models import Activity, Campaign, CopyAssignment, Experiment
 
 CLASSIFIERS = {"reply", "positive_reply", "meeting", "qualified"}
 
 
-def eligible_experiments(campaign, day):
-    return [
-        experiment for experiment in Experiment.objects.filter(
-            status__iexact="Running", enrollment_start__lte=day, enrollment_stop__gte=day,
-        ).order_by("pk")
-        if campaign and campaign in experiment.eligible_campaigns
-    ]
+def eligible_experiments(campaign_id, day):
+    if not campaign_id:
+        return Experiment.objects.none()
+    return Experiment.objects.filter(
+        campaigns__pk=campaign_id, campaigns__status=Campaign.Status.ACTIVE, historical_reference=False,
+        status__iexact="Running", enrollment_start__lte=day, enrollment_stop__gte=day,
+    ).order_by("pk")
 
 
 def assign_copy(prospect, day, at):
-    if not prospect.company_id or prospect.test or prospect.test_group:
+    if not prospect.company_id or prospect.experiment_id or prospect.test_group:
         return
-    candidates = eligible_experiments(prospect.campaign, day)
+    candidates = eligible_experiments(prospect.campaign_ref_id, day)
+    candidates = list(candidates[:2])
     if len(candidates) != 1:
         return
     experiment = Experiment.objects.select_for_update().get(pk=candidates[0].pk)
-    if experiment.pk not in {record.pk for record in eligible_experiments(prospect.campaign, day)}:
+    if not eligible_experiments(prospect.campaign_ref_id, day).filter(pk=experiment.pk).exists():
         return
     assignment = CopyAssignment.objects.filter(company=prospect.company, experiment=experiment).first()
     if assignment is None:
         prior = {}
         for company_id, arm in prospect.__class__.objects.filter(
-            company__isnull=False, test=experiment.code,
+            company__isnull=False, experiment=experiment,
         ).exclude(test_group="").values_list("company_id", "test_group"):
             prior.setdefault(company_id, set()).add(arm)
         historical = prior.get(prospect.company_id, set())
@@ -59,7 +60,7 @@ def assign_copy(prospect, day, at):
             variant=experiment.variant_a if arm == "A" else experiment.variant_b, reason=reason,
             frozen_window_days=experiment.window_days, frozen_classifier=experiment.classifier,
         )
-    prospect.test = experiment.code
+    prospect.experiment = experiment
     prospect.test_group = assignment.arm
     return assignment
 
@@ -68,7 +69,7 @@ def experiment_results(experiment, at):
     from .models import Deal, Prospect
 
     assignments = list(experiment.copyassignment_set.order_by("created_at"))
-    activities = Activity.objects.filter(test=experiment.code, company_id__in=[a.company_id for a in assignments]).order_by(
+    activities = Activity.objects.filter(experiment=experiment, company_id__in=[a.company_id for a in assignments]).order_by(
         "occurred_at", "id",
     )
     by_company = {}
@@ -76,7 +77,7 @@ def experiment_results(experiment, at):
         by_company.setdefault(event.company_id, []).append(event)
     arms = {"A": [], "B": []}
     qualified = set(Deal.objects.filter(
-        company_id__in=by_company, qualified_date__isnull=False,
+        experiment=experiment, company_id__in=by_company, qualified_date__isnull=False,
     ).values_list("company_id", "qualified_date"))
     supported = experiment.classifier in CLASSIFIERS and experiment.window_days is not None
     for assignment in assignments:
@@ -121,8 +122,8 @@ def experiment_results(experiment, at):
         }
     day = timezone.localdate(at)
     eligible = None
-    if experiment.eligible_campaigns and experiment.enrollment_start and experiment.enrollment_stop:
+    if experiment.enrollment_start and experiment.enrollment_stop and experiment.campaigns.exists():
         eligible = Prospect.objects.filter(
-            company__isnull=False, campaign__in=experiment.eligible_campaigns, date_added__lte=day,
+            company__isnull=False, campaign_ref__in=experiment.campaigns.all(), date_added__lte=day,
         ).values("company_id").distinct().count()
     return {"arms": counts, "eligible": eligible, "supported": supported}

@@ -24,10 +24,10 @@ Store the original source, exact product or property, operator, date observed, a
 
 | Step | Guide |
 |---|---|
-| **Source** | Use the saved Apollo company searches and named technology filters. Match the company and canonical domain against BuiltWith or a comparable independent source. An official website can verify identity when a free provider lookup is unavailable. Recent case studies and job posts can corroborate evidence. Neither is required. |
-| **Record what was verified** | Store company identity separately from tool detection. If the second source confirms the company only, mark the tool as **Apollo-reported** and use conditional language. If a provider sees a named widget, record the widget as the evidence. Internal adoption, plan, seats, and spend remain separate fields. |
+| **Source** | Use the saved Apollo company searches and named technology filters. Link the evidence to the canonical company and domain. BuiltWith, the official website, recent case studies and job posts can provide additional evidence when available. |
+| **Record what was verified** | Store company identity separately from tool detection. When Apollo is the only evidence for the tool, mark it as **Apollo-reported** and use conditional language. If a provider sees a named widget, record the widget as the evidence. Internal adoption, plan, seats, and spend remain separate fields. |
 | **Fit Check** | Require a named workflow that could be investigated for custom replacement and identify the person or role responsible for it. Record a company-specific spend indicator with its source, such as a documented paid plan, paid seat count or contract value. Confirm removable spend, dependencies, and renewal timing in discovery. |
-| **Prebuilt shortlist** | Require evidence that identifies the target SaaS product by name for the company. Check company identity and HQ in the four sourcing markets. Use the campaign to measure buying interest before building. An account can qualify for both offers. Apply the assignment rule in §4. |
+| **Prebuilt shortlist** | Require evidence that identifies the target SaaS product by name for the company and HQ in the four sourcing markets. Use the campaign to measure buying interest before building. An account can qualify for both offers. Apply the assignment rule in §4. |
 
 BuiltWith’s free API reports technology categories and counts. Check named-technology coverage and lookup allowances before making a provider part of the production verification process. [BuiltWith Free API](https://api.builtwith.com/free-api) · [BuiltWith Domain API](https://api.builtwith.com/domain-api) · [Wappalyzer plans](https://www.wappalyzer.com/pricing/)
 

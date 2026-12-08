@@ -3,7 +3,7 @@ import type { MutateOptions } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { workspaceKey } from '../../app/queryClient'
 import { ApiError, request } from '../../shared/http'
-import type { List } from './types'
+import type { CampaignCounts, Catalog, List } from './types'
 
 const crmKey = [...workspaceKey, 'crm'] as const
 const url = '/api/crm/'
@@ -19,6 +19,9 @@ export function crmQuery<T>(path: string) {
 export function crmList<T>(path: string, search: string) {
   return crmQuery<List<T>>(path + '/' + search)
 }
+
+export const catalogQuery = crmQuery<Catalog>('catalog/')
+export const campaignsQuery = crmQuery<CampaignCounts[]>('campaigns/')
 
 export function useCrmWrite<T = Record<string, unknown>>() {
   const client = useQueryClient()

@@ -8,6 +8,12 @@ import { FactsTable, Filters, QueryStatus } from './ui'
 export function Metrics() {
   const {search} = useLocation()
   const data = useQuery(crmQuery<{as_of:string;version:string;sections:Section[]}>('metrics/'+search))
+  const params = new URLSearchParams(search)
+  const dimensions = new URLSearchParams()
+  for (const field of ['campaign', 'experiment']) {
+    const value = params.get(field)
+    if (value) dimensions.set(field, value)
+  }
   return <>
     <Filters names={['start','end','campaign','experiment','role']}/>
     {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
@@ -29,7 +35,7 @@ export function Metrics() {
             `/crm/main/?prospect=${row.id}` : undefined) : undefined}/>
         {section.comparators.length > 0 && <details><summary>Imported workbook comparator</summary>
           <pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(section.comparators,null,2)}</pre></details>}
-        <Link to={section.drilldown}>Open related records</Link>
+        <Link to={{pathname: section.drilldown, search: dimensions.toString()}}>Open related records</Link>
       </Box>)}
     </>}
   </>

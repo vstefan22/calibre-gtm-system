@@ -1,16 +1,19 @@
-import { Alert, Box, Button, Drawer, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Chip, Drawer, Stack, TextField, Typography } from '@mui/material'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { messageFor } from '../../shared/http'
 import { DataTable, EmptyRow, LoadError, Loading } from '../../shared/ui'
 import { TableCell, TableRow } from '@mui/material'
+import { CatalogSelect } from './CatalogSelect'
 import type { Fields, Value } from './types'
 
 export const title = (field: string) => field.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 export const display = (value: Value | undefined) => value === null || value === undefined || value === '' ? '—' : String(value)
 
-export function Filters({ names }: { names: string[] }) {
+export function Filters({ names, prospectStatuses = false }: { names: string[]; prospectStatuses?: boolean }) {
   const [values, setValues] = useSearchParams()
+  const views = {active: 'Active companies', replies: 'Replies only', open: 'Open opportunities'}
+  const scoped = Object.entries(views).filter(([field]) => values.get(field) === '1')
   return <Stack component="form" direction="row" gap={1.5} flexWrap="wrap" alignItems="center" mb={2} key={values.toString()}
     onSubmit={event => {
       event.preventDefault()
@@ -20,9 +23,19 @@ export function Filters({ names }: { names: string[] }) {
       }
       setValues(next)
     }}>
-    {names.map(name => <TextField key={name} name={name} label={name === 'q' ? 'Search' : title(name)}
+    {names.map(name => name === 'campaign' || name === 'experiment' || name === 'country' || name === 'role' || (name === 'status' && prospectStatuses)
+      ? <CatalogSelect key={name} field={name} selected={values.get(name) ?? ''}/>
+      : <TextField key={name} name={name} label={name === 'q' ? 'Search' : title(name)}
       type={['date', 'start', 'end'].includes(name) ? 'date' : 'text'} defaultValue={values.get(name) ?? ''}
       slotProps={{ inputLabel: { shrink: true } }}/>)}
+    {scoped.map(([field, label]) => <Box key={field}>
+      <input type="hidden" name={field} value="1"/>
+      <Chip label={label} onDelete={() => {
+        const next = new URLSearchParams(values)
+        next.delete(field)
+        setValues(next)
+      }}/>
+    </Box>)}
     <Button type="submit">Apply filters</Button>
     <Button variant="text" onClick={() => setValues({})}>Clear</Button>
   </Stack>
@@ -57,26 +70,36 @@ export function Facts({ data, omit = [] }: { data: Fields; omit?: string[] }) {
   </Box>
 }
 
-export function TextForm({ fields, values = {}, pending, label = 'Save', submit }: {
-  fields: string[]; values?: Fields; pending: boolean; label?: string; submit: (values: Fields) => void
+export function TextForm({ fields, values = {}, pending, label = 'Save', submit, children }: {
+  fields: string[]; values?: Fields; pending: boolean; label?: string; submit: (values: Fields) => void; children?: ReactNode
 }) {
+  const selectionValues: Fields = {
+    ...values,
+    country: values.country_option ?? values.country ?? '',
+    buyer_role: values.role_option || values.buyer_role || '',
+  }
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (pending) return
     const form = Object.fromEntries(new FormData(event.currentTarget).entries())
     const changes: Fields = {}
     for (const field of fields) {
+      if (!(field in form)) continue
       const current = form[field]?.toString() ?? ''
-      if (current === String(values[field] ?? '')) continue
-      changes[field] = current === '' && (field.endsWith('_date') || /spend|count|revenue|collected|days|value|users/.test(field)) ? null : current
+      if (current === String(selectionValues[field] ?? '')) continue
+      changes[field] = current === '' && (field === 'campaign' || field.endsWith('_date') || /spend|count|revenue|collected|days|value|users/.test(field)) ? null : current
     }
     submit(changes)
   }
   return <Stack component="form" spacing={2} onSubmit={save} my={2}>
-    {fields.map(field => <TextField key={field} name={field} label={title(field)} defaultValue={String(values[field] ?? '')}
+    {fields.map(field => field === 'campaign' || field === 'country' || field === 'buyer_role'
+      ? <CatalogSelect key={field} field={field === 'buyer_role' ? 'role' : field} name={field}
+        selected={String(selectionValues[field] ?? '')} assignment/>
+      : <TextField key={field} name={field} label={title(field)} defaultValue={String(values[field] ?? '')}
       type={field.endsWith('_date') || field.startsWith('enrollment_') ? 'date' : 'text'}
       multiline={['notes', 'personalization', 'problem', 'pain', 'integrations', 'risk_notes', 'decision', 'checkpoint'].includes(field)}
       slotProps={{ inputLabel: { shrink: true } }}/>)}
+    {children}
     <Button type="submit" disabled={pending}>{label}</Button>
   </Stack>
 }

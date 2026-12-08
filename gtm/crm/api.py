@@ -11,15 +11,19 @@ from rest_framework.response import Response
 
 from gtm.api import WorkspaceAPI, page_data
 from gtm.clock import now
+from gtm.intake import serialize_intake
 from gtm.models import OutboxAction, WorkItem
 
-from .actions import Conflict, MILESTONES, activity, deal_command, edit_prospect, execute_once, prospect_command, review_ai
+from .actions import Conflict, MILESTONES, STATES, activity, deal_command, edit_prospect, execute_once, prospect_command, review_ai
 from .apollo import capture_outbound, personalization_preview, queue_personalizations
+from .campaigns import ACTIVE_PROSPECT_STATES, active_campaign, attributed_replies, campaign_counts, open_deals
+from .countries import COUNTRY_OPTIONS, filter_country
 from .experiments import experiment_results
-from .forms import ActionForm, ActivityForm, DealActionForm, DealForm, ExperimentForm, OperationForm, ProspectForm, ReceiptForm
+from .forms import ActionForm, ActivityForm, CampaignForm, DealActionForm, DealForm, ExperimentForm, OperationForm, ProspectForm, ReceiptForm
 from .importer import import_snapshot
 from .metrics import last_milestone, metrics
-from .models import Activity, Deal, Experiment, ImportRow, Prospect
+from .models import Activity, Campaign, Deal, Experiment, ImportRow, Prospect
+from .roles import ROLE_OPTIONS, filter_role
 from .staging import apply_stage, schedule_stage, snapshot_apollo
 
 
@@ -57,10 +61,14 @@ def filtered(qs, params, search_fields, filters):
 
 class ProspectsAPI(CRMView):
     def get(self, request):
-        qs = filtered(Prospect.objects.order_by("company_label", "contact_name", "pk"), request.query_params,
+        qs = filtered(Prospect.objects.select_related("campaign_ref", "experiment").order_by("company_label", "contact_name", "pk"), request.query_params,
                       ("company_label", "contact_name", "email", "notes"),
-                      {"status": "status", "campaign": "campaign", "next_action": "next_action", "date": "next_action_date",
-                       "role": "buyer_role", "experiment": "test", "country": "country"})
+                      {"status": "status", "campaign": "campaign_ref__name", "next_action": "next_action", "date": "next_action_date",
+                       "experiment": "experiment__code"})
+        qs = filter_country(qs, request.query_params.get("country"))
+        qs = filter_role(qs, request.query_params.get("role"))
+        if request.query_params.get("active") == "1":
+            qs = qs.filter(status__in=ACTIVE_PROSPECT_STATES)
         return Response(paged(request, qs, ProspectForm))
 
     def post(self, request):
@@ -80,8 +88,11 @@ class ProspectAPI(CRMView):
             )
         return Response({
             **ProspectForm(prospect).data,
-            "activity": ActivityForm(Activity.objects.filter(prospect=prospect).order_by("-date", "-occurred_at")[:30], many=True).data,
-            "opportunities": DealForm(Deal.objects.filter(company=prospect.company) if prospect.company_id else Deal.objects.none(), many=True).data,
+            "activity": ActivityForm(Activity.objects.filter(prospect=prospect).select_related(
+                "campaign_ref", "experiment",
+            ).order_by("-date", "-occurred_at")[:30], many=True).data,
+            "opportunities": DealForm(Deal.objects.filter(company_id=prospect.company_id).exclude(company_id=None)
+                                      .select_related("campaign_ref", "experiment"), many=True).data,
             "task_sync": list(tasks.order_by("-due_at").values("id", "state", "remote_id", "outcome")[:30]),
             "personalization_sync": list(OutboxAction.objects.filter(
                 operation="update_contact", payload__prospect=str(pk)
@@ -126,11 +137,14 @@ class AIReviewAPI(CRMView):
 
 class ActivitiesAPI(CRMView):
     def get(self, request):
-        qs = filtered(Activity.objects.order_by("-date", "-occurred_at", "-pk"), request.query_params,
+        qs = filtered(Activity.objects.select_related("campaign_ref", "experiment").order_by("-date", "-occurred_at", "-pk"), request.query_params,
                       ("company_label", "contact_name", "message_text", "notes"),
                       {"start": "date__gte", "end": "date__lte", "channel": "channel", "type": "kind",
-                       "response": "response", "campaign": "campaign", "experiment": "test", "group": "test_group",
+                       "response": "response", "campaign": "campaign_ref__name", "experiment": "experiment__code", "group": "test_group",
                        "source": "source", "sync": "sync_status", "company": "company_id", "person": "contact_name__icontains"})
+        if request.query_params.get("replies") == "1":
+            qs = attributed_replies(qs)
+        qs = filter_role(qs, request.query_params.get("role"))
         return Response(paged(request, qs, ActivityForm))
 
 
@@ -144,15 +158,21 @@ class AmendActivityAPI(CRMView):
         original = get_object_or_404(Activity, pk=pk)
         def execute():
             event = activity(original.prospect, "Amendment", now(), request.user.get_username(), notes=notes,
-                             amendment_of=original, deal=original.deal, company=original.company, company_label=original.company_label)
+                             amendment_of=original, deal=original.deal, company=original.company, company_label=original.company_label,
+                             campaign_ref_id=original.campaign_ref_id, experiment_id=original.experiment_id,
+                             test_group=original.test_group, variant=original.variant)
             return {"id": str(event.pk)}
         return Response(execute_once(data["key"], {"notes": notes, "activity": str(pk), "actor": request.user.get_username()}, execute))
 
 
 class DealsAPI(CRMView):
     def get(self, request):
-        qs = filtered(Deal.objects.order_by("-qualified_date", "pk"), request.query_params,
-                      ("company_label", "champion", "economic_buyer", "problem"), {"stage": "stage"})
+        qs = filtered(Deal.objects.select_related("campaign_ref", "experiment").order_by("-qualified_date", "pk"), request.query_params,
+                      ("company_label", "champion", "economic_buyer", "problem"),
+                      {"stage": "stage", "campaign": "campaign_ref__name", "experiment": "experiment__code"})
+        if request.query_params.get("open") == "1":
+            qs = open_deals(qs)
+        qs = filter_role(qs, request.query_params.get("role"))
         next_prospect = Prospect.objects.filter(company_id=OuterRef("company_id")).exclude(
             next_action="",
         ).order_by("next_action_date", "pk")
@@ -173,7 +193,9 @@ class DealAPI(CRMView):
         deal = get_object_or_404(Deal, pk=pk)
         return Response({
             **DealForm(deal).data,
-            "history": ActivityForm(Activity.objects.filter(deal=deal).order_by("-occurred_at")[:50], many=True).data,
+            "history": ActivityForm(Activity.objects.filter(deal=deal).select_related(
+                "campaign_ref", "experiment",
+            ).order_by("-occurred_at")[:50], many=True).data,
             "next_actions": list(Prospect.objects.filter(company_id=deal.company_id).exclude(company_id=None)
                                  .exclude(next_action="").values("next_action", "next_action_date")[:20]),
         })
@@ -197,10 +219,14 @@ class DealAPI(CRMView):
             else:
                 form = DealForm(deal, data=changes, partial=True)
                 form.is_valid(raise_exception=True)
+                campaign = form.validated_data.get("campaign_ref")
+                if campaign and campaign.pk != deal.campaign_ref_id:
+                    active_campaign(campaign.pk)
                 form.save()
                 detail = ", ".join(sorted(form.validated_data))
             activity(None, "Opportunity correction", now(), request.user.get_username(), deal=deal,
-                     company=deal.company, company_label=deal.company_label, notes=notes, detail=detail[:240])
+                     company=deal.company, company_label=deal.company_label, notes=notes, detail=detail[:240],
+                     campaign_ref_id=deal.campaign_ref_id, experiment_id=deal.experiment_id)
             return {"deal": str(deal.pk)}
         return Response(execute_once(key, {"deal": str(pk), "changes": changes, "notes": notes,
                                            "actor": request.user.get_username()}, execute))
@@ -214,12 +240,14 @@ class DealActionAPI(CRMView):
 
 class ExperimentsAPI(CRMView):
     def get(self, request):
-        qs = filtered(Experiment.objects.order_by("-enrollment_start", "code"), request.query_params,
-                      ("code", "hypothesis", "eligibility_text"), {"status": "status"})
+        qs = filtered(Experiment.objects.prefetch_related("campaigns").order_by("-enrollment_start", "code"), request.query_params,
+                      ("code", "hypothesis", "eligibility_text"),
+                      {"status": "status", "campaign": "campaigns__name", "experiment": "code"})
         return Response(paged(request, qs, ExperimentForm))
 
     @transaction.atomic
     def post(self, request):
+        serialize_intake()
         form = ExperimentForm(data=request.data)
         form.is_valid(raise_exception=True)
         form.save()
@@ -233,11 +261,53 @@ class ExperimentAPI(CRMView):
 
     @transaction.atomic
     def post(self, request, pk):
+        serialize_intake()
         experiment = get_object_or_404(Experiment.objects.select_for_update(), pk=pk)
         form = ExperimentForm(experiment, data=request.data, partial=True)
         form.is_valid(raise_exception=True)
-        form.save()
+        form.save(historical_reference=False)
         return Response(form.data)
+
+
+class CatalogAPI(CRMView):
+    def get(self, request):
+        return Response({
+            "campaigns": CampaignForm(Campaign.objects.order_by("name"), many=True).data,
+            "experiments": list(Experiment.objects.order_by("code").values("id", "code")),
+            "countries": COUNTRY_OPTIONS,
+            "roles": ROLE_OPTIONS,
+            "prospect_statuses": STATES,
+        })
+
+
+class CampaignsAPI(CRMView):
+    def get(self, request):
+        active, replies, deals = campaign_counts()
+        rows = CampaignForm(Campaign.objects.order_by("name"), many=True).data
+        for row in rows:
+            campaign_id = UUID(row["id"])
+            row.update(active_companies=active.get(campaign_id, 0), replies=replies.get(campaign_id, 0),
+                       open_opportunities=deals.get(campaign_id, 0))
+        return Response(rows)
+
+    @transaction.atomic
+    def post(self, request):
+        serialize_intake()
+        form = CampaignForm(data=request.data)
+        form.is_valid(raise_exception=True)
+        form.save()
+        return Response(form.data, status=201)
+
+
+class CampaignAPI(CRMView):
+    @transaction.atomic
+    def post(self, request, pk):
+        serialize_intake()
+        campaign = get_object_or_404(Campaign.objects.select_for_update(no_key=True), pk=pk)
+        status = serializers.ChoiceField(choices=Campaign.Status.choices).run_validation(request.data.get("status"))
+        campaign.status = status
+        campaign.save(update_fields=["status"])
+        return Response(CampaignForm(campaign).data)
 
 
 class MetricsAPI(CRMView):
@@ -261,9 +331,14 @@ class ImportAPI(CRMView):
 class ApolloImportAPI(CRMView):
     def post(self, request):
         csv_text = serializers.CharField(max_length=250000, trim_whitespace=False).run_validation(request.data.get("csv"))
+        campaign = serializers.CharField(max_length=180, allow_blank=True, trim_whitespace=False).run_validation(
+            request.data.get("campaign", ""),
+        )
+        if campaign and not Campaign.objects.filter(name=campaign, status=Campaign.Status.ACTIVE).exists():
+            raise ValidationError("Select an Active campaign from the CRM catalog.")
         payload = snapshot_apollo(
             csv_text, request.data.get("snapshot"), request.data.get("mapping"),
-            has_header=request.data.get("has_header") is not False,
+            has_header=request.data.get("has_header") is not False, campaign=campaign,
         )
         if request.data.get("schedule") is True:
             return Response(schedule_stage(payload, request.user.get_username()))

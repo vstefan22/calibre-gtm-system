@@ -10,6 +10,7 @@ from gtm.eligibility import hold_reason, suppressed
 from gtm.models import Company, Hold
 from gtm.transitions import enforce_holds, opt_out
 
+from .campaigns import active_campaign
 from .experiments import assign_copy
 from .importer import AMSTERDAM, domain_of
 from .models import ActionReceipt, Activity, CopyAssignment, Deal, Prospect
@@ -62,12 +63,14 @@ def activity(prospect, kind, at, actor, **details):
         fields = {
             "prospect": prospect, "company": prospect.company, "contact": prospect.contact,
             "company_label": prospect.company_label, "contact_name": prospect.contact_name,
-            "campaign": prospect.campaign, "test": prospect.test, "test_group": prospect.test_group,
+            "campaign_ref_id": prospect.campaign_ref_id, "experiment_id": prospect.experiment_id, "test_group": prospect.test_group,
             "buyer_role": prospect.buyer_role, "buyer_zone": prospect.buyer_zone,
         }
-        if "variant" not in details and prospect.company_id and prospect.test and prospect.test_group:
+        experiment_id = details.get("experiment_id", prospect.experiment_id)
+        arm = details.get("test_group", prospect.test_group)
+        if "variant" not in details and prospect.company_id and experiment_id and arm:
             variant = CopyAssignment.objects.filter(
-                company=prospect.company, experiment__code=prospect.test, arm=prospect.test_group,
+                company_id=prospect.company_id, experiment_id=experiment_id, arm=arm,
             ).values_list("variant", flat=True).first()
             fields["variant"] = variant or ""
         if kind == "Outbound Touch":
@@ -100,7 +103,7 @@ def initialize(prospect, at):
     day = local_day(at)
     for field, value in {
         "status": "New", "next_action": "Reach Out", "next_action_date": business_on_or_after(day),
-        "date_added": day, "campaign": "Campaign A",
+        "date_added": day,
     }.items():
         if not getattr(prospect, field):
             setattr(prospect, field, value)
@@ -202,21 +205,27 @@ def linkedin_action(prospect, action, data, at, actor):
 def convert(prospect, at, actor):
     if not prospect.company_id:
         raise ValidationError("Resolve the buying company before conversion.")
-    linked = list(Deal.objects.filter(company=prospect.company).order_by("id")[:2])
+    linked = list(Deal.objects.select_for_update().filter(company=prospect.company).order_by("id")[:2])
     if len(linked) > 1:
         raise Conflict("This company has multiple historical deals. Review Opportunities before conversion.")
     if linked:
         deal = linked[0]
+        if prospect.status != "Converted to Opportunity" and not deal.campaign_ref_id and prospect.campaign_ref_id:
+            deal.campaign_ref_id = prospect.campaign_ref_id
+            deal.experiment_id = deal.experiment_id or prospect.experiment_id
+            deal.save(update_fields=["campaign_ref", "experiment"])
     else:
         if Deal.objects.filter(company=None, company_label__iexact=prospect.company_label).exists():
             raise Conflict("Review the existing unlinked opportunity before converting this company.")
         deal = Deal.objects.create(
             company=prospect.company, legacy_slot=prospect.company, company_label=prospect.company_label,
-            qualified_date=local_day(at), stage="Qualified", campaign=prospect.campaign, buyer_role=prospect.buyer_role,
+            qualified_date=local_day(at), stage="Qualified", campaign_ref_id=prospect.campaign_ref_id,
+            experiment_id=prospect.experiment_id, buyer_role=prospect.buyer_role,
         )
     if prospect.status != "Converted to Opportunity":
         prospect.status = "Converted to Opportunity"
-        activity(prospect, "Converted to Opportunity", at, actor, deal=deal)
+        activity(prospect, "Converted to Opportunity", at, actor, deal=deal,
+                 campaign_ref_id=deal.campaign_ref_id, experiment_id=deal.experiment_id)
     return deal
 
 
@@ -325,7 +334,8 @@ def deal_command(pk, action, notes, key, at, actor):
             deal.lost_reason = notes
         deal.save()
         activity(None, "Opportunity milestone", at, actor, deal=deal, company=deal.company,
-                 company_label=deal.company_label, campaign=deal.campaign, detail=action, notes=notes)
+                 company_label=deal.company_label, campaign_ref_id=deal.campaign_ref_id,
+                 experiment_id=deal.experiment_id, detail=action, notes=notes)
         return {"deal": str(pk), "notice": "Contracted revenue is unknown." if action == "won" and deal.contracted_revenue is None else ""}
     return execute_once(key, {"deal": str(pk), "action": action, "notes": notes, "actor": actor}, execute)
 
@@ -344,6 +354,13 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
         previous_linkedin = prospect.linkedin
         if "status" in changes and changes["status"] in {"Disqualified", "Converted to Opportunity"}:
             raise ValidationError("Use the controlled status action for Disqualified or Converted to Opportunity.")
+        campaign = changes.get("campaign_ref")
+        if "campaign_ref" in changes and getattr(campaign, "pk", None) != prospect.campaign_ref_id:
+            if campaign:
+                active_campaign(campaign.pk)
+            if prospect.experiment_id and not prospect.experiment.campaigns.filter(pk=getattr(campaign, "pk", None)).exists():
+                prospect.experiment = None
+                prospect.test_group = ""
         for field, value in changes.items():
             setattr(prospect, field, value)
         if not prospect.company_label.strip():
@@ -354,6 +371,8 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
                 prospect.company, prospect.contact = company, contact
         if not pk or not prospect.date_added:
             initialize(prospect, at)
+        elif "campaign_ref" in changes:
+            assign_copy(prospect, local_day(at), at)
         prospect.save()
         if (connection_sent and prospect.linkedin_autolog and not previous_linkedin and prospect.linkedin
                 and prospect.status in {"New", "Active Outreach"} and prospect.linkedin_status in {"", "Not Sent"}):

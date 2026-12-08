@@ -3,6 +3,9 @@ from django.urls import path
 from . import api
 
 urlpatterns = [
+    path("catalog/", api.CatalogAPI.as_view(), name="crm-catalog"),
+    path("campaigns/", api.CampaignsAPI.as_view(), name="crm-campaigns"),
+    path("campaigns/<uuid:pk>/", api.CampaignAPI.as_view(), name="crm-campaign"),
     path("prospects/", api.ProspectsAPI.as_view(), name="crm-prospects"),
     path("prospects/<uuid:pk>/", api.ProspectAPI.as_view(), name="crm-prospect"),
     path("prospects/<uuid:pk>/action/", api.ProspectActionAPI.as_view()),

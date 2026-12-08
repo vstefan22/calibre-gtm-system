@@ -2,9 +2,23 @@ import type { Page } from '../../shared/types'
 
 export type Value = string | number | boolean | null
 export type Fields = Record<string, Value>
+export const campaignStatuses = {
+  in_preparation: 'In preparation',
+  active: 'Active',
+  paused: 'Paused',
+  completed: 'Completed',
+} as const
+export type CampaignStatus = keyof typeof campaignStatuses
+export type Campaign = { id: string; name: string; status: CampaignStatus }
+export type CampaignCounts = Campaign & { active_companies: number; replies: number; open_opportunities: number }
+export type Catalog = {
+  campaigns: Campaign[]; experiments: { id: string; code: string }[]
+  countries: string[]; roles: string[]; prospect_statuses: string[]
+}
 export type Prospect = Fields & {
   id: string; company: string | null; contact: string | null; company_label: string
-  contact_name: string; campaign: string; status: string; next_action: string; next_action_date: string | null
+  contact_name: string; campaign: string | null; status: string; next_action: string; next_action_date: string | null
+  country_option: string; role_option: string
 }
 export type Event = Fields & {
   id: string; company_label: string; contact_name: string; kind: string; date: string | null; source: string
@@ -13,7 +27,7 @@ export type Event = Fields & {
 export type Deal = Fields & { id: string; company_label: string; stage: string }
 export type Experiment = Omit<Fields, 'eligible_campaigns' | 'manual'> & {
   id: string; code: string; status: string; primary_metric: string
-  eligible_campaigns: string[]; manual: Fields
+  eligible_campaigns: string[]; manual: Fields; historical_reference: boolean
 }
 export type Detail = Prospect & {
   activity: Event[]; opportunities: Deal[]

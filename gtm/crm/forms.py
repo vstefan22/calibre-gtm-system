@@ -1,8 +1,22 @@
 from rest_framework import serializers
 
 from .actions import MILESTONES, NEXT_ACTIONS, STATES
+from .countries import country_option, normalize_country
 from .experiments import CLASSIFIERS
-from .models import Activity, Deal, Experiment, Prospect
+from .models import Activity, Campaign, Deal, Experiment, Prospect
+from .roles import role_option
+
+
+class CampaignForm(serializers.ModelSerializer):
+    class Meta:
+        model = Campaign
+        fields = ("id", "name", "status")
+        read_only_fields = ("id",)
+
+    def validate_name(self, value):
+        if Campaign.objects.filter(name__iexact=value).exists():
+            raise serializers.ValidationError("A campaign with this name already exists.")
+        return value
 
 
 class ActionForm(serializers.Serializer):
@@ -28,15 +42,34 @@ class DealActionForm(OperationForm):
 
 
 class ProspectForm(serializers.ModelSerializer):
+    campaign = serializers.SlugRelatedField(
+        source="campaign_ref", slug_field="name", queryset=Campaign.objects.all(), required=False, allow_null=True,
+    )
+    test = serializers.SlugRelatedField(source="experiment", slug_field="code", read_only=True)
+    country_option = serializers.SerializerMethodField()
+    role_option = serializers.SerializerMethodField()
+
     class Meta:
         model = Prospect
-        exclude = ("created_at",)
+        exclude = ("created_at", "campaign_ref", "experiment")
         read_only_fields = ("id", "company", "contact", "test", "test_group", "date_added")
 
     def validate_status(self, value):
         if value and value not in STATES:
             raise serializers.ValidationError("Choose a supported prospect status.")
         return value
+
+    def get_country_option(self, prospect):
+        return country_option(prospect.country)
+
+    def validate_country(self, value):
+        return normalize_country(value)
+
+    def get_role_option(self, prospect):
+        return role_option(prospect.buyer_role)
+
+    def validate_buyer_role(self, value):
+        return role_option(value) or value
 
     def validate_next_action(self, value):
         if value and value not in NEXT_ACTIONS:
@@ -59,28 +92,46 @@ class ProspectForm(serializers.ModelSerializer):
 
 
 class ActivityForm(serializers.ModelSerializer):
+    campaign = serializers.SlugRelatedField(source="campaign_ref", slug_field="name", read_only=True)
+    test = serializers.SlugRelatedField(source="experiment", slug_field="code", read_only=True)
+
     class Meta:
         model = Activity
-        fields = "__all__"
+        exclude = ("campaign_ref", "experiment")
 
 
 class DealForm(serializers.ModelSerializer):
+    campaign = serializers.SlugRelatedField(
+        source="campaign_ref", slug_field="name", queryset=Campaign.objects.all(), required=False, allow_null=True,
+    )
+    test = serializers.SlugRelatedField(source="experiment", slug_field="code", read_only=True)
+
     class Meta:
         model = Deal
-        fields = "__all__"
-        read_only_fields = ("id", "company", "legacy_slot", "campaign", "variant", "buyer_role", "created_at", "stage",
+        exclude = ("campaign_ref", "experiment")
+        read_only_fields = ("id", "company", "legacy_slot", "variant", "buyer_role", "created_at", "stage",
                             "qualified_date", "fit_offered_date", "fit_accepted_date", "fit_completed_date",
                             "assessment_offered_date", "assessment_sold_date", "proposal_date", "decision_date", "lost_reason")
 
 
 class ExperimentForm(serializers.ModelSerializer):
-    eligible_campaigns = serializers.ListField(child=serializers.CharField(max_length=180), required=False, max_length=100)
+    eligible_campaigns = serializers.SlugRelatedField(
+        source="campaigns", slug_field="name", queryset=Campaign.objects.all(), required=False, many=True,
+    )
     classifier = serializers.ChoiceField(choices=sorted(CLASSIFIERS), required=False, allow_blank=True)
 
     class Meta:
         model = Experiment
-        fields = "__all__"
-        read_only_fields = ("created_at", "id", "manual")
+        exclude = ("campaigns",)
+        read_only_fields = ("created_at", "id", "manual", "historical_reference")
+
+    def validate_eligible_campaigns(self, campaigns):
+        if len(campaigns) > 100:
+            raise serializers.ValidationError("Choose at most 100 campaigns.")
+        existing = set(self.instance.campaigns.values_list("pk", flat=True)) if self.instance else set()
+        if any(campaign.pk not in existing and campaign.status != Campaign.Status.ACTIVE for campaign in campaigns):
+            raise serializers.ValidationError("Newly linked campaigns must be Active.")
+        return campaigns
 
     def validate(self, data):
         start = data.get("enrollment_start", getattr(self.instance, "enrollment_start", None))

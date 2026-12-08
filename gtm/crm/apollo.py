@@ -7,7 +7,7 @@ from gtm.models import Company, OutboxAction, SimulatedApolloUpdate, TouchEvent,
 from gtm.transitions import cancel_work, update_work
 
 from .actions import Conflict, activity, execute_once, outbound
-from .models import ApolloContactSnapshot, ApolloTask, OutboundReceipt, Prospect
+from .models import Activity, ApolloContactSnapshot, ApolloTask, OutboundReceipt, Prospect
 
 PREVIEW_FIELD = "calibre_personalization"
 
@@ -158,10 +158,13 @@ def reconcile_task(pk, at):
                      detail=task.remote_id, source="apollo_simulator", notes="Provider task state only.")
 
 
+def message_attribution(message_id):
+    observed_send = Activity.objects.filter(touch__message_id=message_id, touch__kind="sent").order_by("occurred_at", "pk")
+    return observed_send.values("campaign_ref_id", "experiment_id", "test_group", "variant").first() or {}
+
+
 def project_message_event(update):
     """Project the first correlated send/reply transition into CRM reporting."""
-    from .models import Activity
-
     if update.kind not in {"sent", "reply", "opt_out", "ambiguous_reply"}:
         return
     event = TouchEvent.objects.get(key=f"message:{update.provider_id}:{update.revision}")
@@ -187,6 +190,7 @@ def project_message_event(update):
             prospect, "Opt Out" if update.kind == "opt_out" else "Reply Received", event.occurred_at, "",
             touch=event, source="apollo_simulator", channel="Email", message_text=update.details.get("text", ""),
             response=update.details.get("response", ""), round_ref=str(update.enrollment_id), email_step=str(update.step),
+            **message_attribution(event.message_id),
         )
 
 

@@ -13,15 +13,16 @@ export function Activity() {
   const records = useQuery(crmList<Event>('activity',search))
   const [detail,setDetail] = useState<Event>()
   return <>
-    <Filters names={['q','start','end','company','person','channel','type','response','campaign','experiment','group','source','sync']}/>
+    <Filters names={['q','start','end','company','person','role','channel','type','response','campaign','experiment','group','source','sync']}/>
     {!records.data ? <QueryStatus error={records.error} retry={() => void records.refetch()}/> : <>
-      <DataTable columns={['Date','Company','Contact','Channel','Activity','Response','Source','Sync']}>
+      <DataTable columns={['Date','Company','Contact','Campaign','Experiment','Channel','Activity','Response','Source','Sync']}>
         {records.data.rows.length ? records.data.rows.map(record => <TableRow key={record.id}>
           <TableCell>{display(record.date)}</TableCell><TableCell>{display(record.company_label)}</TableCell>
-          <TableCell>{display(record.contact_name)}</TableCell><TableCell>{display(record.channel)}</TableCell>
+          <TableCell>{display(record.contact_name)}</TableCell><TableCell>{display(record.campaign)}</TableCell>
+          <TableCell>{display(record.test)}</TableCell><TableCell>{display(record.channel)}</TableCell>
           <TableCell><Button variant="text" onClick={() => setDetail(record)}>{record.kind}</Button></TableCell>
           <TableCell>{display(record.response)}</TableCell><TableCell>{record.source}</TableCell><TableCell>{display(record.sync_status)}</TableCell>
-        </TableRow>) : <EmptyRow columns={8}>No matching activity.</EmptyRow>}
+        </TableRow>) : <EmptyRow columns={10}>No matching activity.</EmptyRow>}
       </DataTable><Pagination page={records.data.page}/>
     </>}
     {detail && <ActivityDetail key={detail.id} entry={detail} close={() => setDetail(undefined)}/>}
