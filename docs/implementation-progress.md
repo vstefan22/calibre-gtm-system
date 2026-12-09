@@ -93,3 +93,29 @@ Added the eleven requested roles to lead forms and role filters in Main CRM, Act
 ## CRM lead status dropdown
 
 Main CRM now uses the six existing lead statuses in its filter and under Change status on a lead. The same catalog feeds Log or convert. Saves use the audited CRM command, including the existing opportunity conversion. Safari verified both dropdowns. The focused API tests and all 43 PostgreSQL tests passed, including idempotent audited updates and conversion. Frontend lint, type checking, three tests and the production build passed. Port 8000 serves the updated preview.
+
+## Today follow-ups and CRM notes
+
+Today shows the buyer, linked company name, offer and due time in the browser's time zone. The call outcome picker omits Opted out and Needs review. Each newly logged call outcome stores a manual follow-up date except DNC, which records permanent call suppression. Settings stores the delay per operator in calendar days and defaults to three. An actual meeting date is retained in the activity log. Follow-up dates appear in Completed and set the next action on a matched CRM lead.
+
+Main CRM adds dated, attributed notes through the existing idempotent action API. The Positioning migration drops the lead column and clears the named field from saved import evidence, staged snapshots and reviewed AI receipts. Legacy exports can still be imported, and their source rows keep their links to the original leads.
+
+All 46 PostgreSQL tests passed, along with frontend lint, type checking, three frontend tests and the production build. Both independent synthetic replays passed, including exactly 63 US calls and zero UK calls. The existing local preview was migrated, retained its two CRM leads and reported zero Positioning columns or matching source rows. Port 8000 served the rebuilt Settings route. To apply this update to another stored preview, run `./.venv/bin/python manage.py migrate` and rebuild the frontend before restarting Django.
+
+## Company intake in Main CRM
+
+Removed the standalone Pipeline page and API. Company intake now records one identified Main CRM lead per canonical company in the same PostgreSQL transaction as intake. The migration reuses an existing linked lead where available, preserves any recorded Date Added and uses the original company creation date for other backfilled leads. Main CRM identifies those entries and offers a Company intake filter. Company details still show screening, evidence, the opening offer and the verified roster.
+
+Main CRM sorts across pages by Next Action, Due Date, Date Added or Status. Date Added runs newest first by default, with missing values last. The local migration represented all 72 intake companies, created 71 CRM leads, and preserved both existing CRM leads plus all screening, enrollment, task, outbox and assignment counts. All 48 PostgreSQL tests, the frontend checks, and both fresh synthetic replays passed. The rollout replay produced 63 US call tasks and zero UK call tasks. To update another preview, run `./.venv/bin/python manage.py migrate`, rebuild the frontend, then open Main CRM and select Company intake.
+
+## Experiment setup
+
+The experiment editor generates sequential codes and uses the CRM campaign catalog and eleven named primary metrics. It omits the downstream, window and classifier inputs. New experiments use a 14-day outcome window. Each company assignment keeps its original measurement settings and contributes at most one outcome to its arm. Campaigns may be selected in preparation, and the enrollment service still requires an active campaign.
+
+All 50 PostgreSQL tests and frontend checks passed. The local preview confirmed campaign selection, generated codes, a replayed creation request and the experiment detail response in a rolled-back transaction. No database migration was required. Open **CRM → Tests/Experiments → New experiment** to define a test using the current campaign catalog.
+
+## CRM ICP fit field removal
+
+Removed the ICP fit field from the lead UI, prospect API, PostgreSQL schema and import mappings. Old workbook and Apollo files can still be imported. Imports discard retired headings and their values. The migration kept the other named source cells and reduced older unlabeled Apollo row copies to formula-validation results because their column order did not identify the retired data.
+
+All 51 PostgreSQL tests and the frontend checks passed. A separate PostgreSQL upgrade verified removal of populated values and checked that queued Apollo imports still apply valid rows and reject formulas. Migration `crm.0011` ran on the local preview. The authenticated list, detail and source endpoints showed the field absent, and all 73 local leads were preserved. To update another preview, run `./.venv/bin/python manage.py migrate`, rebuild the frontend and restart Django.

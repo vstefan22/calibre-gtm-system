@@ -16,10 +16,11 @@ export function Today() {
   const { search } = useLocation()
   const queue = useQuery(todayQuery(search))
   const data = queue.data
+  const operatorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Amsterdam'
 
   return <>
     <header className="page-head"><h1>Today</h1>
-      {data && <p>{dateText(data.at, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} · Amsterdam</p>}
+      {data && <p>{dateText(data.at, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, operatorZone)}</p>}
     </header>
     {!data ? (queue.error ? <LoadError error={messageFor(queue.error, 'Could not load Today.')} retry={() => void queue.refetch()}/> : <Loading />) : <>
       {queue.error && <LoadError error="Showing the last loaded queue. Refresh failed." retry={() => void queue.refetch()}/>}
@@ -29,8 +30,8 @@ export function Today() {
           <Link to={'/?show=' + value} key={value} aria-current={data.selected === value ? 'page' : undefined}>{name}</Link>)}
       </nav>
       {data.selected === 'replies' ? <Replies replies={data.replies} /> : <>
-        <DataTable className="queue" columns={['Buyer', 'Offer and evidence', 'Local due time', 'Next action']}>
-          {data.work.length ? data.work.map(work => <WorkRow key={work.id} work={work}/>) :
+        <DataTable className="queue" columns={['Buyer', 'Offer', 'Due time', 'Next action']}>
+          {data.work.length ? data.work.map(work => <WorkRow key={work.id} work={work} operatorZone={operatorZone}/>) :
             <EmptyRow columns={4}>There are no tasks in this queue.</EmptyRow>}
         </DataTable>
         {data.page && <Pagination page={data.page} />}

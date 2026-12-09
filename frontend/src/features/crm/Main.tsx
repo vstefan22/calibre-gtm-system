@@ -10,7 +10,7 @@ import type { Detail, Personalization, Prospect } from './types'
 import { Facts, Filters, QueryStatus, RecordDrawer, TextForm, WriteMessage, display, title } from './ui'
 
 const prospectFields = ['company_label','contact_name','linkedin','linkedin_status','personalization','buyer_role','email','website',
-  'campaign','positioning','industry','employee_count','country','annual_spend','phone','software','icp_fit','spend_evidence',
+  'campaign','industry','employee_count','country','annual_spend','phone','software','spend_evidence',
   'disqualification_reason','notes','buyer_zone','next_action','next_action_date']
 const actions: Record<string, {label: string; values?: string[]; channels?: string[]}> = {
   initialize: {label: 'Initialize lead'},
@@ -30,10 +30,27 @@ export function Main() {
   const [selected, setSelected] = useState<string[]>([])
   const data = useQuery(crmList<Prospect>('prospects', search))
   const write = useCrmWrite()
-  function open(id: string) {
+  const order = params.get('sort') ?? '-date_added'
+  function sortable(label: string, field: string) {
+    const direction = order === field ? 'asc' : order === '-' + field ? 'desc' : false
+    return {
+      label, direction,
+      sort: () => {
+        const next = new URLSearchParams(params)
+        next.set('sort', direction === 'asc' ? '-' + field : field)
+        next.delete('page')
+        setParams(next)
+      },
+    } as const
+  }
+  const columns = ['Select', 'Company', 'Contact', sortable('Status', 'status'), sortable('Next Action', 'next_action'),
+    sortable('Due Date', 'next_action_date'), sortable('Date Added', 'date_added'), 'Entry source', 'Campaign', 'Role', 'Country', 'Experiment']
+  function open(id: string, addNote = false) {
     const next = new URLSearchParams(params)
     if (id) next.set('prospect', id)
     else next.delete('prospect')
+    if (addNote) next.set('add_note', '1')
+    else next.delete('add_note')
     setParams(next)
   }
   return <>
@@ -43,24 +60,36 @@ export function Main() {
       <Button variant="outlined" disabled={!selected.length || write.isPending}
         onClick={() => write.mutate({ path: 'initialize/', data: { key: crypto.randomUUID(), ids: selected } })}>Initialize selected</Button>
       <Button variant="outlined" disabled={!selected.length} onClick={() => setPanel('personalization')}>Preview selected personalization</Button>
+      {params.get('intake') !== '1' && <Button variant="outlined" onClick={() => {
+        const next = new URLSearchParams(params)
+        next.set('intake', '1')
+        next.delete('page')
+        setParams(next)
+      }}>Company intake</Button>}
       <Button variant="outlined" component={Link} to="/">Open Today</Button>
     </Stack>
     <WriteMessage error={write.error} ok={write.isSuccess ? 'Selected prospects initialized.' : undefined}/>
     <Filters names={['q','campaign','status','next_action','date','role','experiment','country']} prospectStatuses/>
     {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
-      <DataTable columns={['Select','Company','Contact','Status','Next action','Due','Campaign','Role','Country','Experiment']}>
+      <DataTable columns={columns}>
         {data.data.rows.length ? data.data.rows.map(p => <TableRow key={p.id}>
           <TableCell><Checkbox slotProps={{input:{'aria-label': 'Select '+p.company_label+' '+p.contact_name}}}
             checked={selected.includes(p.id)} onChange={(_, checked) => setSelected(ids => checked ? [...ids,p.id] : ids.filter(id => id !== p.id))}/></TableCell>
-          <TableCell><Button variant="text" onClick={() => open(p.id)}>{p.company_label}</Button></TableCell>
+          <TableCell><Stack direction="row" flexWrap="wrap" alignItems="center">
+            <Button variant="text" onClick={() => open(p.id)}>{p.company_label}</Button>
+            <Button variant="text" size="small" aria-label={'Add note for ' + p.company_label}
+              onClick={() => open(p.id, true)}>Add note</Button>
+          </Stack></TableCell>
           <TableCell>{display(p.contact_name)}</TableCell><TableCell>{display(p.status)}</TableCell>
           <TableCell>{display(p.next_action)}</TableCell><TableCell>{display(p.next_action_date)}</TableCell>
+          <TableCell>{display(p.date_added)}</TableCell><TableCell>{p.from_company_intake ? 'Company intake' : '—'}</TableCell>
           <TableCell>{display(p.campaign)}</TableCell><TableCell>{display(p.role_option || p.buyer_role)}</TableCell>
           <TableCell>{display(p.country_option)}</TableCell><TableCell>{display(p.test)}</TableCell>
-        </TableRow>) : <EmptyRow columns={10}>No matching prospects.</EmptyRow>}
+        </TableRow>) : <EmptyRow columns={columns.length}>No matching prospects.</EmptyRow>}
       </DataTable><Pagination page={data.data.page}/>
     </>}
-    {params.get('prospect') && <ProspectDetail key={params.get('prospect')} id={params.get('prospect')!} close={() => open('')}/>}
+    {params.get('prospect') && <ProspectDetail key={params.get('prospect') + ':' + params.get('add_note')}
+      id={params.get('prospect')!} addNote={params.get('add_note') === '1'} close={() => open('')}/>}
     {panel === 'import' && <RecordDrawer label="CRM import preview" close={() => setPanel('')}><ImportPanel/></RecordDrawer>}
     {panel === 'new' && <RecordDrawer label="New lead" close={() => setPanel('')}><EditLead close={id => {setPanel(''); open(id)}}/><Typography variant="h6">Or apply a reviewed AI proposal</Typography><AIReview/></RecordDrawer>}
     {panel === 'personalization' && <RecordDrawer label="Selected personalization" close={() => setPanel('')}>
@@ -86,25 +115,31 @@ function EditLead({ prospect, close }: { prospect?: Prospect; close: (id: string
   </Stack>
 }
 
-function ProspectDetail({ id, close }: { id: string; close: () => void }) {
-  const [mode, setMode] = useState('')
+function ProspectDetail({ id, addNote, close }: { id: string; addNote: boolean; close: () => void }) {
+  const [mode, setMode] = useState(addNote ? 'note' : '')
   const detail = useQuery(crmQuery<Detail>(`prospects/${id}/`))
   const prospect = detail.data
   return <RecordDrawer label={prospect?.company_label ?? 'Prospect'} close={close}>
     {!prospect ? <QueryStatus error={detail.error} retry={() => void detail.refetch()}/> : <>
       <Stack direction="row" flexWrap="wrap" gap={1} mb={2}>
-        {[['status','Change status'],['action','Log or convert'],['edit','Edit lead'],['ai','Reviewed AI import'],['personalization','Personalization sync']].map(([value,label]) =>
+        {[['note','Add note'],['status','Change status'],['action','Log or convert'],['edit','Edit lead'],['ai','Reviewed AI import'],['personalization','Personalization sync']].map(([value,label]) =>
           <Button key={value} variant={mode===value ? 'contained' : 'outlined'} onClick={() => setMode(mode===value ? '' : value)}>{label}</Button>)}
       </Stack>
+      {mode === 'note' && <QuickNote id={id}/>}
       {(mode === 'status' || mode === 'action') && <ActionPanel key={mode} id={id} statusOnly={mode === 'status'} currentStatus={prospect.status}/>}
       {mode === 'edit' && <EditLead prospect={prospect} close={() => setMode('')}/>}
       {mode === 'ai' && <AIReview prospect={prospect}/>}
       {mode === 'personalization' && <PersonalizationPanel ids={[id]}/>}
       {!prospect.company && <Alert severity="warning">Company identity needs review.</Alert>}
-      <Facts data={prospect} omit={['id','company','contact','company_label','country_option','role_option']}/>
+      {prospect.company && <Button component={Link} to={`/companies/${prospect.company}/#screening`}>View screening and evidence</Button>}
+      {prospect.from_company_intake && <Typography color="text.secondary">Added through company intake</Typography>}
+      <Facts data={prospect} omit={['id','company','contact','company_label','country_option','role_option','from_company_intake']}/>
       <Typography variant="h6" mt={2}>Recent activity</Typography>
       <Button component={Link} to={`/crm/activity/?q=${encodeURIComponent(prospect.company_label)}`}>Open Activity Log</Button>
-      {prospect.activity.map(event => <div key={event.id}>{event.date ?? 'Unknown date'} · {event.kind} · {event.detail}</div>)}
+      {prospect.activity.map(event => <div key={event.id}>
+        {event.date ?? 'Unknown date'} · {event.kind}{event.detail && <> · {event.detail}</>}
+        {event.kind === 'Note added' && <Typography sx={{whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'}} mb={1}>{event.notes}</Typography>}
+      </div>)}
       <Typography variant="h6" mt={2}>Opportunities</Typography>
       {prospect.opportunities.length ? prospect.opportunities.map(deal => <div key={deal.id}>
         <Link to={`/crm/opportunities/?deal=${deal.id}`}>{deal.company_label} · {deal.stage}</Link>
@@ -118,6 +153,34 @@ function ProspectDetail({ id, close }: { id: string; close: () => void }) {
       <SourceEvidence id={id}/>
     </>}
   </RecordDrawer>
+}
+
+function QuickNote({ id }: { id: string }) {
+  const [notes, setNotes] = useState('')
+  const write = useCrmWrite()
+  const canSave = Boolean(notes.trim()) && !write.isPending
+
+  function save() {
+    if (!canSave) return
+    write.mutate({
+      path: `prospects/${id}/action/`,
+      data: { key: crypto.randomUUID(), action: 'note', notes: notes.trim() },
+    }, {onSuccess: () => setNotes('')})
+  }
+
+  return <Stack component="form" gap={1} mb={3} onSubmit={event => {event.preventDefault(); save()}}>
+    <TextField autoFocus multiline minRows={2} label="Note" value={notes} disabled={write.isPending}
+      onChange={event => {write.reset(); setNotes(event.target.value)}}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault()
+          save()
+        }
+      }}
+      slotProps={{htmlInput:{maxLength:10000}}}/>
+    <Stack direction="row"><Button type="submit" disabled={!canSave}>Save note</Button></Stack>
+    <WriteMessage error={write.error} ok={write.isSuccess ? 'Note saved.' : undefined}/>
+  </Stack>
 }
 
 export function SourceEvidence({id}: {id: string}) {

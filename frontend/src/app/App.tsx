@@ -9,9 +9,9 @@ import { messageFor } from '../shared/http'
 import { LoadError, Loading } from '../shared/ui'
 
 const Today = lazy(() => import('../features/today/Today').then(module => ({ default: module.Today })))
-const Pipeline = lazy(() => import('../features/pipeline/Pipeline').then(module => ({ default: module.Pipeline })))
 const Company = lazy(() => import('../features/company/Company').then(module => ({ default: module.Company })))
 const Operations = lazy(() => import('../features/operations/Operations').then(module => ({ default: module.Operations })))
+const Settings = lazy(() => import('../features/settings/Settings').then(module => ({ default: module.Settings })))
 const Login = lazy(() => import('../features/session/Login').then(module => ({ default: module.Login })))
 
 const CRM = lazy(() => import('../features/crm/CRM').then(module => ({ default: module.CRM })))
@@ -26,7 +26,7 @@ export function App() {
   useEffect(() => {
     const path = location.pathname
     const name = path === '/' ? 'Today' : path === '/login/' ? 'Sign in' : path.startsWith('/crm') ? 'CRM' :
-      path === '/operations/' ? 'Operations' : path === '/pipeline/' ? 'Pipeline' : 'Company'
+      path === '/operations/' ? 'Operations' : path === '/settings/' ? 'Settings' : 'Company'
     document.title = name + ' | Calibre GTM'
   }, [location.pathname])
 
@@ -43,9 +43,9 @@ export function App() {
         {session.data?.authenticated && <>
           <nav aria-label="Workspace">
             <Link to="/" aria-current={location.pathname === '/' ? 'page' : undefined}>Today</Link>
-            <Link to="/pipeline/" aria-current={location.pathname === '/pipeline/' || location.pathname.startsWith('/companies/') ? 'page' : undefined}>Pipeline</Link>
-            <Link to="/crm/main/" aria-current={location.pathname.startsWith('/crm') ? 'page' : undefined}>CRM</Link>
+            <Link to="/crm/main/" aria-current={location.pathname.startsWith('/crm') || location.pathname.startsWith('/companies/') ? 'page' : undefined}>CRM</Link>
             <Link to="/operations/" aria-current={location.pathname === '/operations/' ? 'page' : undefined}>Operations</Link>
+            <Link to="/settings/" aria-current={location.pathname === '/settings/' ? 'page' : undefined}>Settings</Link>
           </nav>
           <div className="signout"><Button variant="outlined" disabled={signOut.isPending} onClick={() => signOut.mutate()}>Sign out</Button></div>
         </>}
@@ -63,9 +63,9 @@ export function App() {
        <Suspense fallback={<Loading/>}><Routes>
          <Route path="/login/" element={<Login authenticated={session.data.authenticated}/>} />
          <Route path="/" element={protectedScreen(<Today />)} />
-         <Route path="/pipeline/" element={protectedScreen(<Pipeline />)} />
          <Route path="/companies/:companyId/" element={protectedScreen(<Company />)} />
          <Route path="/operations/" element={protectedScreen(<Operations />)} />
+         <Route path="/settings/" element={protectedScreen(<Settings />)} />
          <Route path="/crm/:section?/" element={protectedScreen(<CRM />)} />
          <Route path="*" element={protectedScreen(<><h1>Page unavailable</h1><Link to="/">Back to Today</Link></>)} />
        </Routes></Suspense>}

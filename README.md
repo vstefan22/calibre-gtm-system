@@ -35,8 +35,8 @@ EOF_LOCAL
 
 Django serves the React build and API from [one local origin](http://127.0.0.1:8000/). Use the operator credentials printed by `demo`. If port 8000 is occupied, set `CALIBRE_PREVIEW_PORT=8001` and open [port 8001](http://127.0.0.1:8001/). The private PostgreSQL socket and fixed preview clock are stored in the git-ignored `.calibre-local.toml`. Once it exists, the commands below work from the repository root in any terminal. The explicit virtual-environment path bypasses shell aliases that can select macOS Python 3.9 even when the prompt shows `(.venv)`.
 
-- **Today** starts with 63 actionable calls, the 50-call target, and one held task with a reply reason. Open **Why this company** before using **Start call** and recording a simulated outcome.
-- **Pipeline** supports evidence search and pagination. Search for `community archive` to inspect the Drupal 7 screen and incomplete roster.
+- **Today** starts with 63 actionable calls, the 50-call target, and one held task with a reply reason. Open the linked company for screening evidence, then use **Start call** to record a simulated outcome. Change the automatic follow-up delay under **Settings**.
+- **Main CRM** lists company intake alongside imported and manually entered leads. Search for `community archive` and open the lead's screening evidence to inspect the Drupal 7 checks. Click **Next Action**, **Due Date**, **Date Added** or **Status** to sort across pages.
 - **Operations** shows simulator feed timestamps, SaaS allocation, uncertain writes, and pending stops or cancellations.
 - Django’s support [admin](http://127.0.0.1:8000/admin/) uses its existing staff permissions. Use `./.venv/bin/python manage.py createsuperuser` for an admin account or `./.venv/bin/python manage.py changepassword admin` to reset an existing admin account. User accounts belong to the configured PostgreSQL database. A separate verification server can have different credentials. If the local server is already running on port 8000, use that server and skip the second `runserver` command.
 
@@ -82,7 +82,7 @@ The workspace's **CRM** link opens Main CRM, Metrics Sheet, Tests/Experiments, A
 
 Open [Main CRM](http://127.0.0.1:8000/crm/main/) and use the local preview credentials. The command appends the synthetic CRM fixture to the current preview. For its isolated acceptance conditions, use it on a fresh PostgreSQL database with the documented preview clock. Use `./.venv/bin/python manage.py crm_demo --history-only --snapshot-out /tmp/calibre-crm-snapshot.json` to see the history-only segment and save a synthetic input you can examine in Import preview. The destination file must be new.
 
-Run `./.venv/bin/python manage.py runworker` after saving an outcome to reconcile its simulated Apollo completion. The explicit **Edit status / Convert** action opens the Qualified opportunity. **Activity Log** shows both operations separately.
+Use **Add note** beside a lead in Main CRM to record a dated note in its recent activity and in **Activity Log**. Run `./.venv/bin/python manage.py runworker` after saving a call outcome to reconcile its simulated Apollo completion. The explicit **Edit status / Convert** action opens the Qualified opportunity. **Activity Log** shows both operations separately.
 
 For the automated flow from a fresh database:
 

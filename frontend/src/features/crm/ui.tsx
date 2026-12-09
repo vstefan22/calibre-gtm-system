@@ -12,12 +12,14 @@ export const display = (value: Value | undefined) => value === null || value ===
 
 export function Filters({ names, prospectStatuses = false }: { names: string[]; prospectStatuses?: boolean }) {
   const [values, setValues] = useSearchParams()
-  const views = {active: 'Active companies', replies: 'Replies only', open: 'Open opportunities'}
+  const sort = values.get('sort')
+  const views = {active: 'Active companies', replies: 'Replies only', open: 'Open opportunities', intake: 'Company intake'}
   const scoped = Object.entries(views).filter(([field]) => values.get(field) === '1')
   return <Stack component="form" direction="row" gap={1.5} flexWrap="wrap" alignItems="center" mb={2} key={values.toString()}
     onSubmit={event => {
       event.preventDefault()
       const next = new URLSearchParams()
+      if (sort) next.set('sort', sort)
       for (const [field, value] of new FormData(event.currentTarget).entries()) {
         if (typeof value === 'string' && value.trim()) next.set(field, value.trim())
       }
@@ -37,7 +39,7 @@ export function Filters({ names, prospectStatuses = false }: { names: string[]; 
       }}/>
     </Box>)}
     <Button type="submit">Apply filters</Button>
-    <Button variant="text" onClick={() => setValues({})}>Clear</Button>
+    <Button variant="text" onClick={() => setValues(sort ? {sort} : {})}>Clear</Button>
   </Stack>
 }
 
@@ -70,8 +72,9 @@ export function Facts({ data, omit = [] }: { data: Fields; omit?: string[] }) {
   </Box>
 }
 
-export function TextForm({ fields, values = {}, pending, label = 'Save', submit, children }: {
-  fields: string[]; values?: Fields; pending: boolean; label?: string; submit: (values: Fields) => void; children?: ReactNode
+export function TextForm({ fields, values = {}, pending, label = 'Save', submit, children, beforeFields }: {
+  fields: string[]; values?: Fields; pending: boolean; label?: string; submit: (values: Fields) => void
+  children?: ReactNode; beforeFields?: ReactNode
 }) {
   const selectionValues: Fields = {
     ...values,
@@ -92,6 +95,7 @@ export function TextForm({ fields, values = {}, pending, label = 'Save', submit,
     submit(changes)
   }
   return <Stack component="form" spacing={2} onSubmit={save} my={2}>
+    {beforeFields}
     {fields.map(field => field === 'campaign' || field === 'country' || field === 'buyer_role'
       ? <CatalogSelect key={field} field={field === 'buyer_role' ? 'role' : field} name={field}
         selected={String(selectionValues[field] ?? '')} assignment/>

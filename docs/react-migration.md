@@ -7,7 +7,7 @@ This migration replaces the operator presentation layer. The approved screening 
 | Today calls, LinkedIn, replies, held, completed, pagination, summary fragment | `/?show=…&page=…` | `GET /api/today/` with the same filters and summary |
 | Inline task evidence and local due time | Today row and company evidence link | `GET /api/today/` and `GET /api/work/{id}/` |
 | Start, outcome selection, Amsterdam follow-up date and row refresh | Today row | `POST /api/work/{id}/start/` and `POST /api/work/{id}/outcome/` with the existing action key |
-| Pipeline search and pagination | `/pipeline/?q=…&page=…` | `GET /api/pipeline/` |
+| Company intake, evidence search, sorting and pagination | `/crm/main/?intake=1&q=…&sort=-date_added&page=…` | `GET /api/crm/prospects/` |
 | Opening offer, readiness, roster, screening history, source evidence and outreach history | `/companies/{id}/#screening` | `GET /api/companies/{id}/` |
 | Feed coverage, experiment totals, uncertain writes, pending compensation | `/operations/` | `GET /api/operations/` |
 | Sign in, safe next URL and sign out | `/login/?next=…` and masthead sign-out | `GET/POST/DELETE /api/session/` with Django sessions and CSRF |

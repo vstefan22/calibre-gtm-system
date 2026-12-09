@@ -190,7 +190,11 @@ def rescreen_existing():
 
 @transaction.atomic
 def import_batch(rows, observed_at, batch_key):
+    from .clock import now
+    from .crm.intake import register_company_lead
+
     serialize_intake()
+    entered_at = now()
     batch_hash = digest(rows)
     source, created = SourceRun.objects.get_or_create(
         key=batch_key, defaults={"source": "Synthetic fixture", "content_hash": batch_hash, "row_count": len(rows)},
@@ -224,13 +228,13 @@ def import_batch(rows, observed_at, batch_key):
             },
         )
         screen(evidence)
-        if prior and observed_at < prior.observed_at:
-            continue
-        company.country = facts.get("country") or ""
-        company.hq_verified = facts.get("hq_verified") is True
-        company.save(update_fields=["country", "hq_verified"])
-        if "roster" in row:
-            refresh_roster(company, row["roster"], observed_at)
+        if not prior or observed_at >= prior.observed_at:
+            company.country = facts.get("country") or ""
+            company.hq_verified = facts.get("hq_verified") is True
+            company.save(update_fields=["country", "hq_verified"])
+            if "roster" in row:
+                refresh_roster(company, row["roster"], observed_at)
+        register_company_lead(company, entered_at)
     allocate()
     return source
 

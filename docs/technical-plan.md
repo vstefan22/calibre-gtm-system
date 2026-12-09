@@ -64,7 +64,7 @@ Use UUID internal IDs, UTC timestamps, IANA time zones, provider-specific extern
 | `Hold`, `Suppression`, `Reentry` | Scope, channel, reason, evidence, start, expiry or permanent state, re-screen basis, and next review. Preserve opt-outs independently of merges, refreshes and deletion of ordinary contact data. |
 | `BuyerNotice`, `Opportunity`, `Decision` | Buyer and notice reference, amendments, deadline and submission route. Opportunity stores scoped need, next action, contracted value and cash collected. Decisions store owner, rationale, evidence, hypotheses, version, status and follow-up date. |
 
-| Pipeline state | Definition |
+| Outreach lifecycle state | Definition |
 |---|---|
 | Candidate | Source produced a record. Identity or evidence may still be unresolved. |
 | Qualified | Identity resolved and applicable offer rules passed with a persisted screening run. |
@@ -192,12 +192,12 @@ Base URL `https://api.apollo.io/api/v1`. Use restricted API keys where permitted
 
 ## 6. Work surfaces and interaction design
 
-Use an off-white canvas, compact readable tables, slate text, one restrained blue accent, and semantic colors for state. Use an Inter-style system font and tabular numbers. Favor 14–15 px table text, strong contrast, clear focus indicators, stable layouts and responsive secondary panes. Keep the primary navigation to **Today, Pipeline, Opportunities and Operations**.
+Use an off-white canvas, compact readable tables, slate text, one restrained blue accent, and semantic colors for state. Use an Inter-style system font and tabular numbers. Favor 14–15 px table text, strong contrast, clear focus indicators, stable layouts and responsive secondary panes. The primary navigation includes **Today, CRM, Operations and Settings**. Opportunities is a CRM tab.
 
 | Route | Data on screen | Main action |
 |---|---|---|
 | **Today** · / | Calls, LinkedIn, Replies, Decisions and Exceptions tabs. Show due and overdue counts, backlog, and best local calling window. Each row shows person, role, company, offer, one evidence-backed reason, last touch, next action and due time. | Select Start for a managed call or LinkedIn action, then log the outcome or go to next. Give reply and bid decisions a prominent due time. |
-| **Pipeline** · /pipeline | Filters for offer, source, market, stage, evidence strength and age. Show identity, product/property, reason, roster completeness, active buyer and pending action. Separate new and returning cohorts. | Open company drawer or an evidence review. Show the actionable missing field inline. |
+| **Main CRM** · /crm/main/ | Company intake leads appear beside existing CRM leads with an entry source and date. Search names, domains and evidence, filter company intake and sort by next action, due date, date added or status. | Open the lead for CRM actions, or open its company for the offer, readiness, roster and screening evidence. |
 | **Company** · /companies/{id} | Buying entity, products, offer assignment, current roster, facts and unknowns, history, latest screening and holds. Display upcoming touches on a timeline. | Resolve identity, record reply, set hold, add evidence, or route a decision. Show which pending actions a hold affects. |
 | **Opportunities** · /opportunities | Owner, stage, requested scope, submission route, deadline, verified need, next action, proposal/contract value and cash collected when known. Distinguish replies, qualified conversations and scoped opportunities. | Accept for follow-up, park with a date, decline with a reason, or open official notice. |
 | **Screening Log** · /ops/screenings | Every screen, status, offer, source, rule version, timestamp and reviewer. Drawer shows one row per rule with observed value, decision reason, original URL and timestamp. Include rejected and missing-evidence filters. | Verify sample, correct classification, compare current and prior run, or export. Corrections preserve original entries. |
@@ -230,7 +230,7 @@ Every task and screening correction produces a labeled event. Use separate outco
 | Milestone | Build and definition of done |
 |---|---|
 | **0 · Integration proof** | Use controlled test recipients. Confirm search/enrichment, create/find a contact, sender and mapping setup, enrollment, readback of Email 1 and replies, US call/LinkedIn tasks, completion/skip, and timeout reconciliation. Test mailbox fallback if required. Test public feeds with small samples. Deliver a capability matrix with request fields, response schema, access and failure cases. |
-| **1 · Foundation** | Implement schema, identity, source runs, evidence, rule versions, outbox, suppression and admin. Import campaign history. Test the 50/50 transaction, aliases, conflict holds and recovery. Build read-only Pipeline, Screening Log, Sources and Decisions. |
+| **1 · Foundation** | Implement schema, identity, source runs, evidence, rule versions, outbox, suppression and admin. Import campaign history. Test the 50/50 transaction, aliases, conflict holds and recovery. Show company intake in Main CRM with access to screening and source evidence. |
 | **2 · First end-to-end lane** | Connect Apollo and Adobe imports, screen in preview, complete roster, mirror Sheets, then exercise Today with controlled contacts. Validate zero non-US calls, creation of all eligible tasks above 50, real event timing, reply pause, next-buyer logic and calendar re-entry. No live activation before approved sequence mapping and access work. |
 | **3 · Drupal and intent** | Pilot about 100 Drupal properties, including personal sites, truly minimal sites, content-rich informational sites, and valid legacy subsites. Connect structured tenders and free alerts. Test duplicate and amended notices and their routing. Expand states by yield and cost. |
 | **4 · Rescue pilot** | Compare roughly 100 unique Web SaaS products per discovery lane and sample mobile separately. Track permitted dated evidence, valid review denominator, company identity, current buyers and manual minutes. Report whether 10 per day is plausible at observed yield and cost. |

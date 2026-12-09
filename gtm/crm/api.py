@@ -1,9 +1,11 @@
 from uuid import UUID, uuid5
 
+from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import Exists, F, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Lower, NullIf
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -12,13 +14,13 @@ from rest_framework.response import Response
 from gtm.api import WorkspaceAPI, page_data
 from gtm.clock import now
 from gtm.intake import serialize_intake
-from gtm.models import OutboxAction, WorkItem
+from gtm.models import Evidence, OutboxAction, WorkItem
 
 from .actions import Conflict, MILESTONES, STATES, activity, deal_command, edit_prospect, execute_once, prospect_command, review_ai
 from .apollo import capture_outbound, personalization_preview, queue_personalizations
 from .campaigns import ACTIVE_PROSPECT_STATES, active_campaign, attributed_replies, campaign_counts, open_deals
 from .countries import COUNTRY_OPTIONS, filter_country
-from .experiments import experiment_results
+from .experiments import PRIMARY_METRICS, experiment_results, next_experiment_code
 from .forms import ActionForm, ActivityForm, CampaignForm, DealActionForm, DealForm, ExperimentForm, OperationForm, ProspectForm, ReceiptForm
 from .importer import import_snapshot
 from .metrics import last_milestone, metrics
@@ -48,12 +50,14 @@ def paged(request, qs, form):
     return {"rows": form(page, many=True).data, "page": page_data(page)}
 
 
-def filtered(qs, params, search_fields, filters):
+def filtered(qs, params, search_fields, filters, *, search_extra=None):
     term = params.get("q", "").strip()
     if term:
         query = Q()
         for field in search_fields:
             query |= Q(**{f"{field}__icontains": term})
+        if search_extra is not None:
+            query |= search_extra
         qs = qs.filter(query)
     values = {field: params[key] for key, field in filters.items() if params.get(key)}
     return qs.filter(**values)
@@ -61,15 +65,33 @@ def filtered(qs, params, search_fields, filters):
 
 class ProspectsAPI(CRMView):
     def get(self, request):
-        qs = filtered(Prospect.objects.select_related("campaign_ref", "experiment").order_by("company_label", "contact_name", "pk"), request.query_params,
-                      ("company_label", "contact_name", "email", "notes"),
+        params = request.query_params
+        term = params.get("q", "").strip()
+        evidence = Evidence.objects.filter(company_id=OuterRef("company_id")).annotate(
+            search=SearchVector("excerpt", "url", config="simple"),
+        ).filter(search=SearchQuery(term, search_type="websearch", config="simple"))
+        qs = filtered(Prospect.objects.select_related("campaign_ref", "experiment"), params,
+                      ("company_label", "contact_name", "email", "notes", "company__domain"),
                       {"status": "status", "campaign": "campaign_ref__name", "next_action": "next_action", "date": "next_action_date",
-                       "experiment": "experiment__code"})
-        qs = filter_country(qs, request.query_params.get("country"))
-        qs = filter_role(qs, request.query_params.get("role"))
-        if request.query_params.get("active") == "1":
+                       "experiment": "experiment__code"}, search_extra=Q(Exists(evidence)))
+        qs = filter_country(qs, params.get("country"))
+        qs = filter_role(qs, params.get("role"))
+        if params.get("active") == "1":
             qs = qs.filter(status__in=ACTIVE_PROSPECT_STATES)
-        return Response(paged(request, qs, ProspectForm))
+        if params.get("intake") == "1":
+            qs = qs.filter(from_company_intake=True)
+        sorts = {
+            "next_action": NullIf(Lower("next_action"), Value("")),
+            "next_action_date": F("next_action_date"),
+            "date_added": F("date_added"),
+            "status": NullIf(Lower("status"), Value("")),
+        }
+        order = params.get("sort", "-date_added")
+        key = sorts.get(order.removeprefix("-"))
+        if key is None:
+            order, key = "-date_added", sorts["date_added"]
+        sort = key.desc(nulls_last=True) if order.startswith("-") else key.asc(nulls_last=True)
+        return Response(paged(request, qs.order_by(sort, "company_label", "contact_name", "pk"), ProspectForm))
 
     def post(self, request):
         key = validated(OperationForm, request.data)["key"]
@@ -250,8 +272,18 @@ class ExperimentsAPI(CRMView):
         serialize_intake()
         form = ExperimentForm(data=request.data)
         form.is_valid(raise_exception=True)
-        form.save()
-        return Response(form.data, status=201)
+
+        def create():
+            form.save(code=next_experiment_code())
+            return form.data
+
+        if "key" in request.data:
+            key = validated(OperationForm, request.data)["key"]
+            payload = {field: value for field, value in request.data.items() if field != "key"}
+            result = execute_once(key, {"experiment": payload, "actor": request.user.get_username()}, create)
+        else:
+            result = create()
+        return Response(result, status=201)
 
 
 class ExperimentAPI(CRMView):
@@ -277,6 +309,7 @@ class CatalogAPI(CRMView):
             "countries": COUNTRY_OPTIONS,
             "roles": ROLE_OPTIONS,
             "prospect_statuses": STATES,
+            "experiment_primary_metrics": list(PRIMARY_METRICS),
         })
 
 

@@ -3,13 +3,96 @@ from datetime import timedelta
 from random import SystemRandom
 
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from gtm.models import Company
 
-from .models import Activity, Campaign, CopyAssignment, Experiment
+from .models import Activity, Campaign, CopyAssignment, Deal, Experiment, Prospect
 
-CLASSIFIERS = {"reply", "positive_reply", "meeting", "qualified"}
+DEFAULT_OUTCOME_WINDOW_DAYS = 14
+PRIMARY_METRICS = {
+    "Email reply rate": "email_reply",
+    "Positive email reply rate": "positive_email_reply",
+    "Positive call outcomes": "positive_call",
+    "LinkedIn connection acceptance rate": "linkedin_connection",
+    "LinkedIn message reply rate": "linkedin_reply",
+    "Positive LinkedIn reply rate": "positive_linkedin_reply",
+    "Overall positive response rate across channels": "positive_response",
+    "Meetings booked": "meetings_booked",
+    "Meetings held": "meetings_held",
+    "Qualified opportunities created": "qualified_opportunities",
+    "Deals won": "won_deals",
+}
+CLASSIFIERS = {"reply", "positive_reply", "meeting", "qualified"} | set(PRIMARY_METRICS.values())
+COUNT_METRICS = {"positive_call", "meetings_booked", "meetings_held", "qualified_opportunities", "won_deals"}
+EXPOSURE_CHANNELS = {
+    "email_reply": "email", "positive_email_reply": "email", "positive_call": "phone",
+    "linkedin_connection": "linkedin", "linkedin_reply": "linkedin", "positive_linkedin_reply": "linkedin",
+}
+
+
+def next_experiment_code():
+    # The caller holds the shared intake lock, which also protects historical imports.
+    codes = Experiment.objects.filter(code__iregex=r"^test-[0-9]+$").values_list("code", flat=True)
+    latest = max((int(code[5:]) for code in codes), default=0)
+    return f"test-{latest + 1:03d}"
+
+
+def is_exposure(event, variant, classifier):
+    if event.kind.casefold() != "outbound touch" or event.variant != variant:
+        return False
+    channel = EXPOSURE_CHANNELS.get(classifier)
+    if channel and event.channel.casefold() != channel:
+        return False
+    detail = event.detail.casefold()
+    if classifier == "linkedin_connection":
+        return detail.startswith("connection request")
+    if classifier in {"linkedin_reply", "positive_linkedin_reply"}:
+        return detail.startswith(("opening message", "follow-up message", "inmail", "linkedin message"))
+    return True
+
+
+def is_outcome(event, classifier):
+    kind, channel, response = event.kind.casefold(), event.channel.casefold(), event.response.casefold()
+    reply = kind in {"reply", "reply received"}
+    positive = response == "positive"
+    positive_call = channel == "phone" and kind == "outbound touch" and response in {
+        "positive", "meeting booked", "slight interest / send email",
+    }
+    return {
+        "reply": reply,
+        "positive_reply": reply and positive,
+        "meeting": kind == "meeting booked",
+        "email_reply": channel == "email" and reply,
+        "positive_email_reply": channel == "email" and reply and positive,
+        "positive_call": positive_call,
+        "linkedin_connection": channel == "linkedin" and kind == "connection accepted",
+        "linkedin_reply": channel == "linkedin" and reply,
+        "positive_linkedin_reply": channel == "linkedin" and reply and positive,
+        "positive_response": (reply and positive) or positive_call,
+        "meetings_booked": kind == "meeting booked",
+        "meetings_held": kind == "meeting held",
+        "qualified_opportunities": kind == "converted to opportunity",
+    }.get(classifier, False)
+
+
+def milestone_outcomes(experiment, company_ids, assignments):
+    classifiers = {experiment.classifier, *(assignment.frozen_classifier for assignment in assignments)}
+    deals = Deal.objects.filter(experiment=experiment, company_id__in=company_ids)
+    outcomes = {}
+    won_events = {}
+    if classifiers & {"qualified", "qualified_opportunities"}:
+        outcomes["qualified"] = set(deals.exclude(qualified_date=None).values_list("company_id", "qualified_date"))
+        outcomes["qualified_opportunities"] = outcomes["qualified"]
+    if "won_deals" in classifiers:
+        won = deals.filter(stage="Closed Won").exclude(decision_date=None)
+        outcomes["won_deals"] = set(won.values_list("company_id", "decision_date"))
+        for company_id, occurred_at in Activity.objects.filter(
+            deal__in=won, kind="Opportunity milestone", detail="won", date=F("deal__decision_date"),
+        ).exclude(occurred_at=None).values_list("company_id", "occurred_at"):
+            won_events.setdefault(company_id, []).append(occurred_at)
+    return outcomes, won_events
 
 
 def eligible_experiments(campaign_id, day):
@@ -66,8 +149,6 @@ def assign_copy(prospect, day, at):
 
 
 def experiment_results(experiment, at):
-    from .models import Deal, Prospect
-
     assignments = list(experiment.copyassignment_set.order_by("created_at"))
     activities = Activity.objects.filter(experiment=experiment, company_id__in=[a.company_id for a in assignments]).order_by(
         "occurred_at", "id",
@@ -76,34 +157,26 @@ def experiment_results(experiment, at):
     for event in activities:
         by_company.setdefault(event.company_id, []).append(event)
     arms = {"A": [], "B": []}
-    qualified = set(Deal.objects.filter(
-        experiment=experiment, company_id__in=by_company, qualified_date__isnull=False,
-    ).values_list("company_id", "qualified_date"))
+    milestones, won_events = milestone_outcomes(experiment, by_company, assignments)
     supported = experiment.classifier in CLASSIFIERS and experiment.window_days is not None
     for assignment in assignments:
         events = [event for event in by_company.get(assignment.company_id, []) if event.test_group == assignment.arm
                   and event.occurred_at and (assignment.assigned_at or assignment.created_at) <= event.occurred_at <= at]
-        first = next((e for e in events if e.kind.casefold() == "outbound touch" and e.variant == assignment.variant), None)
         window = assignment.frozen_window_days if assignment.assigned_at else experiment.window_days
         classifier = assignment.frozen_classifier if assignment.assigned_at else experiment.classifier
         measurable = classifier in CLASSIFIERS and window is not None
+        first = next((e for e in events if is_exposure(e, assignment.variant, classifier)), None)
         cutoff = first.occurred_at + timedelta(days=window) if first and measurable else None
         mature = bool(cutoff and cutoff <= at)
         converted = False
         if mature:
             observed = [e for e in events if first.occurred_at <= e.occurred_at <= cutoff]
-            if classifier == "qualified":
-                converted = any(
-                    company == assignment.company_id and timezone.localdate(first.occurred_at) < day <= timezone.localdate(cutoff)
-                    for company, day in qualified
-                )
-            else:
-                converted = any(
-                    (classifier == "reply" and e.kind.casefold() in {"reply", "reply received"})
-                    or (classifier == "positive_reply" and e.kind.casefold() in {"reply", "reply received"} and e.response.casefold() == "positive")
-                    or (classifier == "meeting" and e.kind.casefold() == "meeting booked")
-                    for e in observed
-                )
+            converted = any(is_outcome(event, classifier) for event in observed) or any(
+                company == assignment.company_id and timezone.localdate(first.occurred_at) < day <= timezone.localdate(cutoff)
+                for company, day in milestones.get(classifier, ())
+            )
+            if classifier == "won_deals" and not converted:
+                converted = any(first.occurred_at <= stamp <= cutoff for stamp in won_events.get(assignment.company_id, ()))
         arms[assignment.arm].append({
             "company": str(assignment.company_id), "variant": assignment.variant, "reason": assignment.reason,
             "exposed": first.occurred_at.isoformat() if first else None, "cutoff": cutoff.isoformat() if cutoff else None,
@@ -112,11 +185,12 @@ def experiment_results(experiment, at):
         })
     counts = {}
     for arm, cohort in arms.items():
-        mature = sum(row["mature"] for row in cohort)
-        converted = sum(row["converted"] is True for row in cohort)
-        arm_supported = supported or any(row["measurable"] for row in cohort)
+        measured = [row for row in cohort if not supported or row["classifier"] == experiment.classifier]
+        mature = sum(row["mature"] for row in measured)
+        converted = sum(row["converted"] is True for row in measured)
+        arm_supported = supported or any(row["measurable"] for row in measured)
         counts[arm] = {
-            "assigned": len(cohort), "exposed": sum(bool(row["exposed"]) for row in cohort),
+            "assigned": len(cohort), "exposed": sum(bool(row["exposed"]) for row in measured),
             "mature": mature if arm_supported else None, "converted": converted if arm_supported else None,
             "rate": converted / mature if mature else None, "cohort": cohort,
         }
@@ -126,4 +200,5 @@ def experiment_results(experiment, at):
         eligible = Prospect.objects.filter(
             company__isnull=False, campaign_ref__in=experiment.campaigns.all(), date_added__lte=day,
         ).values("company_id").distinct().count()
-    return {"arms": counts, "eligible": eligible, "supported": supported}
+    return {"arms": counts, "eligible": eligible, "supported": supported,
+            "is_rate": experiment.classifier not in COUNT_METRICS}

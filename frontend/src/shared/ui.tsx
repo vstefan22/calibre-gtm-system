@@ -1,4 +1,4 @@
-import { Alert, Button, LinearProgress, Table, TableBody, TableCell, TableContainer, TableHead, TableRow } from '@mui/material'
+import { Alert, Button, LinearProgress, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TableSortLabel } from '@mui/material'
 import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import type { Page } from './types'
@@ -11,10 +11,18 @@ export function LoadError({ error, retry }: { error: string; retry: () => void }
   return <Alert severity="error" action={<Button variant="outlined" color="inherit" onClick={retry}>Try again</Button>}>{error}</Alert>
 }
 
-export function DataTable({ columns, children, className }: { columns: string[]; children: ReactNode; className?: string }) {
+type TableColumn = string | { label: string; direction: 'asc' | 'desc' | false; sort: () => void }
+
+export function DataTable({ columns, children, className }: { columns: TableColumn[]; children: ReactNode; className?: string }) {
   return <TableContainer className="table-wrap">
     <Table className={className}>
-      <TableHead><TableRow>{columns.map(label => <TableCell scope="col" key={label}>{label}</TableCell>)}</TableRow></TableHead>
+      <TableHead><TableRow>{columns.map(column => typeof column === 'string' ?
+        <TableCell scope="col" key={column}>{column}</TableCell> :
+        <TableCell scope="col" key={column.label} sortDirection={column.direction}>
+          <TableSortLabel active={Boolean(column.direction)} direction={column.direction || 'asc'} onClick={column.sort}>
+            {column.label}
+          </TableSortLabel>
+        </TableCell>)}</TableRow></TableHead>
       <TableBody>{children}</TableBody>
     </Table>
   </TableContainer>

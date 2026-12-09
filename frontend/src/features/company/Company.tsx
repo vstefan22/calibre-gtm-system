@@ -15,12 +15,12 @@ export function Company() {
     if (company && hash === '#screening') document.getElementById('screening')?.scrollIntoView()
   }, [company, hash])
 
-  if (!company && info.error) return <><Link to="/pipeline/">Back to Pipeline</Link><LoadError error={messageFor(info.error, 'Could not load the company.')} retry={() => void info.refetch()}/></>
+  if (!company && info.error) return <><Link to="/crm/main/">Back to CRM</Link><LoadError error={messageFor(info.error, 'Could not load the company.')} retry={() => void info.refetch()}/></>
   if (!company) return <Loading message="Loading company…"/>
 
   return <>
     {info.error && <LoadError error="Showing the last loaded company. Refresh failed." retry={() => void info.refetch()}/>}
-    <header className="page-head"><Link to="/pipeline/">Back to Pipeline</Link>
+    <header className="page-head"><Link to="/crm/main/">Back to CRM</Link>
       <h1>{company.name}</h1><p>{company.domain} · {company.country || 'HQ unknown'}</p>
     </header>
     <div className="detail-grid">

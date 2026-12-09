@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from .actions import MILESTONES, NEXT_ACTIONS, STATES
 from .countries import country_option, normalize_country
-from .experiments import CLASSIFIERS
+from .experiments import DEFAULT_OUTCOME_WINDOW_DAYS, PRIMARY_METRICS
 from .models import Activity, Campaign, Deal, Experiment, Prospect
 from .roles import role_option
 
@@ -21,7 +21,7 @@ class CampaignForm(serializers.ModelSerializer):
 
 class ActionForm(serializers.Serializer):
     key = serializers.UUIDField()
-    action = serializers.ChoiceField(choices=["initialize", "status", "outbound", "phone", "reply", "opt_out", "meeting", "linkedin"])
+    action = serializers.ChoiceField(choices=["initialize", "status", "outbound", "phone", "reply", "opt_out", "meeting", "linkedin", "note"])
     value = serializers.CharField(required=False, allow_blank=True, max_length=120)
     channel = serializers.CharField(required=False, allow_blank=True, max_length=60)
     text = serializers.CharField(required=False, allow_blank=True, trim_whitespace=False, max_length=20000)
@@ -52,7 +52,7 @@ class ProspectForm(serializers.ModelSerializer):
     class Meta:
         model = Prospect
         exclude = ("created_at", "campaign_ref", "experiment")
-        read_only_fields = ("id", "company", "contact", "test", "test_group", "date_added")
+        read_only_fields = ("id", "company", "contact", "test", "test_group", "date_added", "from_company_intake")
 
     def validate_status(self, value):
         if value and value not in STATES:
@@ -118,19 +118,16 @@ class ExperimentForm(serializers.ModelSerializer):
     eligible_campaigns = serializers.SlugRelatedField(
         source="campaigns", slug_field="name", queryset=Campaign.objects.all(), required=False, many=True,
     )
-    classifier = serializers.ChoiceField(choices=sorted(CLASSIFIERS), required=False, allow_blank=True)
+    primary_metric = serializers.ChoiceField(choices=tuple(PRIMARY_METRICS))
 
     class Meta:
         model = Experiment
-        exclude = ("campaigns",)
-        read_only_fields = ("created_at", "id", "manual", "historical_reference")
+        exclude = ("campaigns", "classifier", "window_days", "downstream")
+        read_only_fields = ("created_at", "id", "code", "manual", "historical_reference")
 
     def validate_eligible_campaigns(self, campaigns):
         if len(campaigns) > 100:
             raise serializers.ValidationError("Choose at most 100 campaigns.")
-        existing = set(self.instance.campaigns.values_list("pk", flat=True)) if self.instance else set()
-        if any(campaign.pk not in existing and campaign.status != Campaign.Status.ACTIVE for campaign in campaigns):
-            raise serializers.ValidationError("Newly linked campaigns must be Active.")
         return campaigns
 
     def validate(self, data):
@@ -138,10 +135,10 @@ class ExperimentForm(serializers.ModelSerializer):
         stop = data.get("enrollment_stop", getattr(self.instance, "enrollment_stop", None))
         if start and stop and start > stop:
             raise serializers.ValidationError("Enrollment stop must be on or after start.")
-        if data.get("window_days") == 0:
-            raise serializers.ValidationError("Outcome window must be positive.")
-        if self.instance and "code" in data and data["code"] != self.instance.code:
-            raise serializers.ValidationError("Experiment ID is stable.")
+        if "primary_metric" in data:
+            data["classifier"] = PRIMARY_METRICS[data["primary_metric"]]
+            if not self.instance or not self.instance.window_days:
+                data["window_days"] = DEFAULT_OUTCOME_WINDOW_DAYS
         return data
 
 

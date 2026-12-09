@@ -19,10 +19,69 @@ from .schema import ACTIVITY, DATE_FIELDS, DEALS, MAIN, MANUAL_FIELDS, METRICS, 
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 EPOCH = datetime(1899, 12, 30)
 MODELS = {MAIN: Prospect, TESTS: Experiment, ACTIVITY: Activity, DEALS: Deal}
+RETIRED_MAIN_COLUMNS = {"positioning", "icp fit"}
 
 
 def heading(value):
     return " ".join(str(value).strip().lower().split())
+
+
+def is_retired_heading(value):
+    return heading(str(value).replace("_", " ").replace("-", " ")) in RETIRED_MAIN_COLUMNS
+
+
+def without_retired_cells(headers, values, retired):
+    if isinstance(values, dict):
+        return {key: value for key, value in values.items() if not is_retired_heading(key)}
+    if not isinstance(values, list):
+        return values
+    cleaned = [value for index, value in enumerate(values) if index not in retired]
+    if len(values) != len(headers) and len(cleaned) == len(headers) - len(retired):
+        return {"invalid_values": cleaned}
+    return cleaned
+
+
+def current_main_tab(tab):
+    headers = tab["headers"]
+    retired = {index for index, name in enumerate(headers) if is_retired_heading(name)}
+    return {
+        **tab,
+        "headers": [name for index, name in enumerate(headers) if index not in retired],
+        "rows": [without_retired_cells(headers, row, retired) for row in tab["rows"]],
+    }
+
+
+def apollo_raw_summary(values):
+    return {"formula_detected": any(isinstance(value, str) and value.lstrip().startswith("=") for value in values)}
+
+
+def redact_anonymous_apollo_rows(tabs):
+    tab = tabs[MAIN]
+    if "Raw Apollo row" not in tab["headers"]:
+        return tabs
+    index = tab["headers"].index("Raw Apollo row")
+    rows = []
+    for row in tab["rows"]:
+        if isinstance(row, list) and index < len(row) and isinstance(row[index], list):
+            row = row[:index] + [apollo_raw_summary(row[index])] + row[index + 1:]
+        if isinstance(row, dict) and isinstance(row.get("raw"), list):
+            row = {key: value for key, value in row.items() if key != "raw"}
+        rows.append(row)
+    return {**tabs, MAIN: {**tab, "rows": rows}}
+
+
+def legacy_apollo_digests(tabs):
+    tab = tabs[MAIN]
+    if "Raw Apollo row" not in tab["headers"]:
+        return
+    for column, before in (("ICP Fit", "spend evidence"), ("Positioning", "industry")):
+        index = next(i for i, name in enumerate(tab["headers"]) if heading(name) == before)
+        tab = {
+            **tab,
+            "headers": tab["headers"][:index] + [column] + tab["headers"][index:],
+            "rows": [row[:index] + [""] + row[index:] if isinstance(row, list) else row for row in tab["rows"]],
+        }
+        yield digest({**tabs, MAIN: tab})
 
 
 def stable_id(workbook, gid, key):
@@ -162,11 +221,54 @@ def validate_snapshot(payload):
     return tabs
 
 
+def legacy_prospect_id(workbook, raw, occurrence):
+    # Redacted source rows retain named cells and the ID assigned by the old fingerprint.
+    copies = [{"cells": raw}]
+    if workbook == "apollo-stage" and isinstance(raw.get("Raw Apollo row"), list):
+        copies.append({"cells": {**raw, "Raw Apollo row": apollo_raw_summary(raw["Raw Apollo row"])}})
+    matches = ImportRow.objects.filter(
+        batch__workbook=workbook, gid=MAIN, raw__in=copies, record_id__isnull=False,
+    ).order_by("batch__created_at", "batch_id", "row_number").values_list("batch_id", "record_id")
+    counts = Counter()
+    for batch_id, record_id in matches:
+        counts[batch_id] += 1
+        if counts[batch_id] == occurrence:
+            return record_id
+    return None
+
+
+def merge_intake_prospect(data, workbook, raw):
+    company = data["company"]
+    contact = data["contact"]
+    if not company or not contact:
+        return None
+    lead = Prospect.objects.select_for_update().filter(company=company, contact=contact, from_company_intake=True).first()
+    if not lead:
+        return None
+    sources = ImportRow.objects.filter(gid=MAIN, record_id=lead.pk)
+    if sources.filter(batch__workbook=workbook, raw__cells=raw).exists():
+        return lead.pk, "duplicate"
+    if sources.exists():
+        return None
+    has_activity = Activity.objects.filter(prospect=lead).exists()
+    for field, value in data.items():
+        if field == "date_added" or value in (None, "") or (has_activity and field in {"status", "next_action", "next_action_date"}):
+            continue
+        if not has_activity or getattr(lead, field) in (None, ""):
+            setattr(lead, field, value)
+    if data["date_added"]:
+        lead.date_added = min(lead.date_added, data["date_added"]) if lead.date_added else data["date_added"]
+    lead.full_clean()
+    lead.save()
+    return lead.pk, "imported"
+
+
 def import_record(gid, workbook, raw, occurrences):
     if gid == METRICS:
         return None, "", "snapshot"
     data = {field: typed(field, raw.get(name)) for name, field in SCHEMAS[gid].items()}
     note = ""
+    occurrence = 0
     if gid == TESTS:
         if not data["code"].strip():
             raise ValueError("Experiment ID is required.")
@@ -196,7 +298,8 @@ def import_record(gid, workbook, raw, occurrences):
         if not key:
             fingerprint = digest(raw)
             occurrences[fingerprint] += 1
-            key = f"{fingerprint}:{occurrences[fingerprint]}"
+            occurrence = occurrences[fingerprint]
+            key = f"{fingerprint}:{occurrence}"
         campaign_name = data.pop("campaign", raw.get("Campaign", ""))
         test_code = data.pop("test", raw.get("Test", ""))
         if campaign_name:
@@ -211,11 +314,17 @@ def import_record(gid, workbook, raw, occurrences):
             raise ValueError("Apollo candidate needs an email and contact name.")
         if data["country"] not in {"US", "UK", "CA", "AU"}:
             note = "; ".join(filter(None, (note, "Country could not be resolved to a pilot market.")))
-        if any(isinstance(value, str) and value.lstrip().startswith("=") for value in raw.get("Raw Apollo row", [])):
+        source_row = raw.get("Raw Apollo row", [])
+        summary = source_row if isinstance(source_row, dict) else apollo_raw_summary(source_row if isinstance(source_row, list) else [])
+        if summary.get("formula_detected") is True:
             raise ValueError("Formula found in the raw Apollo candidate.")
     model = MODELS[gid]
     pk = stable_id(workbook, gid, key)
     existing = model.objects.filter(pk=pk).first()
+    if not existing and gid == MAIN:
+        legacy_id = legacy_prospect_id(workbook, raw, occurrence)
+        if legacy_id:
+            existing = model.objects.filter(pk=legacy_id).first()
     if not existing and gid == TESTS:
         existing = Experiment.objects.filter(code=data["code"]).first()
         if existing and existing.historical_reference:
@@ -234,6 +343,11 @@ def import_record(gid, workbook, raw, occurrences):
         if gid == ACTIVITY:
             note = "; ".join(filter(None, (note, preserve_historical_suppression(data))))
         return existing.pk, note, "duplicate"
+    if gid == MAIN and occurrence == 1:
+        merged = merge_intake_prospect(data, workbook, raw)
+        if merged:
+            lead_id, status = merged
+            return lead_id, note, "review" if note and status == "imported" else status
     if gid == MAIN and (company or data["email"]):
         duplicates = Prospect.objects.filter(company=company, contact=contact) if contact else Prospect.objects.filter(
             company_label__iexact=data["company_label"], email__iexact=data["email"],
@@ -269,13 +383,18 @@ def link_imported_campaigns(experiment, raw):
 
 @transaction.atomic
 def import_snapshot(payload, *, apply=False):
-    tabs = validate_snapshot(payload)
+    original_tabs = validate_snapshot(payload)
+    tabs = {**original_tabs, MAIN: current_main_tab(original_tabs[MAIN])}
     serialize_intake()
     workbook, snapshot = payload["workbook"], payload["snapshot"]
     checksum = digest(tabs)
     existing = ImportBatch.objects.filter(workbook=workbook, snapshot=snapshot).first()
     if existing:
-        if existing.digest != checksum:
+        accepted = {checksum, digest(original_tabs)}
+        if workbook == "apollo-stage" and existing.digest not in accepted:
+            accepted.update(legacy_apollo_digests(tabs))
+            accepted.add(digest(redact_anonymous_apollo_rows(tabs)))
+        if existing.digest not in accepted:
             raise ValueError("Snapshot identifier was reused with changed content.")
         return {**existing.report, "replay": True}
     batch = ImportBatch.objects.create(workbook=workbook, snapshot=snapshot, digest=checksum)

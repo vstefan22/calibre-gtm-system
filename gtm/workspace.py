@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from django.db import transaction
 
 from .crm.work import CRM_PHONE, project_operator_outcome
 from .eligibility import work_reason
-from .models import Company, Hold, TouchEvent, WorkItem
+from .models import Company, Hold, TouchEvent, WorkItem, WorkspacePreference
 from .transitions import enforce_holds, enqueue, opt_out, update_work
 
 OUTCOMES = {
@@ -17,7 +18,7 @@ OUTCOMES = {
     "follow_up": "Follow-up agreed",
     **CRM_PHONE,
 }
-CALL_OUTCOMES = {"no_answer", "connected", "wrong_person", "opt_out", "needs_review", "follow_up", *CRM_PHONE}
+CALL_OUTCOMES = {"no_answer", "connected", "wrong_person", "follow_up", *CRM_PHONE}
 LINKEDIN_OUTCOMES = {"linkedin_sent", "connected", "wrong_person", "opt_out", "needs_review", "follow_up"}
 
 
@@ -49,12 +50,16 @@ def start(item_id, key, at):
 def previous_outcome_matches(item, key, value, requested_at, notes):
     if item.outcome != value or key != action_key(item, "outcome", version=item.version - 1):
         return False
-    if not TouchEvent.objects.filter(
+    saved = TouchEvent.objects.filter(
         message_id=item.message_id, key=f"work:{key}", kind="manual_outcome", details__outcome=value,
-    ).exists():
+    ).values_list("details", flat=True).first()
+    if saved is None:
         return False
+    if "follow_up_at" in saved:
+        stamp = saved.get("requested_at")
+        requested = requested_at if value == "crm_meeting" else None
+        return (datetime.fromisoformat(stamp) if stamp else None) == requested and saved.get("notes", "") == notes
     if value in CRM_PHONE:
-        saved = TouchEvent.objects.get(key=f"work:{key}").details
         stamp = saved.get("requested_at")
         return (datetime.fromisoformat(stamp) if stamp else None) == requested_at and saved.get("notes", "") == notes
     if value != "follow_up":
@@ -66,7 +71,7 @@ def previous_outcome_matches(item, key, value, requested_at, notes):
 
 
 @transaction.atomic
-def outcome(item_id, key, value, at, requested_at=None, actor="", notes=""):
+def outcome(item_id, key, value, at, requested_at=None, actor="", notes="", *, user=None, operator_zone=None):
     item = lock_item(item_id)
     event_key = f"work:{key}"
     if item.state == WorkItem.State.DONE:
@@ -77,39 +82,51 @@ def outcome(item_id, key, value, at, requested_at=None, actor="", notes=""):
         return item, item.reason or "Start this task before recording an outcome."
     if key != action_key(item, "outcome"):
         return item, "The task changed. Review the current state."
-    allowed = CALL_OUTCOMES if item.channel == "call" else LINKEDIN_OUTCOMES
+    is_call = item.channel == "call"
+    allowed = CALL_OUTCOMES if is_call else LINKEDIN_OUTCOMES
     if value not in allowed:
         return item, "Choose an outcome for this channel."
-    if value == "follow_up" and (requested_at is None or requested_at <= at):
+    if not is_call and value == "follow_up" and (requested_at is None or requested_at <= at):
         return item, "Enter a future follow-up date and time."
-    if value in {"crm_meeting", "crm_callback"} and requested_at is None:
-        return item, "Enter the meeting or callback date."
-    if value in CRM_PHONE:
-        from .crm.apollo import matching_prospect
-        if not matching_prospect(item.message.enrollment.company_id, item.message.enrollment.slot.contact_id):
-            return item, "Resolve the CRM prospect before using this disposition."
+    if value == "crm_meeting" and requested_at is None:
+        return item, "Enter the meeting date."
+    follow_up_at = None
+    if is_call and value != "crm_dnc":
+        days = WorkspacePreference.objects.filter(user=user).values_list("follow_up_days", flat=True).first()
+        follow_up_at = at.astimezone(operator_zone or ZoneInfo("Europe/Amsterdam")) + timedelta(
+            days=days or WorkspacePreference.DEFAULT_FOLLOW_UP_DAYS,
+        )
+    if is_call and value != "crm_meeting":
+        requested_at = None
     enrollment = item.message.enrollment
     company, contact = enrollment.company, enrollment.slot.contact
     event_fields = dict(company=company, contact=contact, message=item.message, occurred_at=at)
-    TouchEvent.objects.create(key=event_key, kind="manual_outcome", details={"outcome": value, "requested_at": requested_at.isoformat() if requested_at else None, "notes": notes}, **event_fields)
+    details = {"outcome": value, "requested_at": requested_at.isoformat() if requested_at else None, "notes": notes}
+    if is_call:
+        details["follow_up_at"] = follow_up_at.isoformat() if follow_up_at else None
+    TouchEvent.objects.create(key=event_key, kind="manual_outcome", details=details, **event_fields)
     touch = None
     if value != "needs_review":
         touch = TouchEvent.objects.create(key=f"actual:{item.pk}", kind=f"actual_{item.channel}", **event_fields)
     item.outcome = value
     item.completed_at = at
-    item.save(update_fields=["outcome", "completed_at"])
+    item.follow_up_at = follow_up_at
+    item.save(update_fields=["outcome", "completed_at", "follow_up_at"])
     update_work(item, WorkItem.State.DONE)
     enqueue("complete", enrollment, item)
     if value == "opt_out":
         opt_out(company, contact, "person", "all", "Operator recorded opt-out")
+    elif value == "crm_dnc":
+        opt_out(company, contact, "person", "call", "Operator recorded DNC")
     elif value == "follow_up":
+        due_at = follow_up_at or requested_at
         TouchEvent.objects.create(
             key=f"follow-up:{item.pk}", kind="follow_up_requested",
-            details={"due_at": requested_at.isoformat()}, **event_fields,
+            details={"due_at": due_at.isoformat()}, **event_fields,
         )
-        Hold.objects.get_or_create(company=company, reason="Follow-up agreed", until=requested_at, released_at=None)
+        Hold.objects.get_or_create(company=company, reason="Follow-up agreed", until=due_at, released_at=None)
     elif value in {"connected", "needs_review", "wrong_person"}:
         Hold.objects.get_or_create(company=company, reason=OUTCOMES[value], released_at=None)
-    project_operator_outcome(item, value, at, requested_at, touch, actor, notes)
+    project_operator_outcome(item, value, at, requested_at, touch, actor, notes, follow_up_at=follow_up_at)
     enforce_holds(company, at)
     return item, ""

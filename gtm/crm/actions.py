@@ -298,6 +298,10 @@ def apply_prospect_action(prospect, data, at, actor):
         meeting(prospect, action, day, at, actor, notes, next_action)
     elif command == "linkedin":
         linkedin_action(prospect, data.get("value"), data, at, actor)
+    elif command == "note":
+        if not notes.strip():
+            raise ValidationError("Enter a note before saving.")
+        activity(prospect, "Note added", at, actor, notes=notes.strip())
     else:
         raise ValidationError("Choose a supported CRM action.")
     return None
@@ -311,7 +315,8 @@ def prospect_command(pk, data, key, at, actor):
             Company.objects.select_for_update().get(pk=reference.company_id)
         prospect = Prospect.objects.select_for_update().get(pk=pk)
         deal = apply_prospect_action(prospect, data, at, actor)
-        prospect.save()
+        if data["action"] != "note":
+            prospect.save()
         return {"prospect": str(pk), "deal": str(deal.pk) if deal else None}
 
     return execute_once(key, {"prospect": str(pk), "actor": actor, **{k: str(v) if isinstance(v, datetime) or hasattr(v, "isoformat") else v
@@ -384,7 +389,7 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
                               "connection_sent": connection_sent}, execute)
 
 
-AI_FIELDS = {"company_label", "contact_name", "buyer_role", "linkedin", "personalization", "positioning", "industry",
+AI_FIELDS = {"company_label", "contact_name", "buyer_role", "linkedin", "personalization", "industry",
              "employee_count", "country", "software", "email"}
 
 

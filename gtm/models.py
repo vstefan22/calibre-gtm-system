@@ -1,5 +1,7 @@
 import uuid
 
+from django.conf import settings
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 
@@ -10,6 +12,22 @@ class Record(models.Model):
 
     class Meta:
         abstract = True
+
+
+class WorkspacePreference(models.Model):
+    DEFAULT_FOLLOW_UP_DAYS = 3
+    MAX_FOLLOW_UP_DAYS = 365
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    follow_up_days = models.PositiveSmallIntegerField(
+        default=DEFAULT_FOLLOW_UP_DAYS,
+        validators=[MinValueValidator(1), MaxValueValidator(MAX_FOLLOW_UP_DAYS)],
+    )
+
+    class Meta:
+        constraints = [models.CheckConstraint(
+            condition=Q(follow_up_days__range=(1, 365)), name="gtm_workspace_follow_up_days_range",
+        )]
 
 
 class Offer(models.TextChoices):
@@ -212,6 +230,7 @@ class WorkItem(Record):
     remote_id = models.CharField(max_length=120, unique=True, null=True)
     outcome = models.CharField(max_length=24, blank=True)
     completed_at = models.DateTimeField(null=True)
+    follow_up_at = models.DateTimeField(null=True)
     version = models.PositiveIntegerField(default=1)
 
     class Meta:

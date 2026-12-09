@@ -14,10 +14,12 @@ export type CampaignCounts = Campaign & { active_companies: number; replies: num
 export type Catalog = {
   campaigns: Campaign[]; experiments: { id: string; code: string }[]
   countries: string[]; roles: string[]; prospect_statuses: string[]
+  experiment_primary_metrics: string[]
 }
 export type Prospect = Fields & {
   id: string; company: string | null; contact: string | null; company_label: string
   contact_name: string; campaign: string | null; status: string; next_action: string; next_action_date: string | null
+  date_added: string | null; from_company_intake: boolean
   country_option: string; role_option: string
 }
 export type Event = Fields & {
@@ -36,7 +38,7 @@ export type Detail = Prospect & {
 }
 export type DealDetail = Deal & { history: Event[]; next_actions: {next_action: string; next_action_date: string | null}[] }
 export type ExperimentDetail = Experiment & {
-  eligible: number | null; supported: boolean
+  eligible: number | null; supported: boolean; is_rate: boolean
   arms: Record<'A' | 'B', {assigned: number; exposed: number; mature: number | null; converted: number | null;
     rate: number | null; cohort: {company: string; variant: string; exposed: string | null; cutoff: string | null; reason: string}[]}>
 }

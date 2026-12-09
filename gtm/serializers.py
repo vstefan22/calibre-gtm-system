@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from .eligibility import work_reason
 from .intake import VERSION
-from .models import Company, FeedCoverage, Offer, OutboxAction, RosterSlot, Screening, TouchEvent, WorkItem
+from .models import Company, FeedCoverage, Offer, OutboxAction, RosterSlot, Screening, TouchEvent, WorkItem, WorkspacePreference
 from .workspace import CALL_OUTCOMES, LINKEDIN_OUTCOMES, OUTCOMES, action_key
 
 
@@ -21,6 +21,20 @@ class OutcomeSerializer(StartSerializer):
     outcome = serializers.ChoiceField(choices=OUTCOMES)
     requested_at = serializers.DateTimeField(required=False, allow_null=True)
     notes = serializers.CharField(required=False, allow_blank=True, max_length=10000)
+    operator_zone = serializers.CharField(required=False, default="Europe/Amsterdam", max_length=100)
+
+    def validate_operator_zone(self, value):
+        try:
+            return ZoneInfo(value)
+        except (ValueError, ZoneInfoNotFoundError) as exc:
+            raise serializers.ValidationError("Choose a valid time zone.") from exc
+
+
+class WorkspacePreferenceSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = WorkspacePreference
+        fields = ("follow_up_days",)
+        extra_kwargs = {"follow_up_days": {"required": True}}
 
 
 class CompanySummarySerializer(serializers.ModelSerializer):
@@ -51,7 +65,7 @@ class WorkItemSerializer(serializers.ModelSerializer):
         model = WorkItem
         fields = (
             "id", "channel", "company_id", "company", "buyer", "role", "offer", "evidence", "due_at",
-            "local_zone", "email_sent_at", "state", "state_label", "reason", "start_key", "outcome_key",
+            "local_zone", "email_sent_at", "state", "state_label", "reason", "start_key", "outcome_key", "follow_up_at",
             "outcomes", "outcome",
         )
 

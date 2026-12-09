@@ -1,6 +1,5 @@
 from django.contrib.auth import authenticate, login, logout
 from django.http import Http404
-from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.core.paginator import Paginator
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
@@ -14,14 +13,15 @@ from rest_framework.views import APIView
 from .clock import now
 from .eligibility import campaign_reason
 from .intake import latest_screen, preview_route
-from .models import Company, FeedCoverage, Offer, OfferAssignment, OutboxAction, TouchEvent, WorkItem
+from .models import Company, FeedCoverage, Offer, OfferAssignment, OutboxAction, TouchEvent, WorkItem, WorkspacePreference
 from .serializers import (
     ActionSerializer, CompanySummarySerializer, CredentialsSerializer, FeedSerializer, OutcomeSerializer,
     RosterSerializer, ScreeningSerializer, StartSerializer, TouchEventSerializer, WorkItemSerializer,
+    WorkspacePreferenceSerializer,
 )
 from .workspace import outcome, start
 
-from .workspace_queries import TASKS, campaign_reasons, summary, task_reasons
+from .workspace_queries import TASKS, summary, task_reasons
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -59,6 +59,18 @@ class SessionAPI(WorkspaceAPI):
 
 def page_data(page):
     return {"number": page.number, "pages": page.paginator.num_pages, "count": page.paginator.count}
+
+
+class WorkspaceSettingsAPI(WorkspaceAPI):
+    def get(self, request):
+        preference = WorkspacePreference.objects.filter(user=request.user).first() or WorkspacePreference()
+        return Response(WorkspacePreferenceSerializer(preference).data)
+
+    def post(self, request):
+        form = WorkspacePreferenceSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        preference, _ = WorkspacePreference.objects.update_or_create(user=request.user, defaults=form.validated_data)
+        return Response(WorkspacePreferenceSerializer(preference).data)
 
 
 class TodayAPI(WorkspaceAPI):
@@ -106,7 +118,8 @@ class WorkActionAPI(WorkspaceAPI):
                 item, notice = start(item_id, data["key"], at)
             else:
                 item, notice = outcome(item_id, data["key"], data["outcome"], at, data.get("requested_at"),
-                                       request.user.get_username(), data.get("notes", ""))
+                                       request.user.get_username(), data.get("notes", ""), user=request.user,
+                                       operator_zone=data["operator_zone"])
         except WorkItem.DoesNotExist as exc:
             raise Http404 from exc
         return Response(
@@ -116,24 +129,6 @@ class WorkActionAPI(WorkspaceAPI):
             },
             status=409 if notice else 200,
         )
-
-
-class PipelineAPI(WorkspaceAPI):
-    def get(self, request):
-        companies = Company.objects.select_related("assignment").order_by("name", "pk")
-        term = request.query_params.get("q", "").strip()
-        if term:
-            query = SearchQuery(term, search_type="websearch", config="simple")
-            companies = companies.annotate(
-                search=SearchVector("name", "domain", "evidence__excerpt", "evidence__url", config="simple"),
-            ).filter(search=query).distinct()
-        page = Paginator(companies, 30).get_page(request.query_params.get("page"))
-        at = now()
-        assignments = {company.pk: company.assignment for company in page if hasattr(company, "assignment")}
-        readiness = campaign_reasons(assignments, at)
-        for company in page:
-            company.readiness = readiness.get(company.pk, "Opening offer pending")
-        return Response({"companies": CompanySummarySerializer(page, many=True).data, "page": page_data(page), "term": term})
 
 
 class CompanyAPI(WorkspaceAPI):

@@ -1,4 +1,4 @@
-import { Alert, Autocomplete, Button, TableCell, TableRow, TextField, Typography } from '@mui/material'
+import { Alert, Autocomplete, Button, MenuItem, TableCell, TableRow, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -8,8 +8,7 @@ import { SourceEvidence } from './Main'
 import type { Experiment, ExperimentDetail, Fields } from './types'
 import { display, Facts, FactsTable, Filters, QueryStatus, RecordDrawer, TextForm, WriteMessage } from './ui'
 
-const fields = ['code','eligibility_text','hypothesis','variant_a','variant_b','primary_metric','classifier',
-  'enrollment_start','enrollment_stop','window_days','checkpoint','downstream','status','decision','notes']
+const fields = ['hypothesis','variant_a','variant_b','enrollment_start','enrollment_stop','checkpoint','status','decision','notes']
 
 export function Experiments() {
   const {search} = useLocation()
@@ -19,30 +18,29 @@ export function Experiments() {
     <Button onClick={() => setId('new')} sx={{mb:2}}>New experiment</Button>
     <Filters names={['q','campaign','experiment','status']}/>
     {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
-      <DataTable columns={['Experiment','Campaigns','Hypothesis','Primary metric','Window','Status']}>
+      <DataTable columns={['Experiment','Campaigns','Hypothesis','Primary metric','Status']}>
         {data.data.rows.length ? data.data.rows.map(experiment => <TableRow key={experiment.id}>
           <TableCell><Button variant="text" onClick={() => setId(experiment.id)}>{experiment.code}</Button></TableCell>
           <TableCell>{display(experiment.eligible_campaigns.join(', '))}</TableCell>
           <TableCell>{display(experiment.hypothesis)}</TableCell><TableCell>{experiment.primary_metric}</TableCell>
-          <TableCell>{display(experiment.window_days)}</TableCell>
           <TableCell>{experiment.historical_reference ? 'Historical reference' : experiment.status}</TableCell>
-        </TableRow>) : <EmptyRow columns={6}>No experiments match these filters.</EmptyRow>}
+        </TableRow>) : <EmptyRow columns={5}>No experiments match these filters.</EmptyRow>}
       </DataTable><Pagination page={data.data.page}/>
     </>}
-    {id && <ExperimentPanel key={id} id={id} close={() => setId('')}/>}
+    {id && <ExperimentPanel key={id} id={id} close={() => setId('')} show={setId}/>}
   </>
 }
 
-function ExperimentPanel({id,close}:{id:string;close:()=>void}) {
+function ExperimentPanel({id,close,show}:{id:string;close:()=>void;show:(id:string)=>void}) {
   const isNew = id === 'new'
   const detail = useQuery({...crmQuery<ExperimentDetail>(`experiments/${id}/`),enabled:!isNew})
   const [edit,setEdit] = useState(isNew)
-  const write = useCrmWrite()
+  const write = useCrmWrite<Experiment>()
   const exp = detail.data
   function save(changes: Fields, campaigns?: string[]) {
     write.mutate({path:isNew ? 'experiments/' : `experiments/${id}/`,
-      data:{...changes,...(campaigns ? {eligible_campaigns: campaigns} : {})}},
-      {onSuccess:()=>isNew ? close() : setEdit(false)})
+      data:{...changes,...(isNew ? {key: crypto.randomUUID()} : {}),...(campaigns ? {eligible_campaigns: campaigns} : {})}},
+      {onSuccess: saved => isNew ? show(saved.id) : setEdit(false)})
   }
   return <RecordDrawer label={exp?.code ?? 'New experiment'} close={close}>
     {!isNew && !exp ? <QueryStatus error={detail.error} retry={() => void detail.refetch()}/> : <>
@@ -51,11 +49,14 @@ function ExperimentPanel({id,close}:{id:string;close:()=>void}) {
       {exp && <>
         {!edit && <Button variant="outlined" onClick={()=>setEdit(true)} sx={{mb:2}}>Edit experiment</Button>}
         {exp.historical_reference && <Alert severity="info">Imported test reference. Edit it to supply a definition.</Alert>}
-        <Facts data={{...exp,eligible_campaigns:exp.eligible_campaigns.join(', ')} as unknown as Fields} omit={['id','historical_reference']}/>
+        <Facts data={{...exp,eligible_campaigns:exp.eligible_campaigns.join(', ')} as unknown as Fields}
+          omit={['id','historical_reference','is_rate','supported','eligible']}/>
         <Typography variant="h6" mt={2}>Calculated cohort</Typography>
-        {!exp.supported && <Alert severity="warning">Primary outcome classifier or maturity window is unavailable for live measurement.</Alert>}
+        {!exp.supported && <Alert severity="warning">Select a primary metric to measure future assignments.</Alert>}
         <FactsTable rows={(['A','B'] as const).map(arm=>({label:arm,eligible:exp.eligible,assigned:exp.arms[arm].assigned,
-          exposed:exp.arms[arm].exposed,mature:exp.arms[arm].mature,converted:exp.arms[arm].converted,rate:exp.arms[arm].rate}))}/>
+          exposed:exp.arms[arm].exposed,mature:exp.arms[arm].mature,outcomes:exp.arms[arm].converted,
+          ...(exp.is_rate ? {rate:exp.arms[arm].rate === null ? null :
+            new Intl.NumberFormat(undefined, {style:'percent', maximumFractionDigits:1}).format(exp.arms[arm].rate)} : {})}))}/>
         <Typography variant="h6" mt={2}>Manual historical values</Typography>
         <Facts data={exp.manual}/>
         {(['A','B'] as const).map(arm=><details key={arm}><summary>Inspect arm {arm} exposure and maturity</summary>
@@ -75,14 +76,25 @@ function ExperimentEditor({experiment, pending, save}: {
   const catalog = useQuery(catalogQuery)
   const original = experiment?.eligible_campaigns ?? []
   const [selected, setSelected] = useState(original)
-  const choices = [...new Set([...(catalog.data?.campaigns ?? []).filter(c => c.status === 'active').map(c => c.name), ...original])]
+  const [metric, setMetric] = useState(experiment?.primary_metric ?? '')
+  const choices = [...new Set([...(catalog.data?.campaigns ?? []).map(c => c.name), ...original])]
+  const metrics = catalog.data?.experiment_primary_metrics ?? []
   const values = Object.fromEntries(fields.map(field => [field, experiment?.[field]])) as Fields
   const unchanged = original.length === selected.length && original.every(name => selected.includes(name))
-  return <TextForm fields={experiment ? fields.filter(field => field !== 'code') : fields}
-    values={values} pending={pending} submit={changes => save(changes, unchanged ? undefined : selected)}>
+  return <TextForm fields={fields} values={values} pending={pending || !catalog.data || (!experiment && !metric)} submit={changes => {
+    if (metric && metric !== experiment?.primary_metric) changes.primary_metric = metric
+    save(changes, unchanged ? undefined : selected)
+  }} beforeFields={<>
     <Autocomplete multiple options={choices} value={selected} onChange={(_, value) => setSelected(value)}
       disabled={!catalog.data || pending} filterSelectedOptions
       renderInput={params => <TextField {...params} label="Eligible campaigns" error={Boolean(catalog.error)}
-        helperText={catalog.error ? 'Could not load campaign choices.' : 'Newly linked campaigns must be Active.'}/>}/>
-  </TextForm>
+        helperText={catalog.error ? 'Could not load campaign choices.' : undefined}/>}/>
+    <TextField select label="Primary metric" required={!experiment} value={metric}
+      disabled={!catalog.data || pending} onChange={event => setMetric(event.target.value)}
+      slotProps={{inputLabel: {shrink: true}, select: {displayEmpty: true}}}>
+      <MenuItem value="" disabled>Choose a metric</MenuItem>
+      {metric && !metrics.includes(metric) && <MenuItem value={metric} disabled>{metric}</MenuItem>}
+      {metrics.map(option => <MenuItem key={option} value={option}>{option}</MenuItem>)}
+    </TextField>
+  </>}/>
 }

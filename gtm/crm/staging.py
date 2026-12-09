@@ -8,7 +8,7 @@ from gtm.intake import digest, serialize_intake
 
 from .actions import Conflict, prospect_command
 from .countries import normalize_country
-from .importer import heading, import_snapshot
+from .importer import apollo_raw_summary, heading, import_snapshot, is_retired_heading, redact_anonymous_apollo_rows
 from .models import ApolloImportStage, Campaign, ImportRow
 from .schema import MAIN, SCHEMAS
 
@@ -27,9 +27,10 @@ def snapshot_apollo(csv_text, snapshot, mapping=None, *, has_header=True, campai
     if not lines or len(lines) - int(has_header) > 100:
         raise ValueError("Supply at most 100 Apollo candidates.")
     width = len(lines[0])
+    retired = {index for index, name in enumerate(lines[0]) if is_retired_heading(name)} if has_header else set()
     if mapping is not None:
         if not isinstance(mapping, dict) or set(mapping) - set(ALIASES.values()) or any(
-            type(index) is not int or index < 1 or index > width for index in mapping.values()
+            type(index) is not int or index < 1 or index > width or index - 1 in retired for index in mapping.values()
         ) or len(set(mapping.values())) != len(mapping):
             raise ValueError("Positional mapping needs unique 1-based columns and supported CRM field names.")
         positions = {field: index-1 for field, index in mapping.items()}
@@ -45,13 +46,16 @@ def snapshot_apollo(csv_text, snapshot, mapping=None, *, has_header=True, campai
     headers = list(SCHEMAS[MAIN]) + ["Raw Apollo row"]
     data = []
     for raw in lines[int(has_header):]:
+        retained = [value for index, value in enumerate(raw) if index not in retired]
         if len(raw) != width:
-            data.append({"raw": raw, "reason": "Row width does not match the CSV header or first row."})
+            evidence = {"raw": retained} if has_header else {}
+            data.append({**evidence, "reason": "Row width does not match the CSV header or first row."})
             continue
         mapped = {field: raw[index] for field, index in positions.items()}
         mapped["Country"] = normalize_country(mapped.get("Country", ""))
         mapped["Campaign"] = campaign
-        data.append([mapped.get(field, "") for field in SCHEMAS[MAIN]] + [raw])
+        evidence = retained if has_header else apollo_raw_summary(retained)
+        data.append([mapped.get(field, "") for field in SCHEMAS[MAIN]] + [evidence])
     tabs = {gid: {"headers": list(schema), "rows": []} for gid, schema in SCHEMAS.items()}
     tabs[MAIN] = {"headers": headers, "rows": data}
     return {"workbook": "apollo-stage", "snapshot": snapshot, "tabs": tabs}
@@ -91,7 +95,8 @@ def schedule_stage(payload, actor):
         snapshot=payload["snapshot"], defaults={"digest": checksum, "payload": payload, "actor": actor},
     )
     if staged.digest != checksum:
-        raise Conflict("The staged snapshot ID already identifies different content.")
+        if staged.digest != digest({**payload, "tabs": redact_anonymous_apollo_rows(payload["tabs"])}):
+            raise Conflict("The staged snapshot ID already identifies different content.")
     return {**preview, "scheduled": staged.state}
 
 

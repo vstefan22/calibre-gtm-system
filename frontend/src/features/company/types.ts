@@ -1,7 +1,7 @@
 import type { Touch } from '../../shared/types'
-import type { CompanySummary } from '../pipeline/types'
 
-export type CompanyData = CompanySummary & {
+export type CompanyData = {
+  id: string; name: string; domain: string; country: string; offer: string | null; readiness: string
   routing: string
   roster: { id: string; name: string; rank: number; role: string; ended_at: string | null; verified_at: string }[]
   screens: {

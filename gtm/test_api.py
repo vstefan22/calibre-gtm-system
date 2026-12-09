@@ -10,11 +10,12 @@ from django.urls import reverse
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
+from .crm.models import Prospect
 from .fixtures import fit_pass, prebuilt_pass, row
 from .intake import import_batch
 from .models import (
     Enrollment, FeedCoverage, Hold, Offer, OutboxAction, SimulatedApolloUpdate,
-    SimulatedApolloWrite, TouchEvent, WorkItem,
+    SimulatedApolloWrite, Suppression, TouchEvent, WorkItem,
 )
 from .tests import NOW
 from .worker import run_worker
@@ -111,29 +112,33 @@ class WorkspaceAPITests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["work"]["reason"], "Review the buyer reply")
 
-    def test_follow_up_uses_amsterdam_local_time_and_keeps_channel_validation(self):
+    def test_follow_up_uses_saved_calendar_days_in_operator_time_zone(self):
         self.signed_in()
+        settings_url = reverse("api-settings")
+        self.assertEqual(self.client.get(settings_url).json()["follow_up_days"], 3)
+        for days, status in ((0, 400), (366, 400), (5, 200)):
+            response = self.client.post(settings_url, {"follow_up_days": days}, format="json", HTTP_X_CSRFTOKEN=self.csrf)
+            self.assertEqual(response.status_code, status, response.data)
         work = self.client.get(reverse("api-today")).json()["work"][0]
+        self.assertTrue({"opt_out", "needs_review"}.isdisjoint(option["value"] for option in work["outcomes"]))
         key = self.post_action("start", {"key": work["start_key"]}).json()["work"]["outcome_key"]
-        disallowed = self.post_action("outcome", {"key": key, "outcome": "linkedin_sent"})
-        self.assertEqual(disallowed.status_code, 409)
-        invalid_time = self.post_action("outcome", {"key": key, "outcome": "follow_up", "requested_at": "bad date"})
-        self.assertEqual(invalid_time.status_code, 400)
-        result = self.post_action("outcome", {"key": key, "outcome": "follow_up", "requested_at": "2026-12-08T10:00"})
+        for value in ("linkedin_sent", "opt_out", "needs_review"):
+            self.assertEqual(self.post_action("outcome", {"key": key, "outcome": value}).status_code, 409)
+        result = self.post_action("outcome", {"key": key, "outcome": "follow_up", "operator_zone": "Asia/Tokyo"})
         self.assertEqual(result.status_code, 200)
         self.assertEqual(
-            TouchEvent.objects.get(kind="follow_up_requested").details["due_at"], "2026-12-08T10:00:00+01:00",
+            TouchEvent.objects.get(kind="follow_up_requested").details["due_at"], "2026-12-13T01:00:00+09:00",
         )
 
-    def test_outcome_replay_must_match_task_and_saved_follow_up_date(self):
+    def test_outcome_replay_keeps_the_original_follow_up_after_settings_change(self):
         self.signed_in()
         work = self.client.get(reverse("api-today")).json()["work"][0]
         key = self.post_action("start", {"key": work["start_key"]}).json()["work"]["outcome_key"]
-        data = {"key": key, "outcome": "follow_up", "requested_at": "2026-12-08T10:00"}
+        data = {"key": key, "outcome": "follow_up", "notes": "Send an overview"}
         self.assertEqual(self.post_action("outcome", data).status_code, 200)
-        same_in_utc = {**data, "requested_at": "2026-12-08T09:00:00Z"}
-        self.assertEqual(self.post_action("outcome", same_in_utc).status_code, 200)
-        self.assertEqual(self.post_action("outcome", {**data, "requested_at": "2026-12-08T11:00"}).status_code, 409)
+        self.client.post(reverse("api-settings"), {"follow_up_days": 7}, format="json", HTTP_X_CSRFTOKEN=self.csrf)
+        self.assertEqual(self.post_action("outcome", data).status_code, 200)
+        self.assertEqual(self.post_action("outcome", {**data, "notes": "Changed"}).status_code, 409)
         other_key = f"outcome:{uuid4()}:2"
         original = TouchEvent.objects.get(kind="manual_outcome")
         TouchEvent.objects.create(
@@ -141,12 +146,25 @@ class WorkspaceAPITests(TestCase):
             occurred_at=NOW, kind="manual_outcome", details={"outcome": "follow_up"},
         )
         self.assertEqual(self.post_action("outcome", {**data, "key": other_key}).status_code, 409)
-        self.assertEqual(TouchEvent.objects.get(kind="follow_up_requested").details["due_at"], "2026-12-08T10:00:00+01:00")
+        self.assertEqual(TouchEvent.objects.get(kind="follow_up_requested").details["due_at"], "2026-12-10T17:00:00+01:00")
         self.assertEqual(OutboxAction.objects.filter(operation="complete", work=self.item).count(), 1)
 
-    def test_queue_and_pipeline_query_counts_do_not_grow_per_row(self):
+    def test_dnc_suppresses_calls_without_a_follow_up_even_without_a_crm_prospect(self):
         self.signed_in()
-        routes = [reverse("api-today"), reverse("api-pipeline")]
+        Prospect.objects.filter(from_company_intake=True).update(contact=None)
+        work = self.client.get(reverse("api-today")).json()["work"][0]
+        key = self.post_action("start", {"key": work["start_key"]}).json()["work"]["outcome_key"]
+        response = self.post_action("outcome", {"key": key, "outcome": "crm_dnc"})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIsNone(response.json()["work"]["follow_up_at"])
+        self.assertFalse(TouchEvent.objects.filter(kind="follow_up_requested").exists())
+        self.assertTrue(Suppression.objects.filter(
+            scope="person", key=self.item.message.enrollment.slot.contact.person_key, channel="call",
+        ).exists())
+
+    def test_queue_and_crm_query_counts_do_not_grow_per_row(self):
+        self.signed_in()
+        routes = [reverse("api-today"), reverse("crm-prospects")]
         first = []
         for url in routes:
             with CaptureQueriesContext(connection) as captured:
@@ -173,13 +191,16 @@ class WorkspaceAPITests(TestCase):
         self.assertEqual(next(work for work in queue if work["id"] == str(self.item.pk))["reason"], "Review the buyer reply")
         self.assertEqual(sum(not work["reason"] for work in queue), 7)
 
-    def test_pipeline_company_operations_and_empty_filters(self):
+    def test_company_intake_crm_search_operations_and_empty_filters(self):
         self.signed_in()
-        pipeline = self.client.get(reverse("api-pipeline"), {"q": "appointment", "page": 2}).json()
-        self.assertEqual(pipeline["page"]["number"], 1)
-        company = pipeline["companies"][0]
-        self.assertEqual(company["domain"], "studio.example")
-        detail = self.client.get(reverse("api-company", args=[company["id"]])).json()
+        self.assertEqual(self.client.get("/api/pipeline/").status_code, 404)
+        crm = self.client.get(reverse("crm-prospects"), {"q": "appointment scheduling", "intake": "1", "page": 2}).json()
+        self.assertEqual(crm["page"]["number"], 1)
+        lead = crm["rows"][0]
+        self.assertTrue(lead["from_company_intake"])
+        self.assertEqual(lead["date_added"], NOW.date().isoformat())
+        detail = self.client.get(reverse("api-company", args=[lead["company"]])).json()
+        self.assertEqual(detail["domain"], "studio.example")
         self.assertEqual(detail["offer"], "Free Fit Check")
         self.assertEqual(len(detail["roster"]), 3)
         self.assertEqual(detail["screens"][0]["url"], "https://studio.example/company")
@@ -201,11 +222,12 @@ class FrontendShellTests(SimpleTestCase):
     def test_operator_routes_serve_the_built_shell_and_admin_remains_separate(self):
         with TemporaryDirectory() as folder, override_settings(FRONTEND_DIST_ROOT=Path(folder)):
             (Path(folder) / "index.html").write_text('<div id="root"></div>')
-            for path in ("/", "/pipeline/?q=appointment", f"/companies/{uuid4()}/", "/operations/", "/login/"):
+            for path in ("/", "/crm/main/?q=appointment", f"/companies/{uuid4()}/", "/operations/", "/settings/", "/login/"):
                 response = self.client.get(path)
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(b"".join(response.streaming_content), b'<div id="root"></div>')
             self.assertRedirects(self.client.get("/admin/"), "/admin/login/?next=/admin/")
+            self.assertEqual(self.client.get("/pipeline/").status_code, 404)
             self.assertEqual(self.client.post(f"/work/{uuid4()}/start/").status_code, 404)
 
     def test_missing_frontend_build_reports_the_setup_command(self):

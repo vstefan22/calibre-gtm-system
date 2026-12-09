@@ -1,36 +1,33 @@
 import { Button, TableCell, TableRow } from '@mui/material'
 import { Link } from 'react-router-dom'
-import { dateText, eventTime } from '../../shared/ui'
+import { dateText } from '../../shared/ui'
 import { OutcomeForm } from './OutcomeForm'
 import { useWorkAction } from './queries'
 import type { Work } from './types'
 import { useWorkUi } from './workUi'
 
-export function WorkRow({ work }: { work: Work }) {
+export function WorkRow({ work, operatorZone }: { work: Work; operatorZone: string }) {
   const submit = useWorkAction(work)
   const pending = useWorkUi(state => Boolean(state.pending[work.id]))
   const companyUrl = '/companies/' + work.company_id + '/'
   return <TableRow>
-    <TableCell><strong>{work.buyer}</strong><br/><span className="muted">{work.role}</span><br/>
+    <TableCell><strong>{work.buyer}</strong><br/>
       <Link to={companyUrl}>{work.company}</Link>
     </TableCell>
-    <TableCell><strong>{work.offer}</strong>
-      <details><summary>Why this company</summary><p>{work.evidence}</p>
-        <Link to={companyUrl + '#screening'}>Screening and source evidence</Link>
-      </details>
-    </TableCell>
+    <TableCell>{work.offer}</TableCell>
     <TableCell>
-      {work.local_zone ? <>
-        {dateText(work.due_at, { weekday: 'short', day: 'numeric', month: 'short' }, work.local_zone)}<br/>
-        {new Intl.DateTimeFormat('en-US', {
-          timeZone: work.local_zone, hour: '2-digit', minute: '2-digit', timeZoneName: 'short', hourCycle: 'h23',
-        }).format(new Date(work.due_at))}
-      </> : 'Unknown'}
-      <br/><small className="muted">Email 1 {work.email_sent_at && eventTime(work.email_sent_at)}</small>
+      {dateText(work.due_at, { weekday: 'short', day: 'numeric', month: 'short' }, operatorZone)}<br/>
+      {dateText(work.due_at, { hour: '2-digit', minute: '2-digit', timeZoneName: 'short', hourCycle: 'h23' }, operatorZone)}
+      {work.email_sent_at && <><br/><small className="muted">Email 1 {dateText(work.email_sent_at, {
+        day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }, operatorZone)}</small></>}
     </TableCell>
     <TableCell className="action-cell" aria-busy={pending}>
-      {work.state === 'started' ? <><strong>Simulation ready</strong><OutcomeForm work={work} pending={pending} submit={submit}/></> :
-        work.state === 'done' ? <span className="status ready">{work.state_label}</span> :
+      {work.state === 'started' ? <OutcomeForm work={work} operatorZone={operatorZone} pending={pending} submit={submit}/> :
+        work.state === 'done' ? <>
+          <span className="status ready">{work.state_label}</span>
+          {work.follow_up_at && <p>Follow up {dateText(work.follow_up_at, { day: 'numeric', month: 'short', year: 'numeric' }, operatorZone)}</p>}
+        </> :
         work.reason ? <><span className="status held">Held</span><p className="held-text">{work.reason}</p></> :
         work.state === 'ready' ?
           <Button disabled={pending} onClick={() => submit({ kind: 'start', key: work.start_key })}>

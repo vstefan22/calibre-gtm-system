@@ -11,6 +11,7 @@ export type Work = {
   offer: string
   evidence: string
   due_at: string
+  follow_up_at: string | null
   local_zone: string | null
   email_sent_at: string | null
   state: 'ready' | 'pending' | 'started' | 'held' | 'done' | 'remote_done' | 'removed'
@@ -33,7 +34,7 @@ export type WorkUpdate = { work: Work; summary: Summary; notice: string }
 
 
 export type StartPayload = { key: string }
-export type OutcomePayload = StartPayload & { outcome: string; requested_at: string | null; notes?: string }
+export type OutcomePayload = StartPayload & { outcome: string; requested_at: string | null; notes?: string; operator_zone?: string }
 export type WorkAction =
   | ({ kind: 'start' } & StartPayload)
   | ({ kind: 'outcome' } & OutcomePayload)

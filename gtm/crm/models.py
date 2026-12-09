@@ -21,6 +21,7 @@ class Campaign(Record):
 
 class Prospect(Record):
     company = models.ForeignKey("gtm.Company", on_delete=models.PROTECT, null=True, blank=True)
+    from_company_intake = models.BooleanField(default=False)
     contact = models.ForeignKey("gtm.Contact", on_delete=models.PROTECT, null=True, blank=True)
     company_label = models.CharField(max_length=240)
     contact_name = models.CharField(max_length=240, blank=True)
@@ -34,14 +35,12 @@ class Prospect(Record):
     email = models.EmailField(blank=True)
     website = models.URLField(max_length=500, blank=True)
     campaign_ref = models.ForeignKey(Campaign, on_delete=models.PROTECT, null=True, blank=True)
-    positioning = models.TextField(blank=True)
     industry = models.CharField(max_length=180, blank=True)
     employee_count = models.PositiveIntegerField(null=True, blank=True)
     country = models.CharField(max_length=100, blank=True)
     annual_spend = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
     phone = models.CharField(max_length=80, blank=True)
     software = models.CharField(max_length=200, blank=True)
-    icp_fit = models.CharField(max_length=120, blank=True)
     spend_evidence = models.TextField(blank=True)
     disqualification_reason = models.TextField(blank=True)
     date_added = models.DateField(null=True, blank=True)
@@ -50,6 +49,17 @@ class Prospect(Record):
     notes = models.TextField(blank=True)
     buyer_zone = models.CharField(max_length=100, blank=True)
     linkedin_autolog = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company"], condition=models.Q(from_company_intake=True), name="crm_one_company_intake_lead",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(from_company_intake=False) | models.Q(company__isnull=False),
+                name="crm_company_intake_lead_has_company",
+            ),
+        ]
 
 
 class Deal(Record):
