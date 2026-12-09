@@ -127,3 +127,9 @@ Main CRM supports inline updates for contact, status, next action, next action d
 Experiments use four statuses in the form and status filter. The editor requires the campaign selection, hypothesis, variants, primary metric, enrollment dates and status. Decision and Notes are optional. The migration removes Checkpoint and Eligibility text, redacts the corresponding source cells and maps legacy Running and Finished statuses to Active and Completed.
 
 All 52 PostgreSQL tests and the frontend checks passed. Migration `crm.0012` preserved all 73 local leads and both historical experiments. The authenticated API checks confirmed the retired fields are absent. Open Main CRM and click a cell to try inline editing, or open Tests/Experiments to use the new status filter. To update another preview, run `./.venv/bin/python manage.py migrate`, rebuild the frontend and restart Django.
+
+## LinkedIn Content
+
+The weekly editorial workspace is available under LinkedIn Content. It uses the existing authenticated shell and worker, author-scoped PostgreSQL records and a deterministic offline provider. The clean preview prepared seven distinct dates twice, preserved release history and passed an authenticated loopback smoke covering evidence, revisions, approvals, schedule confirmations and private asset downloads. All 62 PostgreSQL tests and frontend checks passed. The browser access host was unavailable, so laptop layout, keyboard focus and clipboard interaction still need a manual check.
+
+Use `./.venv/bin/python manage.py linkedin_demo --username preview` to seed a repeatable week and `./.venv/bin/python manage.py runworker --loop` to process new requests. The [LinkedIn Content notes](linkedin-content.md) map the commercial acceptance checks, show the startup commands and identify the remaining live provider and author review work.

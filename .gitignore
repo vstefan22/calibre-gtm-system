@@ -5,3 +5,5 @@ __pycache__/
 .calibre-local.toml
 frontend/node_modules/
 frontend/dist/
+
+.private-media/

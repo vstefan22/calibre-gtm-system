@@ -98,3 +98,15 @@ npm --prefix frontend run build
 ```
 
 The [parity checklist](docs/crm-implementation.md) records the source anchors. The [controlled integration checklist](docs/crm-apollo-validation.md) lists the separate live credentials and tests.
+
+## LinkedIn Content preview
+
+After configuring the local PostgreSQL database and starting the application, run:
+
+```sh
+./.venv/bin/python manage.py migrate
+./.venv/bin/python manage.py linkedin_demo --username preview
+./.venv/bin/python manage.py runworker --loop
+```
+
+Open [LinkedIn Content](http://127.0.0.1:8000/linkedin/). The demo prepares a week using synthetic material and the offline editorial provider. Approval and manual scheduling confirmations are separate. See the [editorial handoff and acceptance checks](docs/linkedin-content.md).

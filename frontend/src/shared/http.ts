@@ -33,12 +33,13 @@ export async function request<Response, Body = never>(path: string, options: Opt
     const csrf = queryClient.getQueryData<Session>(sessionKey)?.csrf_token
     if (csrf) headers['X-CSRFToken'] = csrf
   }
-  if (options.method === 'POST') headers['Content-Type'] = 'application/json'
+  const multipart = options.method === 'POST' && options.data instanceof FormData
+  if (options.method === 'POST' && !multipart) headers['Content-Type'] = 'application/json'
   const response = await fetch(path, {
     credentials: 'same-origin', headers,
     method: options.method,
     signal: 'signal' in options ? options.signal : undefined,
-    body: options.method === 'POST' ? JSON.stringify(options.data) : undefined,
+    body: options.method === 'POST' ? (multipart ? options.data as FormData : JSON.stringify(options.data)) : undefined,
   })
   const payload = response.headers.get('Content-Type')?.includes('application/json') ? await response.json() : null
   if (!response.ok) {

@@ -6,6 +6,8 @@ from gtm.frontend import workspace_shell
 
 urlpatterns = [
     path("api/crm/", include("gtm.crm.urls")),
+    path("api/linkedin/", include("gtm.linkedin.urls")),
+    path("linkedin/", workspace_shell, name="linkedin"),
     path("crm/<str:section>/", workspace_shell, name="crm-tab"),
     path("crm/", workspace_shell, name="crm"),
     path("api/session/", api.SessionAPI.as_view(), name="api-session"),
