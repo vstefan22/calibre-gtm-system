@@ -99,7 +99,7 @@ def eligible_experiments(campaign_id, day):
     if not campaign_id:
         return Experiment.objects.none()
     return Experiment.objects.filter(
-        campaigns__pk=campaign_id, campaigns__status=Campaign.Status.ACTIVE, historical_reference=False,
+        campaigns__pk=campaign_id, campaigns__status=Campaign.Status.ACTIVE, historical_reference=False, dialer_only=False,
         status=Experiment.Status.ACTIVE, enrollment_start__lte=day, enrollment_stop__gte=day,
     ).order_by("pk")
 
@@ -114,14 +114,24 @@ def assign_copy(prospect, day, at):
     experiment = Experiment.objects.select_for_update().get(pk=candidates[0].pk)
     if not eligible_experiments(prospect.campaign_ref_id, day).filter(pk=experiment.pk).exists():
         return
-    assignment = CopyAssignment.objects.filter(company=prospect.company, experiment=experiment).first()
+    assignment = assign_company_copy(prospect.company, experiment, at, historical_rows=prospect.__class__.objects.all())
+    if assignment:
+        prospect.experiment = experiment
+        prospect.test_group = assignment.arm
+    return assignment
+
+
+def assign_company_copy(company, experiment, at, *, historical_rows=None):
+    """The caller locks the experiment before allocating a company."""
+    assignment = CopyAssignment.objects.filter(company=company, experiment=experiment).first()
     if assignment is None:
         prior = {}
-        for company_id, arm in prospect.__class__.objects.filter(
-            company__isnull=False, experiment=experiment,
-        ).exclude(test_group="").values_list("company_id", "test_group"):
+        rows = historical_rows.filter(company__isnull=False, experiment=experiment).exclude(
+            test_group="",
+        ).values_list("company_id", "test_group") if historical_rows is not None else ()
+        for company_id, arm in rows:
             prior.setdefault(company_id, set()).add(arm)
-        historical = prior.get(prospect.company_id, set())
+        historical = prior.get(company.pk, set())
         if historical and (len(historical) != 1 or not historical <= {"A", "B"}):
             return
         existing = dict(CopyAssignment.objects.filter(experiment=experiment).values_list("company_id", "arm"))
@@ -139,12 +149,10 @@ def assign_copy(prospect, day, at):
             arm = "A" if counted["A"] < counted["B"] else "B"
             reason = "Less-populated copy arm by company"
         assignment = CopyAssignment.objects.create(
-            company=prospect.company, experiment=experiment, arm=arm, assigned_at=at,
+            company=company, experiment=experiment, arm=arm, assigned_at=at,
             variant=experiment.variant_a if arm == "A" else experiment.variant_b, reason=reason,
             frozen_window_days=experiment.window_days, frozen_classifier=experiment.classifier,
         )
-    prospect.experiment = experiment
-    prospect.test_group = assignment.arm
     return assignment
 
 

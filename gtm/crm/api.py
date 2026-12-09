@@ -47,7 +47,7 @@ class CRMView(WorkspaceAPI):
 
 def paged(request, qs, form):
     page = Paginator(qs, 40).get_page(request.query_params.get("page"))
-    return {"rows": form(page, many=True).data, "page": page_data(page)}
+    return {"rows": form(page, many=True, context={"request": request}).data, "page": page_data(page)}
 
 
 def filtered(qs, params, search_fields, filters, *, search_extra=None):
@@ -160,7 +160,7 @@ class AIReviewAPI(CRMView):
 
 class ActivitiesAPI(CRMView):
     def get(self, request):
-        qs = filtered(Activity.objects.select_related("campaign_ref", "experiment").order_by("-date", "-occurred_at", "-pk"), request.query_params,
+        qs = filtered(Activity.objects.select_related("campaign_ref", "experiment", "touch__attempt").order_by("-date", "-occurred_at", "-pk"), request.query_params,
                       ("company_label", "contact_name", "message_text", "notes"),
                       {"start": "date__gte", "end": "date__lte", "channel": "channel", "type": "kind",
                        "response": "response", "campaign": "campaign_ref__name", "experiment": "experiment__code", "group": "test_group",

@@ -148,6 +148,7 @@ class Experiment(Record):
     code = models.CharField(max_length=180, unique=True)
     campaigns = models.ManyToManyField(Campaign, blank=True, related_name="experiments")
     historical_reference = models.BooleanField(default=False)
+    dialer_only = models.BooleanField(default=False)
     hypothesis = models.TextField(blank=True)
     variant_a = models.TextField(blank=True)
     variant_b = models.TextField(blank=True)

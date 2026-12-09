@@ -110,3 +110,97 @@ After configuring the local PostgreSQL database and starting the application, ru
 ```
 
 Open [LinkedIn Content](http://127.0.0.1:8000/linkedin/). The demo prepares a week using synthetic material and the offline editorial provider. Approval and manual scheduling confirmations are separate. See the [editorial handoff and acceptance checks](docs/linkedin-content.md).
+
+## Today dialer preview
+
+Use the PostgreSQL demo setup above with `CALIBRE_DIALER_MODE=simulation` and the
+`preview` operator. After upgrading an existing preview, run migrations and rebuild
+the frontend. Open **Today**, select **Open dialer** on an eligible synthetic row,
+and select **Dial**. The simulation uses reserved identities, a database-backed
+call ledger and the existing Apollo simulator. The test WAV is a tone with
+labeled synthetic transcript and coaching fixtures.
+
+Run these in separate terminals with the same preview environment.
+
+```sh
+./.venv/bin/python manage.py run_dialer --loop
+./.venv/bin/python manage.py run_dialer --media --loop
+./.venv/bin/python manage.py runworker --loop
+```
+
+The first process recovers call and recording state. The second downloads and
+processes media. The third reconciles simulated Apollo completion. Agreeing a
+callback stores the exact instant and zone in Today and the call review. After
+hang-up, results can be saved while independent jobs continue. **Resume call**
+surfaces an interrupted call or unsaved wrap-up, including outside the current
+queue filter. **Call review** and the Activity Log expose only the operator's
+own media. The existing manual Start and Outcome workflow remains available.
+
+### Controlled provider commissioning
+
+Production credentials, policy and destinations are provisioned separately.
+Use an isolated PostgreSQL installation, a voice-enabled US caller ID and a
+controlled Twilio App. Do not copy real CRM data into the controlled fixture.
+For a dedicated synthetic test task, an operator can map the canonical synthetic
+contact to an owned or consenting destination and a dedicated active campaign
+with an enabled `CallScript` in Django admin. The server requires that exact
+number in `CALIBRE_DIALER_TEST_NUMBERS`. Keep the account's geographic permissions
+and caller ID appropriate for the owned US and +31 checks. Run the +31 integration
+check and US carrier/return-call check separately.
+
+- Set `DJANGO_SECRET_KEY`, `CALIBRE_DIALER_MODE=controlled`,
+  `CALIBRE_DIALER_OPERATOR`, `CALIBRE_DIALER_SCOPE` and the comma-separated
+  `CALIBRE_DIALER_TEST_NUMBERS` only in the controlled installation. Use
+  `CALIBRE_TWILIO_ACCOUNT_SID`, `CALIBRE_TWILIO_APP_SID`,
+  `CALIBRE_TWILIO_KEY_SID`, `CALIBRE_TWILIO_KEY_SECRET`,
+  `CALIBRE_TWILIO_AUTH_TOKEN` and `CALIBRE_TWILIO_CALLER_ID` through the local
+  secret environment. With debug disabled, serve the built assets through the
+  trusted local web server.
+- Set `CALIBRE_DIALER_PUBLIC_ORIGIN` to the stable HTTPS origin with no trailing
+  slash. Preserve the public Host and original URI. Allow POST only under
+  `/twilio/voice/`, `/twilio/progress/<attempt>/` and
+  `/twilio/recording/<attempt>/`. Configure default 404 both at the tunnel and in
+  the app. Leave the TwiML App's voice fallback unset or use a response with no
+  dial instructions. Use the supported Twilio helper for signature validation.
+- Controlled tests can compare a 409 replay response (default) and empty TwiML
+  with `CALIBRE_DIALER_REPLAY_RESPONSE=empty`. Capture a lost response and replay
+  during an established call. Both cases must produce at most one PSTN leg. The
+  selected response must preserve established audio. Empty child readback after
+  an issued dial requires a terminal parent and operator review of provider
+  evidence before using **Clear reviewed setup**.
+- Start controlled tests with recording off. Approve an exact disclosure,
+  policy version, withdrawal rules and retention before setting
+  `CALIBRE_DIALER_RECORDING_POLICY` and `CALIBRE_DIALER_RETENTION_DAYS`. Use a
+  tested `ffmpeg` and `whisper-cli` on PATH and set
+  `CALIBRE_DIALER_WHISPER_MODEL` to the approved local model file. Benchmark
+  audio alignment and transcription on actual test recordings. Speaker labels
+  remain unknown in this implementation. For approved external coaching, set
+  `CALIBRE_DIALER_AI_APPROVED=1`, `CALIBRE_DIALER_OPENAI_KEY` and
+  `CALIBRE_DIALER_COACHING_MODEL` separately.
+- Live activation is a separate approval. Set `CALIBRE_DIALER_PAUSED=1` to
+  pause new dial grants while retaining provider recovery. Validate the real task and reply
+  feeds required by the existing eligibility policy before using
+  `CALIBRE_DIALER_MODE=live` with `CALIBRE_DIALER_LIVE_APPROVED=1` and a verified
+  replay response. The repository's default worker remains the simulator. The
+  narrow Apollo adapter uses staff-verified `ApolloBinding` records and can
+  be run with `manage.py run_dialer --apollo --loop` after isolated tenant
+  validation and separate approval through `CALIBRE_DIALER_APOLLO_APPROVED=1`
+  and the `CALIBRE_DIALER_APOLLO_TENANT` and `CALIBRE_DIALER_APOLLO_KEY`
+  environment variables. Provider reads and writes target the frozen task ID.
+  It leaves uncertain outcomes visible and does not search for a replacement.
+
+### Media recovery and restore
+
+Set `CALIBRE_DIALER_MEDIA_ROOT` to a private persistent directory and
+`CALIBRE_DIALER_DELETION_ROOT` to a private deletion ledger outside the
+directory you overwrite when restoring audio. Use encrypted storage and an
+approved separate encrypted backup. Take a consistent PostgreSQL dump and a
+copy of verified WAVs and the current deletion ledger while the media worker
+is paused. Run `manage.py audit_dialer_media` to produce a private checksum
+manifest before backup and to audit the restored files. Keep the current
+deletion ledger when restoring older snapshots. A restored installation starts
+with provider actions disabled. Rotate the dial-grant signing secret by
+changing the installation secret before rearming, and reconcile provider logs
+and dispositions through the backup gap. Retry missing media by exact Recording
+SID inside the approved provider retention window. Purge expired backups and any
+derived exports under the approved retention policy.

@@ -2,9 +2,14 @@ from django.contrib import admin
 from django.urls import include, path
 
 from gtm import api
+from gtm.dialer import api as dialer_api
 from gtm.frontend import workspace_shell
 
 urlpatterns = [
+    path("api/dialer/", include("gtm.dialer.urls")),
+    path("twilio/voice/", dialer_api.voice_webhook, name="twilio-voice"),
+    path("twilio/progress/<uuid:attempt_id>/", dialer_api.progress_webhook, name="twilio-progress"),
+    path("twilio/recording/<uuid:attempt_id>/", dialer_api.recording_webhook, name="twilio-recording"),
     path("api/crm/", include("gtm.crm.urls")),
     path("api/linkedin/", include("gtm.linkedin.urls")),
     path("linkedin/", workspace_shell, name="linkedin"),

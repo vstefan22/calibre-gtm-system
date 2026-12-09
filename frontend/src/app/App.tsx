@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { deskQuery } from '../features/dialer/queries'
 import { sessionQuery, useSignOut } from '../features/session/queries'
 import { useWorkUi } from '../features/today/workUi'
 import { messageFor } from '../shared/http'
@@ -21,6 +22,7 @@ const CRM = lazy(() => import('../features/crm/CRM').then(module => ({ default: 
 export function App() {
   const session = useQuery(sessionQuery)
   const signOut = useSignOut()
+  const dialer = useQuery({...deskQuery, enabled: Boolean(session.data?.authenticated), refetchInterval: false})
   const location = useLocation()
   const notice = useWorkUi(state => state.notice)
   const dismiss = useWorkUi(state => state.dismiss)
@@ -52,7 +54,8 @@ export function App() {
           </nav>
           <div className="signout"><Button variant="outlined" disabled={signOut.isPending} onClick={() => signOut.mutate()}>Sign out</Button></div>
         </>}
-        <span className="mode">Synthetic preview</span>
+        <span className="mode">{dialer.data?.mode === 'controlled' ? 'Controlled voice test' :
+          dialer.data?.mode === 'live' && dialer.data.enabled ? 'Live voice enabled' : 'Synthetic preview'}</span>
       </div>
     </header>
     <main className="frame">

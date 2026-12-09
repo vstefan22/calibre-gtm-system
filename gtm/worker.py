@@ -94,7 +94,9 @@ def confirm(action_id, company_id, remote, at):
     action.state = State.CONFIRMED
     action.remote_id = remote.remote_id
     action.lease_until = None
-    action.save(update_fields=["state", "remote_id", "lease_until"])
+    if action.payload.get("dialer_binding"):
+        action.payload = {**action.payload, "dialer_result": "removed" if remote.status == "deleted" else "confirmed"}
+    action.save(update_fields=["state", "remote_id", "lease_until", "payload"])
     if action.operation in {"update_contact", "complete", "skip"}:
         log_sync(action, at, "simulated_removed" if remote.status == "deleted" else "simulated_confirmed")
     enrollment = action.enrollment
@@ -120,10 +122,14 @@ def confirm(action_id, company_id, remote, at):
 
 
 def reconcile(adapter, at):
-    OutboxAction.objects.filter(state=State.DISPATCHING, lease_until__lte=at).update(
+    OutboxAction.objects.filter(state=State.DISPATCHING, lease_until__lte=at).exclude(
+        payload__contains={"dialer_binding": {"provider": "apollo"}},
+    ).update(
         state=State.UNCERTAIN, lease_until=None,
     )
-    for action in OutboxAction.objects.filter(state=State.UNCERTAIN).select_related("enrollment"):
+    for action in OutboxAction.objects.filter(state=State.UNCERTAIN).exclude(
+        payload__contains={"dialer_binding": {"provider": "apollo"}},
+    ).select_related("enrollment"):
         feed = "contacts" if action.operation == "update_contact" else "tasks" if action.work_id else "enrollments"
         if feed not in adapter.coverage:
             continue
@@ -132,7 +138,9 @@ def reconcile(adapter, at):
 
 
 def dispatch(adapter, at):
-    candidates = OutboxAction.objects.filter(state=State.QUEUED).annotate(priority=Case(
+    candidates = OutboxAction.objects.filter(state=State.QUEUED).exclude(
+        payload__contains={"dialer_binding": {"provider": "apollo"}},
+    ).annotate(priority=Case(
         When(operation__in=["stop", "skip"], then=Value(0)),
         default=Value(1), output_field=IntegerField(),
     ), company_id=Coalesce("scoped_company_id", "enrollment__company_id")).order_by("priority", "created_at")

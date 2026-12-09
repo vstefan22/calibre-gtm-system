@@ -6,7 +6,7 @@ import { useWorkAction } from './queries'
 import type { Work } from './types'
 import { useWorkUi } from './workUi'
 
-export function WorkRow({ work, operatorZone }: { work: Work; operatorZone: string }) {
+export function WorkRow({ work, operatorZone, dialer, openDial }: { work: Work; operatorZone: string; dialer: boolean; openDial: () => void }) {
   const submit = useWorkAction(work)
   const pending = useWorkUi(state => Boolean(state.pending[work.id]))
   const companyUrl = '/companies/' + work.company_id + '/'
@@ -23,6 +23,10 @@ export function WorkRow({ work, operatorZone }: { work: Work; operatorZone: stri
       }, operatorZone)}</small></>}
     </TableCell>
     <TableCell className="action-cell" aria-busy={pending}>
+      {dialer && work.channel === 'call' && ((work.state === 'ready' && !work.reason) || work.state === 'done') &&
+        <Button onClick={openDial} variant={work.state === 'done' ? 'text' : 'contained'}>
+          {work.state === 'done' ? 'Call review' : 'Open dialer'}
+        </Button>}
       {work.state === 'started' ? <OutcomeForm work={work} operatorZone={operatorZone} pending={pending} submit={submit}/> :
         work.state === 'done' ? <>
           <span className="status ready">{work.state_label}</span>

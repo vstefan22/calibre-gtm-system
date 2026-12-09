@@ -1,0 +1,106 @@
+.call-panel {
+  width: min(100%, 46rem);
+}
+
+.call-panel-inner {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.call-panel-header, .call-outcome, .call-activity li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 1rem;
+}
+
+.call-panel-header h2, .call-panel-header p, .call-section h3, .call-section p, .call-outcome p {
+  margin: 0;
+}
+
+.call-panel-header h2 {
+  font-size: clamp(1.35rem, 3vw, 1.8rem);
+}
+
+.call-panel-header p, .call-section small {
+  color: var(--muted);
+}
+
+.call-strip {
+  background: var(--blue);
+  color: white;
+  padding: 0.8rem 1rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem 1.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.call-strip span, .call-strip strong {
+  display: block;
+}
+
+.call-strip span {
+  font-size: 0.82rem;
+}
+
+.call-timer {
+  margin-left: auto;
+  font-size: 1.25rem;
+}
+
+.call-section, .call-outcome {
+  border-top: 1px solid var(--line);
+  padding: 0.85rem 0;
+}
+
+.call-section {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.call-script {
+  background: var(--wash);
+  border-top: 3px solid var(--blue);
+  padding: 1rem;
+}
+
+.call-script blockquote, .call-coaching blockquote {
+  margin: 0;
+  font-size: 1.07rem;
+  font-weight: 640;
+}
+
+.call-script-text {
+  white-space: pre-line;
+}
+
+.call-activity, .call-transcript {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.call-activity li, .call-transcript li {
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.call-section audio {
+  width: 100%;
+}
+
+.call-coaching {
+  border-left: 3px solid var(--ready);
+  padding-left: 0.8rem;
+}
+
+.call-recovery {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+}

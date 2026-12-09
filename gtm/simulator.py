@@ -37,7 +37,11 @@ class SimulatedApollo:
                 status = "updated"
             else:
                 target = action.work if action.work_id else action.enrollment
-                remote_id = target.remote_id
+                binding = action.payload.get("dialer_binding")
+                remote_id = binding["task_id"] if binding else target.remote_id
+                if binding and (binding["tenant"] != "simulation" or not remote_id.startswith("sim-")
+                                or remote_id != target.remote_id):
+                    raise UncertainWrite(action.key)
                 status = {"stop": "stopped", "skip": "skipped", "complete": "completed"}[action.operation]
                 from .crm.models import ApolloTask
 

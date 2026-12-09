@@ -34,9 +34,10 @@ function ActivityDetail({ entry, close }: {entry: Event; close: () => void}) {
   return <RecordDrawer label={entry.kind} close={close}>
     <Stack direction="row" gap={2} mb={2}>
       {entry.prospect && <Link to={`/crm/main/?prospect=${entry.prospect}`}>Open prospect</Link>}
+      {entry.dial_attempt && <Link to={`/?show=done&attempt=${entry.dial_attempt}`}>Open call review</Link>}
       {entry.deal && <Link to={`/crm/opportunities/?deal=${entry.deal}`}>Open opportunity</Link>}
     </Stack>
-    <Facts data={entry} omit={['id','prospect','deal','company','contact','touch']}/>
+    <Facts data={entry} omit={['id','prospect','deal','company','contact','touch','dial_attempt']}/>
     <SourceEvidence id={entry.id}/>
     <Stack component="form" gap={2} mt={2} onSubmit={event => {
       event.preventDefault()

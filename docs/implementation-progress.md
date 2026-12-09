@@ -140,3 +140,45 @@ Use `./.venv/bin/python manage.py linkedin_demo --username preview` to seed a re
 Added local OpenAI direct OAuth, account model discovery, and separate research, writing and validation steps. Sol handles research and validation, with Terra assigned to writing. Public web research runs separately from author materials and records citation links as topic inputs. A dedicated worker runs the live editorial queue so model calls do not delay the simulator worker. The preview needs the owner’s one-time ChatGPT authorization and confirmation of credit settings before inference.
 
 All 69 PostgreSQL tests and three frontend tests passed. Lint, TypeScript, build with Node 20 and the authenticated HTTP smoke passed. The browser access host was unavailable. Verification commands are `./.venv/bin/python manage.py test --noinput`, `./.venv/bin/python manage.py makemigrations --check --dry-run`, `npm --prefix frontend run lint`, `npm --prefix frontend test` and `npm --prefix frontend run build`. The next executable step is authorizing an eligible account on the loopback preview and verifying a synthetic batch and the account’s usage display. See [LinkedIn Content setup](linkedin-content.md#chatgpt-subscription-setup).
+
+## Today Twilio dialer
+
+The synthetic preview opens a call panel from Today with the canonical contact,
+company evidence, campaign script and opener. It uses a PostgreSQL call ledger
+and the existing Apollo simulator. The dialer writes the attempt-bound
+disposition and exact agreed callback time through the existing outcome service.
+An external task close does not discard wrap-up. The line guard survives reloads
+and keeps ambiguous authorizations blocked. The provider code issues one
+dial-bearing TwiML response per grant and uses a non-dial response for repeats.
+The specific repeat response remains a controlled Twilio acceptance gate.
+
+Call recovery, media and Apollo run independently. The simulation demonstrates
+consent controls, private range playback, timestamped fixture segments and
+coaching. The real media path uses local timestamped Whisper and optional
+separately approved metered coaching. A deletion ledger protects against
+republishing deleted assets after restore. A separate setting pauses new grants
+while retaining recovery on an already approved provider account.
+
+The full PostgreSQL suite passed 82 tests, including a 100-attempt simulated
+fault run and the existing 63 eligible US calls and zero non-US regression.
+Frontend lint, TypeScript, all three frontend tests and the production build
+passed. The localhost HTTP smoke verified sign-in, the shell, an exact callback
+and duplicate-save replay, simulated Apollo confirmation, byte-range audio,
+coaching, and the Activity Log link. The browser automation host was
+unavailable, so visual and keyboard checks are pending. The existing database
+and live accounts were left unchanged.
+
+On this Mac, Whisper.cpp 1.9.6 with the quantized English base model
+processed 13.06 seconds of two-voice synthetic phone-band audio in 2.82
+seconds. It returned five valid segment intervals with one word misheard.
+A 65.31-second fixture transcribed in 7.20 seconds while five simulated
+reconciliations took at most 53 ms and hang-up took 31 ms over localhost.
+These timings cover synthetic audio and local simulation.
+
+Next, follow [the commissioning steps](../README.md#controlled-provider-commissioning)
+on an isolated database. Verify one allowlisted owned or consenting +31
+destination, both legs, loss and replay behavior, and microphone recovery with
+recording off. Separately verify US delivery and return routing, live
+Apollo task and reply feed coverage, and approve media policy before enabling
+these paths. Validate representative consented phone audio, provider media and
+restore behavior before using real recordings.

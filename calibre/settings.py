@@ -1,6 +1,7 @@
 import os
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 try:
@@ -17,10 +18,11 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "testserver"]
 ROOT_URLCONF = "calibre.urls"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
-    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin",
+    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "gtm.dialer.middleware.PublicVoiceRoutes",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -79,3 +81,38 @@ LOGGING = {
     "handlers": {"server": {"class": "logging.StreamHandler", "formatter": "server", "filters": ["chatgpt_callback"]}},
     "loggers": {"django.server": {"handlers": ["server"], "level": "INFO", "propagate": False}},
 }
+
+# Outbound provider access requires explicit controlled or live configuration.
+DIALER_MODE = os.getenv("CALIBRE_DIALER_MODE", "simulation")
+DIALER_OPERATOR = os.getenv("CALIBRE_DIALER_OPERATOR", "preview")
+DIALER_SCOPE = os.getenv("CALIBRE_DIALER_SCOPE", "calibre")
+DIALER_DESTINATIONS = tuple(os.getenv("CALIBRE_DIALER_DESTINATIONS", "US").split(","))
+DIALER_TEST_NUMBERS = tuple(filter(None, os.getenv("CALIBRE_DIALER_TEST_NUMBERS", "").split(",")))
+DIALER_PUBLIC_ORIGIN = os.getenv("CALIBRE_DIALER_PUBLIC_ORIGIN", "")
+DIALER_REPLAY_RESPONSE = os.getenv("CALIBRE_DIALER_REPLAY_RESPONSE", "")
+DIALER_ACCOUNT = os.getenv("CALIBRE_TWILIO_ACCOUNT_SID", "")
+DIALER_APP = os.getenv("CALIBRE_TWILIO_APP_SID", "")
+DIALER_KEY = os.getenv("CALIBRE_TWILIO_KEY_SID", "")
+DIALER_KEY_SECRET = os.getenv("CALIBRE_TWILIO_KEY_SECRET", "")
+DIALER_AUTH_TOKEN = os.getenv("CALIBRE_TWILIO_AUTH_TOKEN", "")
+DIALER_CALLER_ID = os.getenv("CALIBRE_TWILIO_CALLER_ID", "")
+DIALER_PAUSED = os.getenv("CALIBRE_DIALER_PAUSED") == "1"
+DIALER_LIVE_APPROVED = os.getenv("CALIBRE_DIALER_LIVE_APPROVED") == "1"
+DIALER_RECORDING_POLICY = os.getenv("CALIBRE_DIALER_RECORDING_POLICY", "")
+DIALER_RETENTION_DAYS = int(os.getenv("CALIBRE_DIALER_RETENTION_DAYS", "0"))
+DIALER_MEDIA_ROOT = os.getenv("CALIBRE_DIALER_MEDIA_ROOT", str(Path(MEDIA_ROOT) / "calls"))
+DIALER_DELETION_ROOT = os.getenv("CALIBRE_DIALER_DELETION_ROOT", str(Path(DIALER_MEDIA_ROOT).parent / "call-deletions"))
+DIALER_WHISPER_MODEL = os.getenv("CALIBRE_DIALER_WHISPER_MODEL", "")
+DIALER_COACHING_MODEL = os.getenv("CALIBRE_DIALER_COACHING_MODEL", "")
+DIALER_OPENAI_KEY = os.getenv("CALIBRE_DIALER_OPENAI_KEY", "")
+DIALER_APOLLO_TENANT = os.getenv("CALIBRE_DIALER_APOLLO_TENANT", "")
+DIALER_APOLLO_KEY = os.getenv("CALIBRE_DIALER_APOLLO_KEY", "")
+DIALER_APOLLO_APPROVED = os.getenv("CALIBRE_DIALER_APOLLO_APPROVED") == "1"
+DIALER_AI_APPROVED = os.getenv("CALIBRE_DIALER_AI_APPROVED") == "1"
+DIALER_PUBLIC_HOST = urlsplit(DIALER_PUBLIC_ORIGIN).hostname if DIALER_PUBLIC_ORIGIN else None
+if DIALER_PUBLIC_HOST:
+    ALLOWED_HOSTS.append(DIALER_PUBLIC_HOST)
+if DIALER_MODE in {"controlled", "live"}:
+    DEBUG = False
+    if SECRET_KEY == "calibre-local-synthetic-preview-only":
+        raise RuntimeError("Set DJANGO_SECRET_KEY for controlled or live dialing.")

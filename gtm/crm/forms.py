@@ -103,6 +103,17 @@ class ProspectForm(serializers.ModelSerializer):
 
 
 class ActivityForm(serializers.ModelSerializer):
+    dial_attempt = serializers.SerializerMethodField()
+
+    def get_dial_attempt(self, event):
+        request = self.context.get("request")
+        from django.conf import settings
+        if request and request.user.get_username() == settings.DIALER_OPERATOR:
+            attempt = getattr(event.touch, "attempt", None)
+            if attempt and attempt.operator_id == request.user.pk and attempt.scope == settings.DIALER_SCOPE:
+                return str(attempt.pk)
+        return None
+
     campaign = serializers.SlugRelatedField(source="campaign_ref", slug_field="name", read_only=True)
     test = serializers.SlugRelatedField(source="experiment", slug_field="code", read_only=True)
 
@@ -135,7 +146,7 @@ class ExperimentForm(serializers.ModelSerializer):
     class Meta:
         model = Experiment
         exclude = ("campaigns", "classifier", "window_days", "downstream")
-        read_only_fields = ("created_at", "id", "code", "manual", "historical_reference")
+        read_only_fields = ("created_at", "id", "code", "manual", "historical_reference", "dialer_only")
 
     def validate_eligible_campaigns(self, campaigns):
         if len(campaigns) > 100:

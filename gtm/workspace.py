@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from django.db import transaction
+from django.db import models, transaction
 
 from .crm.work import CRM_PHONE, project_operator_outcome
 from .eligibility import work_reason
@@ -16,7 +16,7 @@ OUTCOMES = {
     "needs_review": "Needs review",
     "linkedin_sent": "LinkedIn message sent",
     "follow_up": "Follow-up agreed",
-    **CRM_PHONE,
+    **{key: label for key, label in CRM_PHONE.items() if key != "crm_gatekeeper"},
 }
 CALL_OUTCOMES = {"no_answer", "connected", "wrong_person", "follow_up", *CRM_PHONE}
 LINKEDIN_OUTCOMES = {"linkedin_sent", "connected", "wrong_person", "opt_out", "needs_review", "follow_up"}
@@ -35,6 +35,8 @@ def lock_item(item_id):
 @transaction.atomic
 def start(item_id, key, at):
     item = lock_item(item_id)
+    if item.dial_attempts.filter(line_open=True).exists() or item.dial_attempts.filter(wrap_up=True).exists():
+        return item, "Open the outstanding call in the dialer."
     if item.state == WorkItem.State.HELD:
         return item, item.reason
     if key != action_key(item, "start"):
@@ -71,17 +73,22 @@ def previous_outcome_matches(item, key, value, requested_at, notes):
 
 
 @transaction.atomic
-def outcome(item_id, key, value, at, requested_at=None, actor="", notes="", *, user=None, operator_zone=None):
+def outcome(item_id, key, value, at, requested_at=None, actor="", notes="", *, user=None, operator_zone=None,
+            dial_attempt=None, callback_zone="", enqueue_completion=True, sync_status="queued"):
     item = lock_item(item_id)
     event_key = f"work:{key}"
     if item.state == WorkItem.State.DONE:
         if previous_outcome_matches(item, key, value, requested_at, notes):
             return item, ""
         return item, "An outcome is already saved for this task."
-    if item.state != WorkItem.State.STARTED:
+    if dial_attempt is None and item.dial_attempts.filter(models.Q(line_open=True) | models.Q(wrap_up=True)).exists():
+        return item, "Record the outcome from the dialer."
+    if dial_attempt is None and item.state != WorkItem.State.STARTED:
         return item, item.reason or "Start this task before recording an outcome."
-    if key != action_key(item, "outcome"):
+    if dial_attempt is None and key != action_key(item, "outcome"):
         return item, "The task changed. Review the current state."
+    if dial_attempt is not None and dial_attempt.work_id != item.pk:
+        return item, "The call is linked to a different work item."
     is_call = item.channel == "call"
     allowed = CALL_OUTCOMES if is_call else LINKEDIN_OUTCOMES
     if value not in allowed:
@@ -91,12 +98,14 @@ def outcome(item_id, key, value, at, requested_at=None, actor="", notes="", *, u
     if value == "crm_meeting" and requested_at is None:
         return item, "Enter the meeting date."
     follow_up_at = None
-    if is_call and value != "crm_dnc":
+    if dial_attempt is not None and value == "crm_callback":
+        follow_up_at = requested_at
+    elif is_call and value != "crm_dnc":
         days = WorkspacePreference.objects.filter(user=user).values_list("follow_up_days", flat=True).first()
         follow_up_at = at.astimezone(operator_zone or ZoneInfo("Europe/Amsterdam")) + timedelta(
             days=days or WorkspacePreference.DEFAULT_FOLLOW_UP_DAYS,
         )
-    if is_call and value != "crm_meeting":
+    if is_call and value != "crm_meeting" and not callback_zone:
         requested_at = None
     enrollment = item.message.enrollment
     company, contact = enrollment.company, enrollment.slot.contact
@@ -104,6 +113,8 @@ def outcome(item_id, key, value, at, requested_at=None, actor="", notes="", *, u
     details = {"outcome": value, "requested_at": requested_at.isoformat() if requested_at else None, "notes": notes}
     if is_call:
         details["follow_up_at"] = follow_up_at.isoformat() if follow_up_at else None
+    if dial_attempt is not None:
+        details.update(attempt=str(dial_attempt.pk), callback_zone=callback_zone)
     TouchEvent.objects.create(key=event_key, kind="manual_outcome", details=details, **event_fields)
     touch = None
     if value != "needs_review":
@@ -113,12 +124,13 @@ def outcome(item_id, key, value, at, requested_at=None, actor="", notes="", *, u
     item.follow_up_at = follow_up_at
     item.save(update_fields=["outcome", "completed_at", "follow_up_at"])
     update_work(item, WorkItem.State.DONE)
-    enqueue("complete", enrollment, item)
+    if enqueue_completion:
+        enqueue("complete", enrollment, item)
     if value == "opt_out":
         opt_out(company, contact, "person", "all", "Operator recorded opt-out")
     elif value == "crm_dnc":
         opt_out(company, contact, "person", "call", "Operator recorded DNC")
-    elif value == "follow_up":
+    elif value == "follow_up" or callback_zone:
         due_at = follow_up_at or requested_at
         TouchEvent.objects.create(
             key=f"follow-up:{item.pk}", kind="follow_up_requested",
@@ -127,6 +139,9 @@ def outcome(item_id, key, value, at, requested_at=None, actor="", notes="", *, u
         Hold.objects.get_or_create(company=company, reason="Follow-up agreed", until=due_at, released_at=None)
     elif value in {"connected", "needs_review", "wrong_person"}:
         Hold.objects.get_or_create(company=company, reason=OUTCOMES[value], released_at=None)
-    project_operator_outcome(item, value, at, requested_at, touch, actor, notes, follow_up_at=follow_up_at)
+    project_operator_outcome(
+        item, value, at, requested_at, touch, actor, notes, follow_up_at=follow_up_at,
+        dial_attempt=dial_attempt, callback_zone=callback_zone, sync_status=sync_status,
+    )
     enforce_holds(company, at)
     return item, ""
