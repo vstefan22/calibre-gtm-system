@@ -18,6 +18,7 @@ class Evidence:
     author_confirmed: bool
     available: bool
     retrieved_on: date | None
+    url: str = ""
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,8 @@ class MinerInput:
 @dataclass(frozen=True)
 class Mining:
     ideas: tuple[Idea, ...]
-    usage: dict[str, int | float] | None = None
+    usage: dict | None = None
+    research: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -74,6 +76,7 @@ class ReviewerInput:
     date_sensitive: bool
     sources: tuple[Evidence, ...]
     assets: tuple[Evidence, ...]
+    claim_candidates: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,10 @@ class EditorialProvider(Protocol):
 
 class ProviderUnavailable(Exception):
     pass
+
+
+class ProviderBlocked(ProviderUnavailable):
+    """An operator action is required before retrying."""
 
 
 TOPICS = (
@@ -221,8 +228,11 @@ class FixtureProvider:
         return Verdict("ready", rationale, tuple(findings))
 
 
-def provider_for(name=None) -> EditorialProvider:
+def provider_for(name=None, owner=None) -> EditorialProvider:
     name = name or settings.LINKEDIN_EDITORIAL_PROVIDER
     if name == "fixture":
         return FixtureProvider()
+    if name == "openai_chatgpt" and owner is not None:
+        from .openai_editorial import ChatGPTEditorialProvider
+        return ChatGPTEditorialProvider(owner)
     raise ProviderUnavailable("The configured editorial provider is unavailable. Check the preview configuration and retry.")

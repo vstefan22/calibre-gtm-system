@@ -98,7 +98,7 @@ def evidence_for(item):
     if item.kind == Material.Kind.ASSET:
         available = available and bool(item.file and item.file.storage.exists(item.file.name))
     return Evidence(str(item.pk), item.kind, item.title, item.excerpt, item.permitted, item.author_confirmed,
-                    available, item.retrieved_on)
+                    available, item.retrieved_on, item.url)
 
 
 def has_required_asset(format, assets):
@@ -117,16 +117,25 @@ def append_revision(post, voice, copy, format, sources, assets, actor=None, targ
     )
 
 
-def decide(revision, provider_name):
+def reviewer_input(revision):
+    owner = revision.post.brief.batch.owner
+    return ReviewerInput(
+        revision.copy, revision.format, revision.target_date, revision.date_sensitive,
+        tuple(map(evidence_for, material_rows(owner, revision.source_ids))),
+        tuple(map(evidence_for, material_rows(owner, revision.asset_ids))),
+        tuple(revision.claim_candidates),
+    )
+
+
+def decide(revision, provider_name, verdict=None):
     if prior := Review.objects.filter(revision=revision).first():
         return prior
     owner = revision.post.brief.batch.owner
-    sources = tuple(map(evidence_for, material_rows(owner, revision.source_ids)))
+    context = reviewer_input(revision)
+    sources, assets = context.sources, context.assets
     asset_rows = material_rows(owner, revision.asset_ids)
-    assets = tuple(map(evidence_for, asset_rows))
-    verdict = provider_for(provider_name).review(ReviewerInput(
-        revision.copy, revision.format, revision.target_date, revision.date_sensitive, sources, assets,
-    ))
+    if verdict is None:
+        verdict = provider_for(provider_name, owner).review(context)
     if not isinstance(verdict, Verdict) or verdict.decision not in {"ready", "blocked", "changes_requested"} or not verdict.rationale:
         raise ValidationError("The reviewer returned an invalid decision.")
     findings = verdict.checks
@@ -259,8 +268,27 @@ def retarget(revision, day, owner):
     return revision
 
 
+def slot_action(owner, pk, expected, action, **kwargs):
+    if action != "review":
+        return apply_slot_action(owner, pk, expected, action, **kwargs)
+    from .chatgpt import PROVIDER, selected_provider
+    slot = get_object_or_404(Slot.objects.select_related("revision__post__brief__batch"), pk=pk, batch__owner=owner)
+    if slot.version != expected:
+        raise StaleEdit("This slot changed. Reload the week before updating it.")
+    if not slot.revision:
+        raise ValidationError("Save a draft first.")
+    prior = Review.objects.filter(revision=slot.revision).first()
+    if prior and slot.state == "changes_requested":
+        raise ValidationError("Save a new revision before reviewing a requested change.")
+    run = getattr(slot.batch, "run", None)
+    provider_name = run.provider if run and run.provider == PROVIDER else selected_provider(owner)
+    verdict = None if prior else provider_for(provider_name, owner).review(reviewer_input(slot.revision))
+    return apply_slot_action(owner, pk, expected, action, provider_name=provider_name, verdict=verdict, **kwargs)
+
+
 @transaction.atomic
-def slot_action(owner, pk, expected, action, *, text="", revision_id=None, other_id=None, other_version=None):
+def apply_slot_action(owner, pk, expected, action, *, text="", revision_id=None, other_id=None, other_version=None,
+                      provider_name=None, verdict=None):
     slot = locked_slot(owner, pk, expected)
     revision = slot.revision
     if action == "replace":
@@ -297,8 +325,7 @@ def slot_action(owner, pk, expected, action, *, text="", revision_id=None, other
     if action == "review":
         if slot.state == "changes_requested" and Review.objects.filter(revision=revision).exists():
             raise ValidationError("Save a new revision before reviewing a requested change.")
-        from django.conf import settings
-        review = decide(revision, settings.LINKEDIN_EDITORIAL_PROVIDER)
+        review = decide(revision, provider_name, verdict)
         slot.state, slot.reason = state_for(revision, slot.day)
         if review.decision != "ready":
             slot.approved = None

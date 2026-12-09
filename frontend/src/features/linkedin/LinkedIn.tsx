@@ -8,6 +8,7 @@ import { editorialQuery, useEditorialWrite } from './api'
 import type { Detail, Material, Voice, Week } from './api'
 import { cutoffLabel, dateLabel, editorialLabel } from './format'
 import { Materials, Voices } from './Library'
+import { ChatGPTConnection, chatGPTUsage } from './ChatGPTConnection'
 
 type TabName = 'week' | 'materials' | 'voices'
 const statusColors = {ready: 'success', blocked: 'warning', changes_requested: 'warning'} as const
@@ -47,6 +48,7 @@ function WeeklyReview() {
   const busy = ['queued', 'running'].includes(week.run?.status ?? '')
   const lastDay = week.slots.at(-1)?.day ?? week.monday
   return <Stack gap={2.5}>
+    <ChatGPTConnection/>
     <Box sx={{bgcolor: 'background.paper', borderTop: '3px solid', borderColor: 'primary.main', p: {xs: 2, sm: 3}}}>
       <Stack direction={{xs: 'column', md: 'row'}} gap={2} justifyContent="space-between">
         <Box>
@@ -72,13 +74,19 @@ function WeeklyReview() {
           })}>{week.run ? 'Run now' : 'Prepare week'}</Button>}
         </Stack>
       </Stack>
+      {week.provider === 'openai_chatgpt' && <Typography color="text.secondary" sx={{mt: 1}}>OpenAI · ChatGPT subscription</Typography>}
       {week.provider === 'fixture' && <Typography color="text.secondary" sx={{mt: 1}}>Offline fixture content for preview. Review the copy and evidence before using it.</Typography>}
       {week.run && <Box sx={{mt: 1}}>
         <Typography role="status">{editorialLabel(week.run.status)} · {editorialLabel(week.run.stage)}</Typography>
-        {week.run.error && <Alert severity="warning">{week.run.error}</Alert>}
+        {week.run.error && <Alert severity="warning" action={week.run.error.startsWith('ChatGPT usage is limited') ?
+          <Button href={chatGPTUsage} target="_blank" rel="noreferrer">Manage usage</Button> : undefined}>{week.run.error}</Alert>}
         {!!week.run.steps.length && <details><summary>Run history and feedback used</summary>
           <ul>{week.run.steps.map(step => <li key={step.stage + step.item}>
-            {editorialLabel(step.stage)} · {step.status} · {step.attempts} attempt{step.attempts === 1 ? '' : 's'}{step.error && ' · ' + step.error}
+            {step.item === 'public-research' ? 'Public web research' : editorialLabel(step.stage)} · {step.status} · {step.attempts} attempt{step.attempts === 1 ? '' : 's'}{step.error && ' · ' + step.error}
+            {step.output?.usage?.model && ' · ' + step.output.usage.model}
+            {step.output?.citations?.length ? <ul>{step.output.citations.map(source =>
+              <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.title || source.url}</a>
+                {' · '}{source.searched_on}{' · Topic research'}</li>)}</ul> : null}
           </li>)}</ul>
           <Typography>Voice version {week.run.voice_version}</Typography>
           {week.run.feedback_used.length ? <ul>{week.run.feedback_used.map(item => <li key={item.id}>{item.text}</li>)}</ul> :
@@ -123,7 +131,7 @@ function WeeklyReview() {
         </Box>)}
       </Stack>
       {selected?.id ? <SlotDetail key={selected.id} id={selected.id} week={week}/> :
-        <Alert severity="info" sx={{alignSelf: 'start'}}>Open the week to add a draft, or prepare it using the fixture provider.</Alert>}
+        <Alert severity="info" sx={{alignSelf: 'start'}}>Open the week to add a draft, or prepare it using the selected provider.</Alert>}
     </Box>
     <WeekSettings key={week.monday + week.cutoff} week={week} hasSlots={hasSlots}
       openDay={day => {setPicked(''); setParams({week: day})}}/>

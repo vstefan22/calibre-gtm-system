@@ -56,8 +56,33 @@ npm --prefix frontend run build
 
 Open [LinkedIn Content](http://127.0.0.1:8000/linkedin/). In a second terminal, run `./.venv/bin/python manage.py runworker --loop` for newly queued work. The demo command also accepts `--monday YYYY-MM-DD` and prints sign-in credentials when it creates a fixture user. Keep the fixture clock for a reproducible week. Run the server and worker with `CALIBRE_PREVIEW_TIME=""` to exercise the scheduler against the system clock. Private files default to `.private-media/`; set `CALIBRE_PRIVATE_MEDIA` to use a separate directory for an isolated database.
 
-## Live provider verification
+## ChatGPT subscription setup
 
-The repository has no usable live AI or research provider. `CALIBRE_LINKEDIN_PROVIDER=fixture` selects the offline implementation. Public material can be pasted with its URL and provenance. A URL without captured evidence stays unverified. A LinkedIn profile reference also stays unverified in preview, and an alternate voice needs approved samples.
+The local preview supports [Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) for an eligible account. It uses the official direct OAuth flow and the account-specific model catalog. Keep provider storage owner-only and outside version control. The default local storage is `.chatgpt-editorial/`. Set `CALIBRE_CHATGPT_STORAGE` to an isolated private directory for a separate installation. The local OAuth origin defaults to `http://127.0.0.1:8000`. Set `CALIBRE_CHATGPT_ORIGIN` to the exact loopback origin if you change ports.
 
-Before introducing a live adapter, verify the approved provider's current official structured response, research and usage contracts. With separately authorized credentials and synthetic inputs, prove that each stage validates its schema, reads the intended author-scoped material and returns traceable evidence. Check unavailable URLs, source retrieval dates, incompatible assets, out-of-budget responses, timeouts and retry safety. Validate usage accounting against a controlled provider response, and keep network calls outside the database lock before enabling the adapter. Use a held-out source and intentionally false assertion to verify the checker independently of the writer. Have Stefan review default and alternate draft samples before treating output as ready for his real publication workflow. Scheduling remains a human action in LinkedIn.
+1. Open [LinkedIn Content](http://127.0.0.1:8000/linkedin/) and expand **ChatGPT subscription**. Select **Continue with ChatGPT** and authorize plan usage for the intended account.
+2. Open [ChatGPT Usage](https://chatgpt.com/settings/usage). On a personal plan, turn off app credit use and keep this app’s weekly limit below 100%, such as 25%. A Business workspace administrator must verify that the member has included usage and cannot use workspace credits. Calibre GTM requires your confirmation because the public OAuth API does not expose those credit settings. [OpenAI’s account usage guide](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
+3. Confirm the settings in Calibre GTM and select **Enable subscription usage**. The account model catalog determines the available models. The editorial worker uses the real Amsterdam calendar for connected runs. If the upcoming week already contains a released fixture batch, use **Find a week by its Monday** under **Cutoff and future topics** to select an unused week, or wait for the following one.
+
+Start the web app and the dedicated editorial worker in separate terminals. The standard worker continues to handle the outreach simulator and the fixture editor.
+
+```sh
+./.venv/bin/python -m pip install -r requirements.txt
+npm --prefix frontend run build
+./.venv/bin/python manage.py runserver 127.0.0.1:8000 --noreload
+./.venv/bin/python manage.py runworker --editorial --loop
+```
+
+| Stage | Default | Reasoning effort |
+| --- | --- | --- |
+| Public web research and topic planning | GPT-6.2 Sol | Medium |
+| Voice-matched draft | GPT-6.1 Terra | Low |
+| Independent fact and editorial review | GPT-6.2 Sol | Medium |
+
+If Terra is unavailable, the writer can use GPT-6.2 Sol or GPT-6.1 Sol at low effort. Research and validation can use GPT-6.1 Sol at medium effort. Each alternative must be listed for the signed-in account. Operator overrides are available through `CALIBRE_LINKEDIN_RESEARCH_MODEL`, `CALIBRE_LINKEDIN_WRITER_MODEL` and `CALIBRE_LINKEDIN_REVIEW_MODEL`. A configured model must also be listed for the account. Astra is opt-in. The model defaults are based on the [OpenAI model catalog](https://developers.openai.com/api/docs/models), including Terra’s natural writing specialization. Review actual voice fidelity on the first batch.
+
+The worker makes a single public research request for the batch, without founder materials, and saves its citations. Those citations are topic research. For publication evidence, attach an approved excerpt with provenance through Materials. Writer and checker requests use bounded context, successful stages are saved, and a quota error stops the run until you retry. Completed batches remain stable. An OAuth token is the only OpenAI credential used by this provider.
+
+### Verification with the connected account
+
+The local tests exercise signed token verification, model routing, stage contracts, quota handling and retry through mocked OpenAI responses. Live authorization, JSON response mode, web search entitlement, and the account’s usage accounting still need verification on the intended account. For the first batch, use synthetic editorial inputs with one supported claim and one unsupported claim. Check the citation history, verify the unsupported claim stays out of the ready queue, inspect the writing style and confirm Calibre GTM usage in ChatGPT Settings. The local preview does not publish to LinkedIn.

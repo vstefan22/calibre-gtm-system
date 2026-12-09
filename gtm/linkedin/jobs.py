@@ -2,23 +2,24 @@
 
 from datetime import timedelta
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
+from .chatgpt import PROVIDER, selected_provider
 from .models import Batch, Brief, Feedback, Material, Post, Run, RunStep, Slot, Voice
-from .providers import Draft, Idea, MinerInput, Mining, ProviderUnavailable, WriterInput, provider_for
+from .providers import Draft, Idea, MinerInput, Mining, ProviderBlocked, ProviderUnavailable, WriterInput, provider_for
 from .services import (
     AMSTERDAM, FORMATS, append_revision, decide, default_voice, eligible, evidence_for, latest_voice,
-    material_rows, next_monday, open_week, select_revision, touch_slot,
+    material_rows, next_monday, open_week, reviewer_input, select_revision, touch_slot,
 )
 
 MAX_BRIEFS = 9
 MAX_ATTEMPTS = 3
 STAGES = ("mine", "write", "review", "assemble")
 RETRY_DELAY = timedelta(minutes=5)
+LIVE_LEASE = timedelta(minutes=5)
 
 
 @transaction.atomic
@@ -38,7 +39,7 @@ def queue_week(owner, monday, *, voice_id=None, manual=False):
                     step.save(update_fields=["status"])
                 run.status, run.error = "queued", ""
                 if not run.steps.filter(status="done").exists():
-                    run.provider = settings.LINKEDIN_EDITORIAL_PROVIDER
+                    run.provider = selected_provider(owner)
             run.save(update_fields=["manual", "status", "error", "provider", "updated_at"])
         return run
     if batch.released_at:
@@ -55,20 +56,26 @@ def queue_week(owner, monday, *, voice_id=None, manual=False):
         status__in=["selected", "rejected"],
     ).values_list("angle", flat=True))
     return Run.objects.create(
-        batch=batch, voice=latest_voice(voice), provider=settings.LINKEDIN_EDITORIAL_PROVIDER, manual=manual,
+        batch=batch, voice=latest_voice(voice), provider=selected_provider(owner), manual=manual,
         inputs={"materials": list(map(str, materials)), "prior_angles": prior,
                 "directions": [{"id": str(row["id"]), "text": row["text"]} for row in directions],
                 "examples": examples, "slots": {str(slot.pk): slot.version for slot in batch.slots.all()}},
     )
 
 
-def mine(run, step):
+def miner_input(run):
     batch = run.batch
     materials = tuple(map(evidence_for, material_rows(batch.owner, run.inputs["materials"])))
-    result = provider_for(run.provider).mine(MinerInput(
+    return MinerInput(
         batch.monday, materials, tuple(run.inputs["prior_angles"]),
         tuple(item["text"] for item in run.inputs["directions"]),
-    ))
+    )
+
+
+def mine(run, step, result=None):
+    batch = run.batch
+    if result is None:
+        result = provider_for(run.provider, batch.owner).mine(miner_input(run))
     if not isinstance(result, Mining) or len(result.ideas) > MAX_BRIEFS:
         raise ValidationError("The topic provider exceeded the brief budget.")
     seen = {angle.casefold() for angle in run.inputs["prior_angles"]}
@@ -92,28 +99,40 @@ def mine(run, step):
         )
         accepted.append(str(brief.pk))
     step.output = {"briefs": accepted, "rejected": rejected}
+    if result.research:
+        step.output["research"] = list(result.research)
     if result.usage:
         step.output["usage"] = result.usage
 
 
-def write(run, step):
+def writer_input(run, brief):
+    materials = tuple(map(evidence_for, material_rows(run.batch.owner, brief.source_ids)))
+    idea = Idea(brief.angle, brief.reader, brief.takeaway, tuple(brief.tags), brief.proposed_format,
+                tuple(brief.source_ids), tuple(brief.gaps), brief.date_sensitive, brief.evergreen)
+    return WriterInput(
+        idea, run.batch.owner.get_username(), tuple(run.voice.samples), tuple(run.voice.preferences),
+        tuple(run.inputs["examples"]), materials,
+    )
+
+
+def alternate_needs_samples(run):
+    return not run.voice.voice.default and not run.voice.samples
+
+
+def write(run, step, draft=None):
     brief = Brief.objects.get(batch=run.batch, pk=step.item)
-    if not run.voice.voice.default and not run.voice.samples:
+    if alternate_needs_samples(run):
         brief.gaps = [*brief.gaps, "Add approved samples for the alternate voice."]
         brief.status = "rejected"
         brief.save(update_fields=["gaps", "status"])
         step.output = {"blocked": brief.gaps}
         return
-    materials = tuple(map(evidence_for, material_rows(run.batch.owner, brief.source_ids)))
-    idea = Idea(brief.angle, brief.reader, brief.takeaway, tuple(brief.tags), brief.proposed_format,
-                tuple(brief.source_ids), tuple(brief.gaps), brief.date_sensitive, brief.evergreen)
-    draft = provider_for(run.provider).draft(WriterInput(
-        idea, run.batch.owner.get_username(), tuple(run.voice.samples), tuple(run.voice.preferences),
-        tuple(run.inputs["examples"]), materials,
-    ))
+    context = writer_input(run, brief)
+    if draft is None:
+        draft = provider_for(run.provider, run.batch.owner).draft(context)
     if not isinstance(draft, Draft) or not draft.copy.strip() or len(draft.copy) > 3000 or draft.format not in FORMATS:
         raise ValidationError("The writer returned invalid copy or an unsupported format.")
-    if not set(draft.asset_ids).issubset({source.id for source in materials if source.kind == "asset"}):
+    if not set(draft.asset_ids).issubset({source.id for source in context.materials if source.kind == "asset"}):
         raise ValidationError("The writer selected an asset outside the brief.")
     post, _ = Post.objects.get_or_create(brief=brief)
     target = run.batch.monday + timedelta(days=brief.position) if brief.position is not None else None
@@ -124,10 +143,13 @@ def write(run, step):
         step.output["usage"] = draft.usage
 
 
-def review(run, step):
-    brief = Brief.objects.get(batch=run.batch, pk=step.item)
-    revision = brief.post.revisions.order_by("number").first()
-    verdict = decide(revision, run.provider)
+def review_revision(run, item):
+    brief = Brief.objects.get(batch=run.batch, pk=item)
+    return brief.post.revisions.order_by("number").first()
+
+
+def review(run, step, result=None):
+    verdict = decide(review_revision(run, step.item), run.provider, result)
     step.output = {"review": str(verdict.pk), "decision": verdict.decision}
     if usage := getattr(verdict, "provider_usage", None):
         step.output["usage"] = usage
@@ -182,6 +204,8 @@ def assemble(run, step, at):
 
 
 def stage_items(run):
+    if run.stage == "mine" and run.provider == PROVIDER:
+        return ["public-research", "week"]
     if run.stage in {"mine", "assemble"}:
         return ["week"]
     ids = mined_briefs(run).order_by("created_at", "pk")
@@ -190,15 +214,30 @@ def stage_items(run):
     return [str(pk) for pk in ids.values_list("pk", flat=True)]
 
 
-@transaction.atomic
 def advance(batch_id, at):
+    claim = claim_step(batch_id, at)
+    if isinstance(claim, bool):
+        return claim
+    run, step = claim
+    outcome = None
+    error = None
+    try:
+        if run.provider == PROVIDER and step.stage != "assemble":
+            outcome = live_result(run, step)
+    except (ProviderUnavailable, TimeoutError, ValidationError) as exc:
+        error = exc
+    return finish_step(run.batch_id, step, at, outcome, error)
+
+
+@transaction.atomic
+def claim_step(batch_id, at):
     batch = Batch.objects.select_for_update(skip_locked=True).filter(pk=batch_id).first()
     if not batch or batch.released_at:
         return False
     run = Run.objects.select_for_update(of=("self",)).select_related("voice__voice", "batch__owner").get(batch=batch)
     if run.status not in {"queued", "waiting", "retry", "running"}:
         return False
-    local = at.astimezone(AMSTERDAM).date()
+    local = (timezone.now() if run.provider == PROVIDER else at).astimezone(AMSTERDAM).date()
     if not run.manual and run.stage in {"review", "assemble"} and local < batch.monday - timedelta(days=3):
         if run.status != "waiting":
             run.status = "waiting"
@@ -212,40 +251,88 @@ def advance(batch_id, at):
         run.save(update_fields=["stage", "status", "updated_at"])
         return True
     step, _ = RunStep.objects.get_or_create(run=run, stage=run.stage, item=item)
-    if step.status == "failed" and step.attempted_at + RETRY_DELAY > at:
+    timestamp = timezone.now() if run.provider == PROVIDER else at
+    if step.status == "failed" and step.attempted_at + RETRY_DELAY > timestamp:
+        return False
+    if step.status == "running" and run.updated_at + LIVE_LEASE > timezone.now():
+        return False
+    if step.status == "running" and step.attempts >= MAX_ATTEMPTS:
+        step.status, step.error = "failed", "The editorial worker stopped during this stage. Retry the run."
+        run.status, run.error = "failed", step.error
+        step.save(update_fields=["status", "error"])
+        run.save(update_fields=["status", "error", "updated_at"])
         return False
     step.attempts += 1
-    step.attempted_at = at
+    step.attempted_at = timestamp
+    step.status = "running"
+    step.save(update_fields=["attempts", "attempted_at", "status"])
     run.status, run.error = "running", ""
+    run.save(update_fields=["status", "error", "updated_at"])
+    return run, step
+
+
+def live_result(run, step):
+    provider = provider_for(run.provider, run.batch.owner)
+    if step.stage == "mine":
+        if step.item == "public-research":
+            return provider.discover(run.batch.monday)
+        research = run.steps.get(stage="mine", item="public-research", status="done").output
+        return provider.mine(miner_input(run), research=research)
+    if step.stage == "write":
+        if alternate_needs_samples(run):
+            return None
+        return provider.draft(writer_input(run, Brief.objects.get(batch=run.batch, pk=step.item)))
+    return provider.review(reviewer_input(review_revision(run, step.item)))
+
+
+@transaction.atomic
+def finish_step(batch_id, claimed, at, outcome, error):
+    batch = Batch.objects.select_for_update().get(pk=batch_id)
+    run = Run.objects.select_for_update(of=("self",)).select_related("voice__voice", "batch__owner").get(batch=batch)
+    step = run.steps.get(pk=claimed.pk)
+    if batch.released_at or run.stage != claimed.stage or step.status != "running" or step.attempts != claimed.attempts:
+        return False
     try:
         with transaction.atomic():
+            if error is not None:
+                raise error
             if run.stage == "assemble":
-                assemble(run, step, at)
+                assemble(run, step, timezone.now() if run.provider == PROVIDER else at)
+            elif step.item == "public-research":
+                step.output = outcome
             else:
-                {"mine": mine, "write": write, "review": review}[run.stage](run, step)
+                {"mine": mine, "write": write, "review": review}[run.stage](run, step, outcome)
     except (ProviderUnavailable, TimeoutError, ValidationError) as exc:
         step.status, step.error = "failed", "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
         step.output = {}
-        run.status = "failed" if step.attempts >= MAX_ATTEMPTS else "retry"
+        run.status = "failed" if isinstance(exc, ProviderBlocked) or step.attempts >= MAX_ATTEMPTS else "retry"
         run.error = step.error or "The editorial stage timed out. Retry the run."
     else:
-        step.status, step.error, step.finished_at = "done", "", at
+        step.status, step.error, step.finished_at = "done", "", timezone.now() if run.provider == PROVIDER else at
         if run.status == "running":
             run.status = "queued"
-    step.save(update_fields=["attempts", "attempted_at", "status", "output", "error", "finished_at"])
+    step.save(update_fields=["status", "output", "error", "finished_at"])
     run.save(update_fields=["status", "error", "updated_at"])
     return run.status not in {"retry", "failed", "complete", "partial"}
 
 
-def drain(at, max_steps=30):
-    monday = next_monday(at)
-    existing = Run.objects.filter(batch__owner_id=OuterRef("owner_id"), batch__monday=monday)
-    owners = Voice.objects.filter(default=True, owner__is_active=True).filter(~Exists(existing)).select_related("owner").order_by("pk")
-    for voice in owners[:10]:
-        queue_week(voice.owner, monday)
-    batches = Run.objects.filter(status__in=["queued", "running", "waiting", "retry"]).order_by(
-        "updated_at",
-    ).values_list("batch_id", flat=True)[:10]
+def drain(at, max_steps=30, *, live=False):
+    preview_monday = next_monday(at)
+    real_monday = next_monday(timezone.now())
+    owners = Voice.objects.filter(default=True, owner__is_active=True).select_related("owner").order_by("pk")
+    queued = 0
+    for voice in owners.iterator():
+        if (selected_provider(voice.owner) == PROVIDER) != live:
+            continue
+        monday = real_monday if live else preview_monday
+        if not Run.objects.filter(batch__owner=voice.owner, batch__monday=monday).exists():
+            queue_week(voice.owner, monday)
+            queued += 1
+            if queued >= 10:
+                break
+    active = Run.objects.filter(status__in=["queued", "running", "waiting", "retry"])
+    active = active.filter(provider=PROVIDER) if live else active.exclude(provider=PROVIDER)
+    batches = active.order_by("updated_at").values_list("batch_id", flat=True)[:10]
     remaining = max_steps
     for batch_id in list(batches):
         while remaining:

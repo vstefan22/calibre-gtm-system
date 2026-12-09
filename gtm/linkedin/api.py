@@ -2,16 +2,19 @@ from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
 from rest_framework import serializers
 from rest_framework.response import Response
 
 from gtm.api import WorkspaceAPI
 from gtm.clock import now
 
+from . import chatgpt
 from .jobs import queue_week
 from .models import Batch, EditorialSettings, Feedback, Material, Review, Revision, ScheduleConfirmation, Slot, Voice
 from .providers import ProviderUnavailable
@@ -167,7 +170,8 @@ def run_data(run):
 
 class WeekAPI(EditorialAPI):
     def get(self, request):
-        at = now()
+        provider = chatgpt.selected_provider(request.user)
+        at = timezone.now() if provider == chatgpt.PROVIDER else now()
         options = validated(WeekInput, request.query_params)
         monday = options.get("monday", next_monday(at))
         if monday.weekday() != 0:
@@ -190,19 +194,22 @@ class WeekAPI(EditorialAPI):
                 held.append({"id": str(brief.pk), "angle": brief.angle, "gaps": brief.gaps,
                              "revision": revision_data(revision) if revision else None,
                              "reason": review.rationale if review else "The brief still needs author input."})
+        run = getattr(batch, "run", None)
         return Response({
             "monday": monday, "upcoming": next_monday(at), "cutoff": cutoff.isoformat(), "provisional": provisional,
             "cutoff_setting": None if provisional else cutoff.strftime("%H:%M"),
             "released_at": batch.released_at if batch else None, "slots": slots,
             "ready": sum(slot["state"] == "ready" for slot in slots),
-            "run": run_data(getattr(batch, "run", None)), "provider": settings.LINKEDIN_EDITORIAL_PROVIDER,
+            "run": run_data(run), "provider": run.provider if run else provider,
             "held": held,
             "weeks": list(Batch.objects.filter(owner=request.user).order_by("-monday").values_list("monday", flat=True)),
         })
 
     def post(self, request):
         options = validated(WeekInput, request.data)
-        monday = options.get("monday", next_monday(now()))
+        provider = chatgpt.selected_provider(request.user)
+        at = timezone.now() if provider == chatgpt.PROVIDER else now()
+        monday = options.get("monday", next_monday(at))
         batch = open_week(request.user, monday)
         if options["action"] == "run":
             queue_week(request.user, monday, voice_id=options.get("voice_id"), manual=True)
@@ -310,3 +317,40 @@ class CutoffAPI(EditorialAPI):
         data = validated(CutoffInput, request.data)
         EditorialSettings.objects.update_or_create(owner=request.user, defaults=data)
         return Response(data)
+
+
+class ChatGPTInput(serializers.Serializer):
+    action = serializers.ChoiceField(("connect", "enable", "disable", "disconnect"))
+    subscription_only = serializers.BooleanField(required=False, default=False)
+
+
+class ChatGPTAPI(EditorialAPI):
+    def get(self, request):
+        response = Response(chatgpt.connection(request.user))
+        response["Cache-Control"] = "no-store"
+        return response
+
+    def post(self, request):
+        options = validated(ChatGPTInput, request.data)
+        if options["action"] == "connect":
+            response = Response({"authorization_url": chatgpt.begin(request)})
+            response["Cache-Control"] = "no-store"
+            return response
+        if options["action"] == "enable" and not options["subscription_only"]:
+            raise ValidationError("Confirm that credits are disabled before enabling ChatGPT.")
+        chatgpt.configure(request.user, options["action"])
+        return Response(status=204)
+
+
+@never_cache
+@require_GET
+def chatgpt_callback(request):
+    try:
+        chatgpt.complete(request)
+    except ProviderUnavailable:
+        result = "error"
+    else:
+        result = "connected"
+    response = HttpResponseRedirect("/linkedin/?chatgpt=" + result)
+    response["Referrer-Policy"] = "no-referrer"
+    return response

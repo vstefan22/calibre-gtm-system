@@ -63,3 +63,19 @@ REST_FRAMEWORK = {
 # Editorial uploads are streamed through authenticated views, with no public media route.
 MEDIA_ROOT = os.getenv("CALIBRE_PRIVATE_MEDIA", str(BASE_DIR / ".private-media"))
 LINKEDIN_EDITORIAL_PROVIDER = os.getenv("CALIBRE_LINKEDIN_PROVIDER", "fixture")
+
+CHATGPT_EDITORIAL_ORIGIN = os.getenv("CALIBRE_CHATGPT_ORIGIN", "http://127.0.0.1:8000")
+CHATGPT_EDITORIAL_STORAGE = os.getenv("CALIBRE_CHATGPT_STORAGE", str(BASE_DIR / ".chatgpt-editorial"))
+CHATGPT_EDITORIAL_MODELS = {
+    "mine": os.getenv("CALIBRE_LINKEDIN_RESEARCH_MODEL"),
+    "write": os.getenv("CALIBRE_LINKEDIN_WRITER_MODEL"),
+    "review": os.getenv("CALIBRE_LINKEDIN_REVIEW_MODEL"),
+}
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {"chatgpt_callback": {"()": "gtm.linkedin.chatgpt.CallbackLogFilter"}},
+    "formatters": {"server": {"()": "django.utils.log.ServerFormatter", "format": "[{server_time}] {message}", "style": "{"}},
+    "handlers": {"server": {"class": "logging.StreamHandler", "formatter": "server", "filters": ["chatgpt_callback"]}},
+    "loggers": {"django.server": {"handlers": ["server"], "level": "INFO", "propagate": False}},
+}

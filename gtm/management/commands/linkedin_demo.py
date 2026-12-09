@@ -5,8 +5,10 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 
 from gtm.clock import now
+from gtm.linkedin.chatgpt import PROVIDER, selected_provider
 from gtm.linkedin.fixtures import seed_material
 from gtm.linkedin.jobs import advance, queue_week
+from gtm.linkedin.models import Run
 from gtm.linkedin.services import next_monday
 
 
@@ -28,6 +30,9 @@ class Command(BaseCommand):
             owner.set_password(password)
             owner.save(update_fields=["password"])
             self.stdout.write(f"Local fixture credentials: {owner.username} / {password}")
+        if (selected_provider(owner) == PROVIDER
+                or Run.objects.filter(batch__owner=owner, batch__monday=monday, provider=PROVIDER).exists()):
+            raise CommandError("Choose a separate fixture user for the offline demo.")
         voice, _ = seed_material(owner)
         run = queue_week(owner, monday, voice_id=voice.pk, manual=True)
         for _ in range(30):

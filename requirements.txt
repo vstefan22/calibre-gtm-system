@@ -3,3 +3,4 @@ asgiref==3.13.0
 psycopg==3.3.9
 sqlparse==0.6.1
 djangorestframework==3.16.1
+PyJWT[crypto]==2.12.1

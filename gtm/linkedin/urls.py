@@ -3,6 +3,8 @@ from django.urls import path
 from . import api
 
 urlpatterns = [
+    path("chatgpt/", api.ChatGPTAPI.as_view(), name="linkedin-chatgpt"),
+    path("chatgpt/callback/", api.chatgpt_callback, name="linkedin-chatgpt-callback"),
     path("week/", api.WeekAPI.as_view(), name="linkedin-week"),
     path("week/<str:monday>/direction/", api.DirectionAPI.as_view(), name="linkedin-direction"),
     path("slots/<uuid:pk>/", api.SlotAPI.as_view(), name="linkedin-slot"),
