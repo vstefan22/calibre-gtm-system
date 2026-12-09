@@ -127,7 +127,7 @@ class HistoricalImportTests(CRMFixture):
         self.assertNotIn("=discarded", source["values"])
         self.assertNotIn("discarded fit value", source["values"])
         self.assertNotIn("  ICP_FIT ", source["cells"])
-        self.assertEqual(source["cells"]["Company"], prospect.company_label)
+        self.assertEqual(source["cells"]["Company"], prospect.company_name)
 
     def test_apollo_discards_a_retired_csv_column_before_saving_source_evidence(self):
         from .staging import snapshot_apollo
@@ -272,10 +272,10 @@ class MetricsExperimentTests(CRMFixture):
         campaign = prospect.campaign_ref
         campaign.status = Campaign.Status.ACTIVE
         campaign.save(update_fields=["status"])
-        other = Prospect.objects.create(company=self.company, company_label=self.company.name, campaign_ref=campaign)
+        other = Prospect.objects.create(company=self.company, campaign_ref=campaign)
         experiment = Experiment.objects.create(
             code="COPY-NEW", enrollment_start=AT.date(),
-            enrollment_stop=AT.date() + timedelta(days=3), status="Running", window_days=10,
+            enrollment_stop=AT.date() + timedelta(days=3), status="Active", window_days=10,
             classifier="positive_reply", variant_a="A", variant_b="B",
         )
         experiment.campaigns.add(campaign)
@@ -291,7 +291,7 @@ class MetricsExperimentTests(CRMFixture):
         mature = experiment_results(experiment, AT + timedelta(days=15))["arms"][prospect.test_group]
         self.assertEqual((mature["assigned"], mature["exposed"], mature["mature"], mature["converted"]), (1, 1, 1, 1))
         self.assertEqual(mature["rate"], 1.0)
-        ambiguous = Prospect.objects.create(company=self.company, company_label=self.company.name, campaign_ref=campaign)
+        ambiguous = Prospect.objects.create(company=self.company, campaign_ref=campaign)
         experiment.pk = None
         experiment.code = "COPY-AMBIGUOUS"
         experiment.save()
@@ -439,6 +439,15 @@ class CampaignCatalogTests(CRMFixture):
         self.assertEqual(response.status_code, 201, response.data)
         return Campaign.objects.get(pk=response.data["id"])
 
+    def experiment_definition(self, *campaigns, **changes):
+        return {
+            "hypothesis": "Try a shorter opening", "variant_a": "A", "variant_b": "B",
+            "primary_metric": "Email reply rate", "status": "Active",
+            "enrollment_start": AT.date().isoformat(),
+            "enrollment_stop": (AT.date() + timedelta(days=7)).isoformat(),
+            "eligible_campaigns": [campaign.name for campaign in campaigns], **changes,
+        }
+
     def test_quick_note_appends_once_without_changing_the_lead_or_sending_outreach(self):
         prospect = self.upload()
         path = f"prospects/{prospect.pk}/"
@@ -479,15 +488,44 @@ class CampaignCatalogTests(CRMFixture):
         labels = ["Sort Alpha", "Sort Bravo", "Sort Unknown"]
         for label, status, action, day in zip(labels, ["New", "Engaged", ""], ["Follow Up", "Reach Out", ""],
                                               [AT.date(), FRIDAY.date(), None], strict=True):
-            Prospect.objects.create(company_label=label, status=status, next_action=action,
+            Prospect.objects.create(unresolved_company_name=label, status=status, next_action=action,
                                     next_action_date=day, date_added=day)
         for field in ("status", "next_action", "next_action_date", "date_added"):
             ascending = labels if field == "next_action" else [labels[1], labels[0], labels[2]]
             for order, expected in ((field, ascending), ("-" + field, [ascending[1], ascending[0], labels[2]])):
                 with self.subTest(order=order):
                     rows = self.get("prospects/", q="Sort", sort=order)["rows"]
-                    self.assertEqual([row["company_label"] for row in rows], expected)
-        self.assertEqual([row["company_label"] for row in self.get("prospects/", q="Sort")["rows"]], labels)
+                    self.assertEqual([row["company_name"] for row in rows], expected)
+        self.assertEqual([row["company_name"] for row in self.get("prospects/", q="Sort")["rows"]], labels)
+
+    def test_lead_without_company_label_editable_fields_and_conversion(self):
+        created = self.post("prospects/", {"key": str(uuid4()), "changes": {
+            "contact_name": "Example Buyer", "website": f"https://{self.company.domain}",
+            "company_label": "Ignored Legacy Input",
+        }})
+        self.assertEqual(created.status_code, 201, created.data)
+        path = f'prospects/{created.data["prospect"]}/'
+        lead = self.get(path)
+        self.assertNotIn("company_label", lead)
+        self.assertEqual(lead["company_name"], self.company.name)
+        self.assertEqual(lead["role_option"], "Other")
+        changes = {
+            "buyer_role": "Founder", "linkedin": "https://www.linkedin.com/in/example-buyer",
+            "linkedin_status": "Pending", "next_action": "Follow Up", "next_action_date": "2026-12-10",
+        }
+        for field, value in changes.items():
+            saved = self.post(path, {"key": str(uuid4()), "changes": {field: value}})
+            self.assertEqual(saved.status_code, 200, saved.data)
+        lead = self.get(path)
+        for field, value in changes.items():
+            self.assertEqual(lead[field], value)
+        invalid = self.post(path, {"key": str(uuid4()), "changes": {"buyer_role": "Workflow lead"}})
+        self.assertEqual(invalid.status_code, 400, invalid.data)
+        data = {"key": str(uuid4()), "action": "status", "value": "Converted to Opportunity"}
+        first = self.post(path + "action/", data)
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(self.post(path + "action/", data).data, first.data)
+        self.assertEqual(Deal.objects.filter(company=self.company).count(), 1)
 
     def test_campaign_links_counts_filters_and_future_assignment(self):
         campaign = self.create_campaign("Booking pilot")
@@ -495,15 +533,12 @@ class CampaignCatalogTests(CRMFixture):
         prospect = self.upload()
         self.assertEqual(prospect.campaign_ref.status, Campaign.Status.PREPARATION)
 
-        new = {"company_label": "Another lead"}
+        new = {"contact_name": "Another lead"}
         for rejected in (prep.name, "Made up"):
             response = self.post("prospects/", {"key": str(uuid4()), "changes": {**new, "campaign": rejected}})
             self.assertEqual(response.status_code, 400, response.data)
 
-        definition = {
-            "status": "Running", "enrollment_start": AT.date().isoformat(),
-            "enrollment_stop": (AT.date() + timedelta(days=7)).isoformat(), "primary_metric": "Email reply rate",
-        }
+        definition = self.experiment_definition()
         response = self.post("experiments/", {**definition, "eligible_campaigns": ["Unknown campaign"]})
         self.assertEqual(response.status_code, 400, response.data)
         response = self.post("experiments/", {**definition, "eligible_campaigns": [campaign.name, prep.name]})
@@ -518,13 +553,13 @@ class CampaignCatalogTests(CRMFixture):
         self.assertEqual(prospect.campaign_ref, campaign)
         self.assertEqual(prospect.experiment, experiment)
         second_contact = Prospect.objects.create(
-            company=self.company, company_label=self.company.name, campaign_ref=campaign, status="Engaged",
+            company=self.company, campaign_ref=campaign, status="Engaged",
         )
         self.command(prospect, "reply", channel="Email", value="Positive", text="Interested")
         self.command(prospect, "status", value="Converted to Opportunity")
         deal = Deal.objects.get(company=self.company)
         self.assertEqual((deal.campaign_ref, deal.experiment), (campaign, experiment))
-        Prospect.objects.create(company=self.company, company_label=self.company.name, campaign_ref=campaign, status="New")
+        Prospect.objects.create(company=self.company, campaign_ref=campaign, status="New")
         Deal.objects.create(company_label="Closed", campaign_ref=campaign, stage="Closed Won")
 
         counts = next(item for item in self.get("campaigns/") if item["id"] == str(campaign.pk))
@@ -555,30 +590,37 @@ class CampaignCatalogTests(CRMFixture):
         self.assertEqual(self.get("catalog/")["experiment_primary_metrics"], labels)
         self.assertEqual(self.post("experiments/", {"primary_metric": "Other"}).status_code, 400)
         Experiment.objects.create(code="HISTORICAL")
-        payload = {"key": str(uuid4()), "primary_metric": labels[1], "code": "manual", "window_days": 99,
-                   "classifier": "reply", "downstream": "free text"}
+        campaign = self.create_campaign("Experiment campaign")
+        payload = self.experiment_definition(
+            campaign, key=str(uuid4()), primary_metric=labels[1], code="manual", window_days=99,
+            classifier="reply", downstream="free text", checkpoint="old", eligibility_text="old",
+        )
         first = self.post("experiments/", payload)
         self.assertEqual(first.status_code, 201, first.data)
         self.assertEqual(first.data["code"], "test-001")
-        self.assertTrue({"classifier", "window_days", "downstream"}.isdisjoint(first.data))
+        self.assertTrue({"classifier", "window_days", "downstream", "checkpoint", "eligibility_text"}.isdisjoint(first.data))
         self.assertEqual(self.post("experiments/", payload).data, first.data)
         record = Experiment.objects.get(pk=first.data["id"])
         self.assertEqual((record.classifier, record.window_days, record.downstream), ("positive_email_reply", 14, ""))
         Experiment.objects.create(code="TEST-009")
-        following = self.post("experiments/", {"primary_metric": "Deals won"})
+        following = self.post("experiments/", self.experiment_definition(campaign, primary_metric="Deals won", status="Paused"))
         self.assertEqual(following.data["code"], "test-010")
         edited = self.post(f"experiments/{record.pk}/", {"code": "replacement", "hypothesis": "Updated"})
         self.assertEqual((edited.status_code, edited.data["code"]), (200, "test-001"))
+        self.assertEqual(self.get("catalog/")["experiment_statuses"], ["In preparation", "Active", "Paused", "Completed"])
+        self.assertEqual([row["code"] for row in self.get("experiments/", status="Paused")["rows"]], ["test-010"])
+        for field in ("hypothesis", "variant_a", "variant_b", "enrollment_start", "enrollment_stop", "status",
+                      "primary_metric", "eligible_campaigns"):
+            data = self.experiment_definition(campaign)
+            data.pop(field)
+            self.assertIn(field, self.post("experiments/", data).data, field)
 
     def test_positive_email_metric_requires_an_email_exposure_and_positive_email_reply(self):
         lead = self.upload()
         campaign = lead.campaign_ref
         campaign.status = Campaign.Status.ACTIVE
         campaign.save(update_fields=["status"])
-        created = self.post("experiments/", {
-            "primary_metric": "Positive email reply rate", "eligible_campaigns": [campaign.name], "status": "Running",
-            "enrollment_start": AT.date().isoformat(), "enrollment_stop": (AT + timedelta(days=1)).date().isoformat(),
-        })
+        created = self.post("experiments/", self.experiment_definition(campaign, primary_metric="Positive email reply rate"))
         self.assertEqual(created.status_code, 201, created.data)
         experiment = Experiment.objects.get(pk=created.data["id"])
         self.command(lead, "initialize")
@@ -603,7 +645,8 @@ class CampaignCatalogTests(CRMFixture):
         self.assertTrue(placeholder.historical_reference)
         self.assertIn(placeholder.code, [entry["code"] for entry in self.get("catalog/")["experiments"]])
         self.assertEqual(len(self.get("prospects/", experiment=placeholder.code)["rows"]), 1)
-        response = self.post(f"experiments/{placeholder.pk}/", {"hypothesis": "Explicit operator definition"})
+        response = self.post(f"experiments/{placeholder.pk}/",
+                             self.experiment_definition(prospect.campaign_ref, hypothesis="Explicit operator definition"))
         self.assertEqual(response.status_code, 200, response.data)
         placeholder.refresh_from_db()
         self.assertFalse(placeholder.historical_reference)
@@ -617,7 +660,7 @@ class CampaignCatalogTests(CRMFixture):
             ("First Australia", "AU"), ("Second Australia", "Australia"),
             ("Foreign", "France"), ("Explicit Other", "Other"), ("Unknown", ""),
         ):
-            Prospect.objects.create(company_label=label, country=country)
+            Prospect.objects.create(unresolved_company_name=label, country=country)
 
         catalog = self.get("catalog/")
         self.assertEqual(catalog["countries"], ["US", "UK", "Canada", "Australia", "Other"])
@@ -629,10 +672,10 @@ class CampaignCatalogTests(CRMFixture):
         self.assertEqual({row["country"] for row in rows}, {"France", "Other"})
         self.assertEqual({row["country_option"] for row in rows}, {"Other"})
 
-        response = self.post("prospects/", {"key": str(uuid4()), "changes": {"company_label": "New lead", "country": "Canada"}})
+        response = self.post("prospects/", {"key": str(uuid4()), "changes": {"contact_name": "New lead", "country": "Canada"}})
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(Prospect.objects.get(pk=response.data["prospect"]).country, "CA")
-        self.assertEqual(Prospect.objects.get(company_label="Foreign").country, "France")
+        self.assertEqual(Prospect.objects.get(unresolved_company_name="Foreign").country, "France")
 
     def test_role_dropdown_filters_titles_without_rewriting_history(self):
         for label, role in (
@@ -640,16 +683,16 @@ class CampaignCatalogTests(CRMFixture):
             ("CFO", "Chief Financial Officer"), ("Director", "Director"),
             ("Managing Director", "Managing Director"), ("Historical", "Operations"),
         ):
-            Prospect.objects.create(company_label=label, buyer_role=role)
+            Prospect.objects.create(unresolved_company_name=label, buyer_role=role)
         self.assertEqual(self.get("catalog/")["roles"], [
             "CEO", "Owner", "Founder", "CFO", "COO", "Head of Operations", "Head of Finance",
-            "Director", "Managing Director", "President", "Vice President",
+            "Director", "Managing Director", "President", "Vice President", "Other",
         ])
         self.assertEqual(
-            {row["company_label"] for row in self.get("prospects/", role="CEO")["rows"]},
+            {row["company_name"] for row in self.get("prospects/", role="CEO")["rows"]},
             {"First CEO", "Second CEO"},
         )
-        self.assertEqual([row["company_label"] for row in self.get("prospects/", role="Director")["rows"]], ["Director"])
+        self.assertEqual([row["company_name"] for row in self.get("prospects/", role="Director")["rows"]], ["Director"])
         self.assertEqual([row["role_option"] for row in self.get("prospects/", role="CFO")["rows"]], ["CFO"])
 
         Activity.objects.create(
@@ -663,11 +706,11 @@ class CampaignCatalogTests(CRMFixture):
             section = next(section for section in self.get("metrics/", role=role)["sections"] if section["code"] == "A")
             self.assertEqual(next(row["value"] for row in section["rows"] if row["label"] == "Replies"), 1)
 
-        response = self.post("prospects/", {"key": str(uuid4()), "changes": {"company_label": "New lead", "buyer_role": "Founder"}})
+        response = self.post("prospects/", {"key": str(uuid4()), "changes": {"contact_name": "New lead", "buyer_role": "Founder"}})
         self.assertEqual(response.status_code, 201, response.data)
         self.assertEqual(Prospect.objects.get(pk=response.data["prospect"]).buyer_role, "Founder")
-        self.assertEqual(Prospect.objects.get(company_label="Second CEO").buyer_role, "Chief Executive Officer")
-        self.assertEqual(Prospect.objects.get(company_label="Historical").buyer_role, "Operations")
+        self.assertEqual(Prospect.objects.get(unresolved_company_name="Second CEO").buyer_role, "Chief Executive Officer")
+        self.assertEqual(Prospect.objects.get(unresolved_company_name="Historical").buyer_role, "Operations")
 
     def test_prospect_status_dropdown_options_and_audited_actions(self):
         prospect = self.upload()
@@ -684,7 +727,7 @@ class CampaignCatalogTests(CRMFixture):
             replay = self.post(path, payload)
             self.assertEqual(replay.data, response.data)
             self.assertEqual([item["id"] for item in self.get("prospects/", status=status)["rows"]], [str(prospect.pk)] + (
-                [str(Prospect.objects.get(company_label="Unresolved Archive").pk)] if status == "Engaged" else []
+                [str(Prospect.objects.get(unresolved_company_name="Unresolved Archive").pk)] if status == "Engaged" else []
             ))
         self.assertEqual(Activity.objects.filter(prospect=prospect, kind="Prospect status updated").count(), 5)
         self.assertEqual(Activity.objects.filter(prospect=prospect, kind="Converted to Opportunity").count(), 1)

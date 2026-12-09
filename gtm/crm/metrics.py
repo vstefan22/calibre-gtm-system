@@ -39,8 +39,9 @@ def role_group(value):
 def identity(record):
     if record.company_id:
         return ("company", record.company_id)
-    if record.company_label.strip():
-        return ("legacy name", record.company_label.strip().casefold())
+    name = record.company_name if isinstance(record, Prospect) else record.company_label
+    if name.strip():
+        return ("legacy name", name.strip().casefold())
     return None
 
 
@@ -110,7 +111,7 @@ def metrics(at, filters):
 
     def matching(model):
         return [
-            record for record in model.objects.filter(**dimensions).select_related("campaign_ref")
+            record for record in model.objects.filter(**dimensions).select_related("campaign_ref", "company")
             if not role_filter or role_key(record.buyer_role) == role_filter
         ]
 
@@ -348,15 +349,15 @@ def metrics(at, filters):
         "Exclude reversed dates and same-day date-only pairs", ["Same-day date-only pairs cannot establish ordering."])
 
     attention = [row("Overdue", count=len(overdue)), row("Missing schedule", count=len(missing)), row("Stale opportunity", count=len(stale), threshold=threshold)]
-    attention.extend(row("Overdue: " + p.company_label, due=p.next_action_date.isoformat(), id=str(p.pk)) for p in overdue)
-    attention.extend(row("Missing schedule: " + p.company_label, id=str(p.pk)) for p in missing)
+    attention.extend(row("Overdue: " + p.company_name, due=p.next_action_date.isoformat(), id=str(p.pk)) for p in overdue)
+    attention.extend(row("Missing schedule: " + p.company_name, id=str(p.pk)) for p in missing)
     attention.extend(row("Stale: " + d.company_label, since=last_milestone(d).isoformat(), id=str(d.pk)) for d in stale)
     add("M", "Attention needed", attention, "Prospect and open opportunity", "Amsterdam due date and last milestone",
         "Strict greater-than stale threshold, Decision → Proposal → Assessment Sold → Fit Check Completed → Qualified → Discovery")
 
     issues = []
     deal_ids = {d.company_id for d in deals if d.company_id}
-    duplicate_labels = Counter(p.company_label.strip().casefold() for p in prospects)
+    duplicate_labels = Counter(p.company_name.strip().casefold() for p in prospects)
     for p in prospects:
         checks = (
             (p.status in ACTIVE and not p.campaign_ref_id, "Active missing campaign"),
@@ -365,9 +366,9 @@ def metrics(at, filters):
             (not p.status or not p.date_added, "Missing status or Date Added"),
             (p.status == "Disqualified" and not p.disqualification_reason, "Disqualified without reason"),
             (p.status == "Converted to Opportunity" and p.company_id not in deal_ids and not unknown_deal_attribution, "Converted without opportunity"),
-            (duplicate_labels[p.company_label.strip().casefold()] > 1, "Repeated company reference"),
+            (bool(p.company_name) and duplicate_labels[p.company_name.strip().casefold()] > 1, "Repeated company reference"),
         )
-        issues.extend(row(label, company=p.company_label, id=str(p.pk)) for applies, label in checks if applies)
+        issues.extend(row(label, company=p.company_name, id=str(p.pk)) for applies, label in checks if applies)
     for d in deals:
         dates = [getattr(d, key) for key in ("discovery_date", *MILESTONES) if getattr(d, key)]
         checks = ((not d.company_id, "Orphan opportunity"), (d.stage == "Closed Lost" and not d.lost_reason, "Closed Lost missing reason"),

@@ -8,7 +8,8 @@ import { SourceEvidence } from './Main'
 import type { Experiment, ExperimentDetail, Fields } from './types'
 import { display, Facts, FactsTable, Filters, QueryStatus, RecordDrawer, TextForm, WriteMessage } from './ui'
 
-const fields = ['hypothesis','variant_a','variant_b','enrollment_start','enrollment_stop','checkpoint','status','decision','notes']
+const required = ['hypothesis','variant_a','variant_b','enrollment_start','enrollment_stop']
+const fields = [...required, 'decision','notes']
 
 export function Experiments() {
   const {search} = useLocation()
@@ -16,14 +17,14 @@ export function Experiments() {
   const [id,setId] = useState('')
   return <>
     <Button onClick={() => setId('new')} sx={{mb:2}}>New experiment</Button>
-    <Filters names={['q','campaign','experiment','status']}/>
+    <Filters names={['q','campaign','status']} experimentStatuses/>
     {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
       <DataTable columns={['Experiment','Campaigns','Hypothesis','Primary metric','Status']}>
         {data.data.rows.length ? data.data.rows.map(experiment => <TableRow key={experiment.id}>
           <TableCell><Button variant="text" onClick={() => setId(experiment.id)}>{experiment.code}</Button></TableCell>
           <TableCell>{display(experiment.eligible_campaigns.join(', '))}</TableCell>
           <TableCell>{display(experiment.hypothesis)}</TableCell><TableCell>{experiment.primary_metric}</TableCell>
-          <TableCell>{experiment.historical_reference ? 'Historical reference' : experiment.status}</TableCell>
+          <TableCell>{experiment.status}</TableCell>
         </TableRow>) : <EmptyRow columns={5}>No experiments match these filters.</EmptyRow>}
       </DataTable><Pagination page={data.data.page}/>
     </>}
@@ -77,24 +78,33 @@ function ExperimentEditor({experiment, pending, save}: {
   const original = experiment?.eligible_campaigns ?? []
   const [selected, setSelected] = useState(original)
   const [metric, setMetric] = useState(experiment?.primary_metric ?? '')
+  const [status, setStatus] = useState(experiment?.status ?? '')
   const choices = [...new Set([...(catalog.data?.campaigns ?? []).map(c => c.name), ...original])]
   const metrics = catalog.data?.experiment_primary_metrics ?? []
+  const statuses = catalog.data?.experiment_statuses ?? []
   const values = Object.fromEntries(fields.map(field => [field, experiment?.[field]])) as Fields
   const unchanged = original.length === selected.length && original.every(name => selected.includes(name))
-  return <TextForm fields={fields} values={values} pending={pending || !catalog.data || (!experiment && !metric)} submit={changes => {
+  return <TextForm fields={fields} values={values} required={required}
+    pending={pending || !catalog.data || !metrics.includes(metric) || !statuses.includes(status) || !selected.length} submit={changes => {
     if (metric && metric !== experiment?.primary_metric) changes.primary_metric = metric
+    if (status !== experiment?.status) changes.status = status
     save(changes, unchanged ? undefined : selected)
   }} beforeFields={<>
     <Autocomplete multiple options={choices} value={selected} onChange={(_, value) => setSelected(value)}
       disabled={!catalog.data || pending} filterSelectedOptions
-      renderInput={params => <TextField {...params} label="Eligible campaigns" error={Boolean(catalog.error)}
+      renderInput={params => <TextField {...params} label="Eligible campaigns" required={!selected.length} error={Boolean(catalog.error)}
         helperText={catalog.error ? 'Could not load campaign choices.' : undefined}/>}/>
-    <TextField select label="Primary metric" required={!experiment} value={metric}
+    <TextField select label="Primary metric" required value={metric}
       disabled={!catalog.data || pending} onChange={event => setMetric(event.target.value)}
       slotProps={{inputLabel: {shrink: true}, select: {displayEmpty: true}}}>
       <MenuItem value="" disabled>Choose a metric</MenuItem>
       {metric && !metrics.includes(metric) && <MenuItem value={metric} disabled>{metric}</MenuItem>}
       {metrics.map(option => <MenuItem key={option} value={option}>{option}</MenuItem>)}
+    </TextField>
+    <TextField select label="Status" required value={status} disabled={!catalog.data || pending}
+      onChange={event => setStatus(event.target.value)} slotProps={{inputLabel: {shrink: true}, select: {displayEmpty: true}}}>
+      <MenuItem value="" disabled>Choose a status</MenuItem>
+      {statuses.map(option => <MenuItem key={option} value={option}>{option}</MenuItem>)}
     </TextField>
   </>}/>
 }

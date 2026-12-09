@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q, Subquery, Value
-from django.db.models.functions import Lower, NullIf
+from django.db.models.functions import Coalesce, Lower, NullIf
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
@@ -16,12 +16,12 @@ from gtm.clock import now
 from gtm.intake import serialize_intake
 from gtm.models import Evidence, OutboxAction, WorkItem
 
-from .actions import Conflict, MILESTONES, STATES, activity, deal_command, edit_prospect, execute_once, prospect_command, review_ai
+from .actions import Conflict, MILESTONES, NEXT_ACTIONS, STATES, activity, deal_command, edit_prospect, execute_once, prospect_command, review_ai
 from .apollo import capture_outbound, personalization_preview, queue_personalizations
 from .campaigns import ACTIVE_PROSPECT_STATES, active_campaign, attributed_replies, campaign_counts, open_deals
 from .countries import COUNTRY_OPTIONS, filter_country
 from .experiments import PRIMARY_METRICS, experiment_results, next_experiment_code
-from .forms import ActionForm, ActivityForm, CampaignForm, DealActionForm, DealForm, ExperimentForm, OperationForm, ProspectForm, ReceiptForm
+from .forms import ActionForm, ActivityForm, CampaignForm, DealActionForm, DealForm, ExperimentForm, LINKEDIN_STATUSES, OperationForm, ProspectForm, ReceiptForm
 from .importer import import_snapshot
 from .metrics import last_milestone, metrics
 from .models import Activity, Campaign, Deal, Experiment, ImportRow, Prospect
@@ -70,8 +70,8 @@ class ProspectsAPI(CRMView):
         evidence = Evidence.objects.filter(company_id=OuterRef("company_id")).annotate(
             search=SearchVector("excerpt", "url", config="simple"),
         ).filter(search=SearchQuery(term, search_type="websearch", config="simple"))
-        qs = filtered(Prospect.objects.select_related("campaign_ref", "experiment"), params,
-                      ("company_label", "contact_name", "email", "notes", "company__domain"),
+        qs = filtered(Prospect.objects.select_related("campaign_ref", "experiment", "company"), params,
+                      ("company__name", "unresolved_company_name", "website", "contact_name", "email", "notes", "company__domain"),
                       {"status": "status", "campaign": "campaign_ref__name", "next_action": "next_action", "date": "next_action_date",
                        "experiment": "experiment__code"}, search_extra=Q(Exists(evidence)))
         qs = filter_country(qs, params.get("country"))
@@ -91,7 +91,8 @@ class ProspectsAPI(CRMView):
         if key is None:
             order, key = "-date_added", sorts["date_added"]
         sort = key.desc(nulls_last=True) if order.startswith("-") else key.asc(nulls_last=True)
-        return Response(paged(request, qs.order_by(sort, "company_label", "contact_name", "pk"), ProspectForm))
+        company_order = Coalesce("company__name", NullIf(F("unresolved_company_name"), Value("")), "website")
+        return Response(paged(request, qs.order_by(sort, company_order, "contact_name", "pk"), ProspectForm))
 
     def post(self, request):
         key = validated(OperationForm, request.data)["key"]
@@ -263,7 +264,7 @@ class DealActionAPI(CRMView):
 class ExperimentsAPI(CRMView):
     def get(self, request):
         qs = filtered(Experiment.objects.prefetch_related("campaigns").order_by("-enrollment_start", "code"), request.query_params,
-                      ("code", "hypothesis", "eligibility_text"),
+                      ("code", "hypothesis"),
                       {"status": "status", "campaign": "campaigns__name", "experiment": "code"})
         return Response(paged(request, qs, ExperimentForm))
 
@@ -309,6 +310,9 @@ class CatalogAPI(CRMView):
             "countries": COUNTRY_OPTIONS,
             "roles": ROLE_OPTIONS,
             "prospect_statuses": STATES,
+            "next_actions": NEXT_ACTIONS,
+            "linkedin_statuses": LINKEDIN_STATUSES,
+            "experiment_statuses": Experiment.Status.values,
             "experiment_primary_metrics": list(PRIMARY_METRICS),
         })
 

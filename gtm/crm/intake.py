@@ -19,7 +19,7 @@ def register_company_lead(company, entered_at):
         return
     buyer = slot.contact if slot else None
     Prospect.objects.create(
-        company=company, contact=buyer, from_company_intake=True, company_label=company.name,
+        company=company, contact=buyer, from_company_intake=True,
         website=f"https://{company.domain}" if company.domain else "", country=company.country,
         status="New", date_added=day, contact_name=buyer.name if buyer else "",
         email=buyer.email if buyer else "", buyer_role=slot.role if slot else "",

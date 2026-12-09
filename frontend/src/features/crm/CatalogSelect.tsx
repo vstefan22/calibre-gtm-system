@@ -4,7 +4,7 @@ import { catalogQuery } from './api'
 import { campaignStatuses } from './types'
 
 export function CatalogSelect({ field, name = field, selected = '', assignment = false, disabled = false, change }: {
-  field: 'campaign' | 'experiment' | 'country' | 'role' | 'status'
+  field: 'campaign' | 'experiment' | 'country' | 'role' | 'status' | 'experiment_status' | 'linkedin_status'
   name?: string
   selected?: string
   assignment?: boolean
@@ -20,14 +20,19 @@ export function CatalogSelect({ field, name = field, selected = '', assignment =
     country: (catalog.data?.countries ?? []).map(country => ({value: country, label: country})),
     role: (catalog.data?.roles ?? []).map(role => ({value: role, label: role})),
     status: (catalog.data?.prospect_statuses ?? []).map(status => ({value: status, label: status})),
+    experiment_status: (catalog.data?.experiment_statuses ?? []).map(status => ({value: status, label: status})),
+    linkedin_status: (catalog.data?.linkedin_statuses ?? []).map(status => ({value: status, label: status})),
   }[field]
-  const label = {campaign: 'Campaign', experiment: 'Experiment', country: 'Country', role: 'Role', status: 'Status'}[field]
+  const label = {campaign: 'Campaign', experiment: 'Experiment', country: 'Country', role: 'Role', status: 'Status',
+    experiment_status: 'Status', linkedin_status: 'LinkedIn Status'}[field]
   const emptyOptions = {
     campaign: ['Unassigned', 'All campaigns'],
     experiment: ['Unassigned', 'All experiments'],
     country: ['Not specified', 'All countries'],
-    role: ['Not specified', 'All roles'],
+    role: ['Not specified', 'Any role'],
     status: ['Select status', 'All statuses'],
+    experiment_status: ['Select status', 'All statuses'],
+    linkedin_status: ['Not specified', 'All statuses'],
   }
   const empty = emptyOptions[field][assignment ? 0 : 1]
   const state = change ? { value: selected, onChange: (event: React.ChangeEvent<HTMLInputElement>) => change(event.target.value) }

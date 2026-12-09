@@ -15,12 +15,14 @@ export type Catalog = {
   campaigns: Campaign[]; experiments: { id: string; code: string }[]
   countries: string[]; roles: string[]; prospect_statuses: string[]
   experiment_primary_metrics: string[]
+  experiment_statuses: string[]; next_actions: string[]; linkedin_statuses: string[]
 }
 export type Prospect = Fields & {
-  id: string; company: string | null; contact: string | null; company_label: string
+  id: string; company: string | null; contact: string | null; company_name: string
   contact_name: string; campaign: string | null; status: string; next_action: string; next_action_date: string | null
   date_added: string | null; from_company_intake: boolean
   country_option: string; role_option: string
+  linkedin: string; linkedin_status: string; test: string | null
 }
 export type Event = Fields & {
   id: string; company_label: string; contact_name: string; kind: string; date: string | null; source: string

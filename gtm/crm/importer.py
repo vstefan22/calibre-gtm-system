@@ -20,6 +20,11 @@ AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 EPOCH = datetime(1899, 12, 30)
 MODELS = {MAIN: Prospect, TESTS: Experiment, ACTIVITY: Activity, DEALS: Deal}
 RETIRED_MAIN_COLUMNS = {"positioning", "icp fit"}
+RETIRED_EXPERIMENT_COLUMNS = {"campaign / eligible accounts", "eligibility text", "checkpoint / decision rules", "checkpoint"}
+EXPERIMENT_STATUS_ALIASES = {
+    "running": Experiment.Status.ACTIVE, "active": Experiment.Status.ACTIVE,
+    "paused": Experiment.Status.PAUSED, "finished": Experiment.Status.COMPLETED, "completed": Experiment.Status.COMPLETED,
+}
 
 
 def heading(value):
@@ -30,9 +35,9 @@ def is_retired_heading(value):
     return heading(str(value).replace("_", " ").replace("-", " ")) in RETIRED_MAIN_COLUMNS
 
 
-def without_retired_cells(headers, values, retired):
+def without_retired_cells(headers, values, retired, is_retired):
     if isinstance(values, dict):
-        return {key: value for key, value in values.items() if not is_retired_heading(key)}
+        return {key: value for key, value in values.items() if not is_retired(key)}
     if not isinstance(values, list):
         return values
     cleaned = [value for index, value in enumerate(values) if index not in retired]
@@ -41,13 +46,13 @@ def without_retired_cells(headers, values, retired):
     return cleaned
 
 
-def current_main_tab(tab):
+def without_retired_columns(tab, is_retired):
     headers = tab["headers"]
-    retired = {index for index, name in enumerate(headers) if is_retired_heading(name)}
+    retired = {index for index, name in enumerate(headers) if is_retired(name)}
     return {
         **tab,
         "headers": [name for index, name in enumerate(headers) if index not in retired],
-        "rows": [without_retired_cells(headers, row, retired) for row in tab["rows"]],
+        "rows": [without_retired_cells(headers, row, retired, is_retired) for row in tab["rows"]],
     }
 
 
@@ -74,6 +79,15 @@ def legacy_apollo_digests(tabs):
     tab = tabs[MAIN]
     if "Raw Apollo row" not in tab["headers"]:
         return
+    legacy_tests = tabs[TESTS]
+    if not legacy_tests["rows"]:
+        headers = list(legacy_tests["headers"])
+        for column, before in (("Campaign / Eligible Accounts", "hypothesis / variable"),
+                               ("Checkpoint / Decision Rules", "mature accounts a")):
+            index = next(i for i, name in enumerate(headers) if heading(name) == before)
+            headers.insert(index, column)
+        legacy_tests = {**legacy_tests, "headers": headers}
+        yield digest({**tabs, TESTS: legacy_tests})
     for column, before in (("ICP Fit", "spend evidence"), ("Positioning", "industry")):
         index = next(i for i, name in enumerate(tab["headers"]) if heading(name) == before)
         tab = {
@@ -82,6 +96,7 @@ def legacy_apollo_digests(tabs):
             "rows": [row[:index] + [""] + row[index:] if isinstance(row, list) else row for row in tab["rows"]],
         }
         yield digest({**tabs, MAIN: tab})
+        yield digest({**tabs, MAIN: tab, TESTS: legacy_tests})
 
 
 def stable_id(workbook, gid, key):
@@ -273,6 +288,7 @@ def import_record(gid, workbook, raw, occurrences):
         if not data["code"].strip():
             raise ValueError("Experiment ID is required.")
         data["manual"] = {key: data.pop(key) for key in MANUAL_FIELDS}
+        data["status"] = EXPERIMENT_STATUS_ALIASES.get(heading(data["status"]), Experiment.Status.PREPARATION)
         key = data["code"]
     else:
         if not data["company_label"].strip():
@@ -280,6 +296,9 @@ def import_record(gid, workbook, raw, occurrences):
         key = data.get("event_ref")
         company, contact, note = company_contact(data, data.pop("company_ref", ""), data.pop("contact_ref", ""))
         data["company"] = company
+        if gid == MAIN:
+            label = data.pop("company_label")
+            data["unresolved_company_name"] = "" if company else label
         if gid in (ACTIVITY, MAIN):
             data["contact"] = contact
         if gid == ACTIVITY:
@@ -350,7 +369,7 @@ def import_record(gid, workbook, raw, occurrences):
             return lead_id, note, "review" if note and status == "imported" else status
     if gid == MAIN and (company or data["email"]):
         duplicates = Prospect.objects.filter(company=company, contact=contact) if contact else Prospect.objects.filter(
-            company_label__iexact=data["company_label"], email__iexact=data["email"],
+            unresolved_company_name__iexact=data["unresolved_company_name"], email__iexact=data["email"],
         )
         if (contact or data["email"]) and duplicates.exists():
             note = "; ".join(filter(None, (note, "Possible duplicate prospect. No automatic merge.")))
@@ -384,7 +403,13 @@ def link_imported_campaigns(experiment, raw):
 @transaction.atomic
 def import_snapshot(payload, *, apply=False):
     original_tabs = validate_snapshot(payload)
-    tabs = {**original_tabs, MAIN: current_main_tab(original_tabs[MAIN])}
+    tabs = {
+        **original_tabs,
+        MAIN: without_retired_columns(original_tabs[MAIN], is_retired_heading),
+        TESTS: without_retired_columns(
+            original_tabs[TESTS], lambda value: heading(str(value).replace("_", " ")) in RETIRED_EXPERIMENT_COLUMNS,
+        ),
+    }
     serialize_intake()
     workbook, snapshot = payload["workbook"], payload["snapshot"]
     checksum = digest(tabs)

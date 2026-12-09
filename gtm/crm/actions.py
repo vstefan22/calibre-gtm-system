@@ -62,7 +62,7 @@ def activity(prospect, kind, at, actor, **details):
     if prospect:
         fields = {
             "prospect": prospect, "company": prospect.company, "contact": prospect.contact,
-            "company_label": prospect.company_label, "contact_name": prospect.contact_name,
+            "company_label": prospect.company_name, "contact_name": prospect.contact_name,
             "campaign_ref_id": prospect.campaign_ref_id, "experiment_id": prospect.experiment_id, "test_group": prospect.test_group,
             "buyer_role": prospect.buyer_role, "buyer_zone": prospect.buyer_zone,
         }
@@ -215,10 +215,10 @@ def convert(prospect, at, actor):
             deal.experiment_id = deal.experiment_id or prospect.experiment_id
             deal.save(update_fields=["campaign_ref", "experiment"])
     else:
-        if Deal.objects.filter(company=None, company_label__iexact=prospect.company_label).exists():
+        if Deal.objects.filter(company=None, company_label__iexact=prospect.company_name).exists():
             raise Conflict("Review the existing unlinked opportunity before converting this company.")
         deal = Deal.objects.create(
-            company=prospect.company, legacy_slot=prospect.company, company_label=prospect.company_label,
+            company=prospect.company, legacy_slot=prospect.company, company_label=prospect.company_name,
             qualified_date=local_day(at), stage="Qualified", campaign_ref_id=prospect.campaign_ref_id,
             experiment_id=prospect.experiment_id, buyer_role=prospect.buyer_role,
         )
@@ -354,8 +354,6 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
         if reference and reference.company_id:
             Company.objects.select_for_update().get(pk=reference.company_id)
         prospect = Prospect.objects.select_for_update().get(pk=pk) if pk else Prospect()
-        if prospect.company_id and "company_label" in changes and changes["company_label"].strip().casefold() != prospect.company.name.casefold():
-            raise ValidationError("Resolve company identity before changing the linked company label.")
         previous_linkedin = prospect.linkedin
         if "status" in changes and changes["status"] in {"Disqualified", "Converted to Opportunity"}:
             raise ValidationError("Use the controlled status action for Disqualified or Converted to Opportunity.")
@@ -368,13 +366,18 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
                 prospect.test_group = ""
         for field, value in changes.items():
             setattr(prospect, field, value)
-        if not prospect.company_label.strip():
-            raise ValidationError("Company is required.")
+        if not pk and not any((prospect.contact_name, prospect.website, prospect.email, prospect.linkedin)):
+            raise ValidationError("Enter a contact name, email, website or LinkedIn URL.")
         if not pk or not prospect.company_id or not prospect.contact_id:
-            company, contact, _ = company_contact(prospect.__dict__)
+            company, contact, _ = company_contact(
+                {**prospect.__dict__, "company_label": prospect.unresolved_company_name},
+                str(prospect.company_id or ""),
+            )
             if not prospect.company_id or prospect.company_id == getattr(company, "pk", None):
                 prospect.company, prospect.contact = company, contact
-        if not pk or not prospect.date_added:
+                if company:
+                    prospect.unresolved_company_name = ""
+        if not pk:
             initialize(prospect, at)
         elif "campaign_ref" in changes:
             assign_copy(prospect, local_day(at), at)
@@ -389,7 +392,7 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
                               "connection_sent": connection_sent}, execute)
 
 
-AI_FIELDS = {"company_label", "contact_name", "buyer_role", "linkedin", "personalization", "industry",
+AI_FIELDS = {"contact_name", "buyer_role", "linkedin", "personalization", "industry",
              "employee_count", "country", "software", "email"}
 
 
@@ -403,7 +406,7 @@ def validate_ai(prospect, changes):
         if not isinstance(entry, dict) or set(entry) != {"field", "expected", "value"}:
             raise ValidationError("Each change needs field, expected and value.")
         field = entry["field"]
-        if field not in AI_FIELDS or field in accepted or (prospect.pk and field == "company_label"):
+        if field not in AI_FIELDS or field in accepted:
             raise ValidationError("Field is outside the preview allowlist or is repeated.")
         if getattr(prospect, field) != entry["expected"]:
             raise Conflict("Prospect changed since the proposal was prepared.")

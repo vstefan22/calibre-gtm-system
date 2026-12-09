@@ -1,15 +1,16 @@
 import { Alert, Button, Checkbox, MenuItem, Stack, TableCell, TableRow, TextField, Typography } from '@mui/material'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { DataTable, EmptyRow, Pagination } from '../../shared/ui'
-import { crmList, crmQuery, useCrmWrite } from './api'
+import { catalogQuery, crmList, crmQuery, useCrmWrite } from './api'
 import { CatalogSelect } from './CatalogSelect'
+import { EditableCell } from './EditableCell'
 import { ImportPanel } from './ImportPanel'
 import type { Detail, Personalization, Prospect } from './types'
 import { Facts, Filters, QueryStatus, RecordDrawer, TextForm, WriteMessage, display, title } from './ui'
 
-const prospectFields = ['company_label','contact_name','linkedin','linkedin_status','personalization','buyer_role','email','website',
+const prospectFields = ['contact_name','linkedin','linkedin_status','personalization','buyer_role','email','website',
   'campaign','industry','employee_count','country','annual_spend','phone','software','spend_evidence',
   'disqualification_reason','notes','buyer_zone','next_action','next_action_date']
 const actions: Record<string, {label: string; values?: string[]; channels?: string[]}> = {
@@ -24,12 +25,20 @@ const actions: Record<string, {label: string; values?: string[]; channels?: stri
 }
 
 export function Main() {
+  const navigate = useNavigate()
   const { search } = useLocation()
   const [params, setParams] = useSearchParams()
   const [panel, setPanel] = useState('')
   const [selected, setSelected] = useState<string[]>([])
   const data = useQuery(crmList<Prospect>('prospects', search))
+  const catalog = useQuery(catalogQuery).data
   const write = useCrmWrite()
+  const convert = useCrmWrite<{deal: string}>()
+  function convertLead(id: string) {
+    convert.mutate({path: `prospects/${id}/action/`, data: {
+      key: crypto.randomUUID(), action: 'status', value: 'Converted to Opportunity',
+    }}, {onSuccess: data => navigate(`/crm/opportunities/?deal=${data.deal}`)})
+  }
   const order = params.get('sort') ?? '-date_added'
   function sortable(label: string, field: string) {
     const direction = order === field ? 'asc' : order === '-' + field ? 'desc' : false
@@ -44,7 +53,8 @@ export function Main() {
     } as const
   }
   const columns = ['Select', 'Company', 'Contact', sortable('Status', 'status'), sortable('Next Action', 'next_action'),
-    sortable('Due Date', 'next_action_date'), sortable('Date Added', 'date_added'), 'Entry source', 'Campaign', 'Role', 'Country', 'Experiment']
+    sortable('Next Action Date', 'next_action_date'), sortable('Date Added', 'date_added'), 'Entry source', 'Campaign',
+    'Role', 'Country', 'Experiment', 'LinkedIn Status', 'Add Note', 'Actions']
   function open(id: string, addNote = false) {
     const next = new URLSearchParams(params)
     if (id) next.set('prospect', id)
@@ -69,27 +79,39 @@ export function Main() {
       <Button variant="outlined" component={Link} to="/">Open Today</Button>
     </Stack>
     <WriteMessage error={write.error} ok={write.isSuccess ? 'Selected prospects initialized.' : undefined}/>
+    <WriteMessage error={convert.error}/>
     <Filters names={['q','campaign','status','next_action','date','role','experiment','country']} prospectStatuses/>
     {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
       <DataTable columns={columns}>
         {data.data.rows.length ? data.data.rows.map(p => <TableRow key={p.id}>
-          <TableCell><Checkbox slotProps={{input:{'aria-label': 'Select '+p.company_label+' '+p.contact_name}}}
+          <TableCell><Checkbox slotProps={{input:{'aria-label': 'Select '+p.company_name+' '+p.contact_name}}}
             checked={selected.includes(p.id)} onChange={(_, checked) => setSelected(ids => checked ? [...ids,p.id] : ids.filter(id => id !== p.id))}/></TableCell>
-          <TableCell><Stack direction="row" flexWrap="wrap" alignItems="center">
-            <Button variant="text" onClick={() => open(p.id)}>{p.company_label}</Button>
-            <Button variant="text" size="small" aria-label={'Add note for ' + p.company_label}
-              onClick={() => open(p.id, true)}>Add note</Button>
-          </Stack></TableCell>
-          <TableCell>{display(p.contact_name)}</TableCell><TableCell>{display(p.status)}</TableCell>
-          <TableCell>{display(p.next_action)}</TableCell><TableCell>{display(p.next_action_date)}</TableCell>
+          <TableCell><Button variant="text" onClick={() => open(p.id)}>{p.company_name || 'Open lead'}</Button></TableCell>
+          <EditableCell id={p.id} field="contact_name" label="contact" value={p.contact_name}/>
+          <EditableCell id={p.id} field="status" label="status" value={p.status} options={catalog?.prospect_statuses ?? []}/>
+          <EditableCell id={p.id} field="next_action" label="next action" value={p.next_action} options={catalog?.next_actions ?? []}/>
+          <EditableCell id={p.id} field="next_action_date" label="next action date" value={p.next_action_date}/>
           <TableCell>{display(p.date_added)}</TableCell><TableCell>{p.from_company_intake ? 'Company intake' : '—'}</TableCell>
-          <TableCell>{display(p.campaign)}</TableCell><TableCell>{display(p.role_option || p.buyer_role)}</TableCell>
-          <TableCell>{display(p.country_option)}</TableCell><TableCell>{display(p.test)}</TableCell>
+          <EditableCell id={p.id} field="campaign" label="campaign" value={p.campaign}
+            options={catalog?.campaigns.filter(campaign => campaign.status === 'active').map(campaign => campaign.name) ?? []}/>
+          <EditableCell id={p.id} field="buyer_role" label="role" value={p.role_option || 'Other'} options={catalog?.roles ?? []}/>
+          <EditableCell id={p.id} field="country" label="country" value={p.country_option} options={catalog?.countries ?? []}/>
+          <TableCell>{display(p.test)}</TableCell>
+          <EditableCell id={p.id} field="linkedin_status" label="LinkedIn status" value={p.linkedin_status}
+            options={catalog?.linkedin_statuses ?? []}/>
+          <TableCell><Button variant="text" size="small" aria-label={'Add note for ' + (p.company_name || p.contact_name)}
+            onClick={() => open(p.id, true)}>Add note</Button></TableCell>
+          <TableCell><Stack alignItems="flex-start" sx={{width: 'max-content'}}>
+            <LinkedInProfile value={p.linkedin}/>
+            <Button size="small" variant="text" disabled={!p.company || convert.isPending}
+              onClick={() => convertLead(p.id)}>Convert Lead to Opportunity</Button>
+          </Stack></TableCell>
         </TableRow>) : <EmptyRow columns={columns.length}>No matching prospects.</EmptyRow>}
       </DataTable><Pagination page={data.data.page}/>
     </>}
     {params.get('prospect') && <ProspectDetail key={params.get('prospect') + ':' + params.get('add_note')}
-      id={params.get('prospect')!} addNote={params.get('add_note') === '1'} close={() => open('')}/>}
+      id={params.get('prospect')!} addNote={params.get('add_note') === '1'} close={() => open('')}
+      convert={convertLead} conversionPending={convert.isPending} conversionError={convert.error}/>}
     {panel === 'import' && <RecordDrawer label="CRM import preview" close={() => setPanel('')}><ImportPanel/></RecordDrawer>}
     {panel === 'new' && <RecordDrawer label="New lead" close={() => setPanel('')}><EditLead close={id => {setPanel(''); open(id)}}/><Typography variant="h6">Or apply a reviewed AI proposal</Typography><AIReview/></RecordDrawer>}
     {panel === 'personalization' && <RecordDrawer label="Selected personalization" close={() => setPanel('')}>
@@ -97,11 +119,18 @@ export function Main() {
   </>
 }
 
+function LinkedInProfile({ value }: { value: string }) {
+  const profile = /^https:\/\/(?:www\.)?linkedin\.com\/in\/[^/?#]+/i.test(value)
+  return profile ? <Button size="small" variant="text" href={value} target="_blank" rel="noopener noreferrer">
+    Open LinkedIn profile
+  </Button> : <Button size="small" variant="text" disabled>Open LinkedIn profile</Button>
+}
+
 function EditLead({ prospect, close }: { prospect?: Prospect; close: (id: string) => void }) {
   const write = useCrmWrite<{prospect: string}>()
   const [autolog, setAutolog] = useState(Boolean(prospect?.linkedin_autolog))
   const [sent, setSent] = useState(false)
-  const fields = prospect ? prospectFields : ['company_label','contact_name','website','email','campaign','buyer_role','country','notes']
+  const fields = prospect ? prospectFields : ['contact_name','website','email','linkedin','linkedin_status','campaign','buyer_role','country','notes']
   return <Stack>
     <WriteMessage error={write.error}/>
     {prospect && <>
@@ -115,16 +144,22 @@ function EditLead({ prospect, close }: { prospect?: Prospect; close: (id: string
   </Stack>
 }
 
-function ProspectDetail({ id, addNote, close }: { id: string; addNote: boolean; close: () => void }) {
+function ProspectDetail({ id, addNote, close, convert, conversionPending, conversionError }: {
+  id: string; addNote: boolean; close: () => void; convert: (id: string) => void; conversionPending: boolean;
+  conversionError: Error | null
+}) {
   const [mode, setMode] = useState(addNote ? 'note' : '')
   const detail = useQuery(crmQuery<Detail>(`prospects/${id}/`))
   const prospect = detail.data
-  return <RecordDrawer label={prospect?.company_label ?? 'Prospect'} close={close}>
+  return <RecordDrawer label={prospect?.company_name || prospect?.contact_name || 'Prospect'} close={close}>
     {!prospect ? <QueryStatus error={detail.error} retry={() => void detail.refetch()}/> : <>
       <Stack direction="row" flexWrap="wrap" gap={1} mb={2}>
         {[['note','Add note'],['status','Change status'],['action','Log or convert'],['edit','Edit lead'],['ai','Reviewed AI import'],['personalization','Personalization sync']].map(([value,label]) =>
           <Button key={value} variant={mode===value ? 'contained' : 'outlined'} onClick={() => setMode(mode===value ? '' : value)}>{label}</Button>)}
+        <Button variant="outlined" disabled={!prospect.company || conversionPending}
+          onClick={() => convert(id)}>Convert Lead to Opportunity</Button>
       </Stack>
+      <WriteMessage error={conversionError}/>
       {mode === 'note' && <QuickNote id={id}/>}
       {(mode === 'status' || mode === 'action') && <ActionPanel key={mode} id={id} statusOnly={mode === 'status'} currentStatus={prospect.status}/>}
       {mode === 'edit' && <EditLead prospect={prospect} close={() => setMode('')}/>}
@@ -133,9 +168,12 @@ function ProspectDetail({ id, addNote, close }: { id: string; addNote: boolean; 
       {!prospect.company && <Alert severity="warning">Company identity needs review.</Alert>}
       {prospect.company && <Button component={Link} to={`/companies/${prospect.company}/#screening`}>View screening and evidence</Button>}
       {prospect.from_company_intake && <Typography color="text.secondary">Added through company intake</Typography>}
-      <Facts data={prospect} omit={['id','company','contact','company_label','country_option','role_option','from_company_intake']}/>
+      <Typography sx={{overflowWrap:'anywhere'}}>LinkedIn URL {display(prospect.linkedin)}</Typography>
+      <LinkedInProfile value={prospect.linkedin}/>
+      <Typography>Role {prospect.role_option || 'Other'}</Typography>
+      <Facts data={prospect} omit={['id','company','contact','company_name','linkedin','country_option','role_option','from_company_intake','buyer_role']}/>
       <Typography variant="h6" mt={2}>Recent activity</Typography>
-      <Button component={Link} to={`/crm/activity/?q=${encodeURIComponent(prospect.company_label)}`}>Open Activity Log</Button>
+      <Button component={Link} to={`/crm/activity/?q=${encodeURIComponent(prospect.company_name)}`}>Open Activity Log</Button>
       {prospect.activity.map(event => <div key={event.id}>
         {event.date ?? 'Unknown date'} · {event.kind}{event.detail && <> · {event.detail}</>}
         {event.kind === 'Note added' && <Typography sx={{whiteSpace: 'pre-wrap', overflowWrap: 'anywhere'}} mb={1}>{event.notes}</Typography>}

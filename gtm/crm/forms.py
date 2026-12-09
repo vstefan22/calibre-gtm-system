@@ -1,10 +1,12 @@
 from rest_framework import serializers
 
-from .actions import MILESTONES, NEXT_ACTIONS, STATES
+from .actions import MILESTONES, NEXT_ACTIONS, STATES, valid_linkedin
 from .countries import country_option, normalize_country
 from .experiments import DEFAULT_OUTCOME_WINDOW_DAYS, PRIMARY_METRICS
 from .models import Activity, Campaign, Deal, Experiment, Prospect
 from .roles import role_option
+
+LINKEDIN_STATUSES = ("Not Sent", "Pending", "Connected", "Withdrawn")
 
 
 class CampaignForm(serializers.ModelSerializer):
@@ -42,6 +44,7 @@ class DealActionForm(OperationForm):
 
 
 class ProspectForm(serializers.ModelSerializer):
+    company_name = serializers.CharField(read_only=True)
     campaign = serializers.SlugRelatedField(
         source="campaign_ref", slug_field="name", queryset=Campaign.objects.all(), required=False, allow_null=True,
     )
@@ -51,7 +54,7 @@ class ProspectForm(serializers.ModelSerializer):
 
     class Meta:
         model = Prospect
-        exclude = ("created_at", "campaign_ref", "experiment")
+        exclude = ("created_at", "campaign_ref", "experiment", "unresolved_company_name")
         read_only_fields = ("id", "company", "contact", "test", "test_group", "date_added", "from_company_intake")
 
     def validate_status(self, value):
@@ -66,10 +69,18 @@ class ProspectForm(serializers.ModelSerializer):
         return normalize_country(value)
 
     def get_role_option(self, prospect):
-        return role_option(prospect.buyer_role)
+        return role_option(prospect.buyer_role) or "Other"
 
     def validate_buyer_role(self, value):
-        return role_option(value) or value
+        role = role_option(value) if value else "Other"
+        if not role:
+            raise serializers.ValidationError("Choose a supported role.")
+        return role
+
+    def validate_linkedin(self, value):
+        if value and not valid_linkedin(value):
+            raise serializers.ValidationError("Enter a LinkedIn profile URL starting with https://.")
+        return value
 
     def validate_next_action(self, value):
         if value and value not in NEXT_ACTIONS:
@@ -86,7 +97,7 @@ class ProspectForm(serializers.ModelSerializer):
         return value
 
     def validate_linkedin_status(self, value):
-        if value not in {"", "Not Sent", "Pending", "Connected", "Withdrawn"}:
+        if value and value not in LINKEDIN_STATUSES:
             raise serializers.ValidationError("Choose a supported LinkedIn state.")
         return value
 
@@ -119,6 +130,7 @@ class ExperimentForm(serializers.ModelSerializer):
         source="campaigns", slug_field="name", queryset=Campaign.objects.all(), required=False, many=True,
     )
     primary_metric = serializers.ChoiceField(choices=tuple(PRIMARY_METRICS))
+    status = serializers.ChoiceField(choices=Experiment.Status.choices)
 
     class Meta:
         model = Experiment
@@ -131,6 +143,19 @@ class ExperimentForm(serializers.ModelSerializer):
         return campaigns
 
     def validate(self, data):
+        required = ("hypothesis", "variant_a", "variant_b", "enrollment_start", "enrollment_stop", "status", "primary_metric")
+        missing = {
+            field: "This field is required." for field in required if not data.get(field, getattr(self.instance, field, None))
+        }
+        if data.get("primary_metric", getattr(self.instance, "primary_metric", None)) not in PRIMARY_METRICS:
+            missing["primary_metric"] = "Choose a primary metric."
+        campaigns = data.get("campaigns")
+        if campaigns is None and self.instance:
+            campaigns = self.instance.campaigns.all()
+        if not campaigns:
+            missing["eligible_campaigns"] = "Choose at least one campaign."
+        if missing:
+            raise serializers.ValidationError(missing)
         start = data.get("enrollment_start", getattr(self.instance, "enrollment_start", None))
         stop = data.get("enrollment_stop", getattr(self.instance, "enrollment_stop", None))
         if start and stop and start > stop:

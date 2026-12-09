@@ -43,7 +43,6 @@ Formula=formula
 """),
     TESTS: fields("""
 Experiment ID=code
-Campaign / Eligible Accounts=eligibility_text
 Hypothesis / Variable=hypothesis
 Variant A=variant_a
 Variant B=variant_b
@@ -51,7 +50,6 @@ Primary Metric=primary_metric
 Enrollment Start=enrollment_start
 Enrollment Stop=enrollment_stop
 Outcome Window (Days)=window_days
-Checkpoint / Decision Rules=checkpoint
 Mature Accounts A=mature_a
 Mature Accounts B=mature_b
 Primary Outcomes A=outcomes_a

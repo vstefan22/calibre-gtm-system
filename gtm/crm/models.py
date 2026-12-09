@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 from django.db import models
 
 from gtm.models import Record
@@ -23,7 +25,7 @@ class Prospect(Record):
     company = models.ForeignKey("gtm.Company", on_delete=models.PROTECT, null=True, blank=True)
     from_company_intake = models.BooleanField(default=False)
     contact = models.ForeignKey("gtm.Contact", on_delete=models.PROTECT, null=True, blank=True)
-    company_label = models.CharField(max_length=240)
+    unresolved_company_name = models.CharField(max_length=240, blank=True)
     contact_name = models.CharField(max_length=240, blank=True)
     status = models.CharField(max_length=80, blank=True)
     next_action_date = models.DateField(null=True, blank=True)
@@ -49,6 +51,12 @@ class Prospect(Record):
     notes = models.TextField(blank=True)
     buyer_zone = models.CharField(max_length=100, blank=True)
     linkedin_autolog = models.BooleanField(default=False)
+
+    @property
+    def company_name(self):
+        if self.company_id:
+            return self.company.name
+        return self.unresolved_company_name or (urlsplit(self.website).hostname or "").removeprefix("www.")
 
     class Meta:
         constraints = [
@@ -131,8 +139,13 @@ class Activity(Record):
 
 
 class Experiment(Record):
+    class Status(models.TextChoices):
+        PREPARATION = "In preparation", "In preparation"
+        ACTIVE = "Active", "Active"
+        PAUSED = "Paused", "Paused"
+        COMPLETED = "Completed", "Completed"
+
     code = models.CharField(max_length=180, unique=True)
-    eligibility_text = models.TextField(blank=True)
     campaigns = models.ManyToManyField(Campaign, blank=True, related_name="experiments")
     historical_reference = models.BooleanField(default=False)
     hypothesis = models.TextField(blank=True)
@@ -143,10 +156,9 @@ class Experiment(Record):
     enrollment_start = models.DateField(null=True, blank=True)
     enrollment_stop = models.DateField(null=True, blank=True)
     window_days = models.PositiveIntegerField(null=True, blank=True)
-    checkpoint = models.TextField(blank=True)
     manual = models.JSONField(default=dict)
     downstream = models.TextField(blank=True)
-    status = models.CharField(max_length=48, blank=True)
+    status = models.CharField(max_length=48, choices=Status.choices, default=Status.PREPARATION)
     decision = models.TextField(blank=True)
     notes = models.TextField(blank=True)
 

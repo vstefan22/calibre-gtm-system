@@ -100,7 +100,7 @@ def eligible_experiments(campaign_id, day):
         return Experiment.objects.none()
     return Experiment.objects.filter(
         campaigns__pk=campaign_id, campaigns__status=Campaign.Status.ACTIVE, historical_reference=False,
-        status__iexact="Running", enrollment_start__lte=day, enrollment_stop__gte=day,
+        status=Experiment.Status.ACTIVE, enrollment_start__lte=day, enrollment_stop__gte=day,
     ).order_by("pk")
 
 

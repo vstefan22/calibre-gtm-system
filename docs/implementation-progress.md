@@ -119,3 +119,11 @@ All 50 PostgreSQL tests and frontend checks passed. The local preview confirmed 
 Removed the ICP fit field from the lead UI, prospect API, PostgreSQL schema and import mappings. Old workbook and Apollo files can still be imported. Imports discard retired headings and their values. The migration kept the other named source cells and reduced older unlabeled Apollo row copies to formula-validation results because their column order did not identify the retired data.
 
 All 51 PostgreSQL tests and the frontend checks passed. A separate PostgreSQL upgrade verified removal of populated values and checked that queued Apollo imports still apply valid rows and reject formulas. Migration `crm.0011` ran on the local preview. The authenticated list, detail and source endpoints showed the field absent, and all 73 local leads were preserved. To update another preview, run `./.venv/bin/python manage.py migrate`, rebuild the frontend and restart Django.
+
+## Inline CRM editing and experiment cleanup
+
+Main CRM supports inline updates for contact, status, next action, next action date, campaign, role, country and LinkedIn status. Enter or leaving the cell saves through the existing audited commands. The table includes a separate Add Note column and row buttons for opening a LinkedIn profile and converting a resolved lead to an opportunity. Unrecognized or missing roles display as Other. New lead creation no longer accepts a company label. Linked leads use their canonical company name, and archived names on unresolved leads are preserved for review.
+
+Experiments use four statuses in the form and status filter. The editor requires the campaign selection, hypothesis, variants, primary metric, enrollment dates and status. Decision and Notes are optional. The migration removes Checkpoint and Eligibility text, redacts the corresponding source cells and maps legacy Running and Finished statuses to Active and Completed.
+
+All 52 PostgreSQL tests and the frontend checks passed. Migration `crm.0012` preserved all 73 local leads and both historical experiments. The authenticated API checks confirmed the retired fields are absent. Open Main CRM and click a cell to try inline editing, or open Tests/Experiments to use the new status filter. To update another preview, run `./.venv/bin/python manage.py migrate`, rebuild the frontend and restart Django.

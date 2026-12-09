@@ -10,7 +10,9 @@ import type { Fields, Value } from './types'
 export const title = (field: string) => field.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 export const display = (value: Value | undefined) => value === null || value === undefined || value === '' ? '—' : String(value)
 
-export function Filters({ names, prospectStatuses = false }: { names: string[]; prospectStatuses?: boolean }) {
+export function Filters({ names, prospectStatuses = false, experimentStatuses = false }: {
+  names: string[]; prospectStatuses?: boolean; experimentStatuses?: boolean
+}) {
   const [values, setValues] = useSearchParams()
   const sort = values.get('sort')
   const views = {active: 'Active companies', replies: 'Replies only', open: 'Open opportunities', intake: 'Company intake'}
@@ -25,8 +27,10 @@ export function Filters({ names, prospectStatuses = false }: { names: string[]; 
       }
       setValues(next)
     }}>
-    {names.map(name => name === 'campaign' || name === 'experiment' || name === 'country' || name === 'role' || (name === 'status' && prospectStatuses)
-      ? <CatalogSelect key={name} field={name} selected={values.get(name) ?? ''}/>
+    {names.map(name => name === 'campaign' || name === 'experiment' || name === 'country' || name === 'role' ||
+      (name === 'status' && (prospectStatuses || experimentStatuses))
+      ? <CatalogSelect key={name} field={name === 'status' && experimentStatuses ? 'experiment_status' : name}
+        name={name} selected={values.get(name) ?? ''}/>
       : <TextField key={name} name={name} label={name === 'q' ? 'Search' : title(name)}
       type={['date', 'start', 'end'].includes(name) ? 'date' : 'text'} defaultValue={values.get(name) ?? ''}
       slotProps={{ inputLabel: { shrink: true } }}/>)}
@@ -72,9 +76,9 @@ export function Facts({ data, omit = [] }: { data: Fields; omit?: string[] }) {
   </Box>
 }
 
-export function TextForm({ fields, values = {}, pending, label = 'Save', submit, children, beforeFields }: {
+export function TextForm({ fields, values = {}, pending, label = 'Save', submit, children, beforeFields, required = [] }: {
   fields: string[]; values?: Fields; pending: boolean; label?: string; submit: (values: Fields) => void
-  children?: ReactNode; beforeFields?: ReactNode
+  children?: ReactNode; beforeFields?: ReactNode; required?: string[]
 }) {
   const selectionValues: Fields = {
     ...values,
@@ -96,12 +100,14 @@ export function TextForm({ fields, values = {}, pending, label = 'Save', submit,
   }
   return <Stack component="form" spacing={2} onSubmit={save} my={2}>
     {beforeFields}
-    {fields.map(field => field === 'campaign' || field === 'country' || field === 'buyer_role'
+    {fields.map(field => field === 'campaign' || field === 'country' || field === 'buyer_role' || field === 'linkedin_status'
       ? <CatalogSelect key={field} field={field === 'buyer_role' ? 'role' : field} name={field}
         selected={String(selectionValues[field] ?? '')} assignment/>
-      : <TextField key={field} name={field} label={title(field)} defaultValue={String(values[field] ?? '')}
+      : <TextField key={field} name={field} label={field === 'linkedin' ? 'LinkedIn URL' :
+        field === 'linkedin_status' ? 'LinkedIn status' : title(field)} defaultValue={String(values[field] ?? '')}
+      required={required.includes(field)}
       type={field.endsWith('_date') || field.startsWith('enrollment_') ? 'date' : 'text'}
-      multiline={['notes', 'personalization', 'problem', 'pain', 'integrations', 'risk_notes', 'decision', 'checkpoint'].includes(field)}
+      multiline={['notes', 'personalization', 'problem', 'pain', 'integrations', 'risk_notes', 'decision'].includes(field)}
       slotProps={{ inputLabel: { shrink: true } }}/>)}
     {children}
     <Button type="submit" disabled={pending}>{label}</Button>

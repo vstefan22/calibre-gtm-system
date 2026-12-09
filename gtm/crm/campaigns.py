@@ -27,9 +27,9 @@ def open_deals(queryset):
 def campaign_counts():
     prospects = Prospect.objects.filter(
         campaign_ref__isnull=False, status__in=ACTIVE_PROSPECT_STATES,
-    ).alias(normalized_label=Lower(Trim("company_label"))).values("campaign_ref_id").annotate(
+    ).alias(normalized_label=Lower(Trim("unresolved_company_name"))).values("campaign_ref_id").annotate(
         linked=Count("company_id", distinct=True),
-        unlinked=Count(Lower(Trim("company_label")), distinct=True, filter=Q(company_id=None) & ~Q(normalized_label="")),
+        unlinked=Count("normalized_label", distinct=True, filter=Q(company_id=None) & ~Q(normalized_label="")),
     ).values_list("campaign_ref_id", "linked", "unlinked")
     active = {campaign: linked + unlinked for campaign, linked, unlinked in prospects}
     replies = dict(attributed_replies(Activity.objects.exclude(campaign_ref=None)).values(
