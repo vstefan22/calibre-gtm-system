@@ -18,7 +18,7 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "testserver"]
 ROOT_URLCONF = "calibre.urls"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
-    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer", "gtm.networking",
+    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer", "gtm.networking", "gtm.blog",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -125,3 +125,9 @@ NETWORKING_DAILY_PASSES = int(os.getenv("CALIBRE_NETWORKING_DAILY_PASSES", "0"))
 NETWORKING_TOOL_CALLS = int(os.getenv("CALIBRE_NETWORKING_TOOL_CALLS", "6"))
 NETWORKING_OUTPUT_TOKENS = int(os.getenv("CALIBRE_NETWORKING_OUTPUT_TOKENS", "6000"))
 NETWORKING_SEARCH_CONTEXT = os.getenv("CALIBRE_NETWORKING_SEARCH_CONTEXT", "medium")
+
+# Blog research is fixture-only unless the dedicated worker and spend limits are configured.
+BLOG_PROVIDER = os.getenv("CALIBRE_BLOG_PROVIDER", "fixture")
+BLOG_MODEL = os.getenv("CALIBRE_BLOG_MODEL", "gpt-5.4-mini")
+BLOG_DAILY_MICROUSD = int(os.getenv("CALIBRE_BLOG_DAILY_MICROUSD", "0"))
+BLOG_ATTEMPT_MICROUSD = int(os.getenv("CALIBRE_BLOG_ATTEMPT_MICROUSD", "0"))

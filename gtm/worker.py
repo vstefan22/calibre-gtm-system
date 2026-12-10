@@ -6,6 +6,7 @@ from django.db.models.functions import Coalesce
 
 from .crm.apollo import log_sync, prepare_personalization, project_message_event, pull_tasks
 from .crm.staging import drain_stages
+from .blog.jobs import drain as drain_blog
 from .linkedin.jobs import drain as drain_editorial
 from .networking.services import drain as drain_networking
 from .networking.providers import provider_name
@@ -167,6 +168,7 @@ def run_worker(at, adapter=None):
     reconcile(adapter, at)
     drain_stages(at)
     drain_editorial(at)
+    drain_blog(at)
     schedule(at)
     dispatch(adapter, at)
     if provider_name() == "fixture":

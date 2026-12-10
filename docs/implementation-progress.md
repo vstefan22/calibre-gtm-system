@@ -215,3 +215,80 @@ The [Networking preview instructions](../README.md#networking-preview) contain
 the setup and verification commands. The next executable step is one
 budgeted, online-only OpenAI run to confirm actual citation offsets, evidence
 retention and metered usage. This environment supplied no API credentials.
+
+## Calibre GTM Blog
+
+The authenticated Blog workspace starts in Prelaunch. The fixture slate covers
+all five offers and two standalone guides. The Free Fit Check, Prebuilt SaaS
+Shortlist, and Drupal 7 articles are the three approved preview examples.
+The Prebuilt article describes interest validation. Professional LinkedIn
+imports carry the topic and reader context. Explicit outbound sharing creates a
+reference in the LinkedIn material library pending that channel’s own review.
+Blog style samples and guidance have their own version history.
+
+Django owns article revision, claim review, approval, export, and publication
+records. PostgreSQL enforces stage and cadence operation identity, sequential
+revisions, one approval per revision, export identity, and linear publication
+history. Source and asset versions record scope, provenance, permission, and
+freshness. The reviewer checks exact wording against the approved excerpt and
+recalculates supported arithmetic. An evidence change, failed claim, or expired
+check holds handoff. A published version stays recorded while the next revision
+is in review. Review packages label pending destinations. Production packages
+require an approved host, recently confirmed destinations, current checks, and
+available cleared assets. Crawlability, canonical URL, and sitemap checks are
+recorded independently. Manual article measurements keep Search Console metrics,
+CTA clicks, qualified inquiries, and attribution evidence. Use the first live
+quarter as the baseline. [People-first content](https://developers.google.com/search/docs/fundamentals/creating-helpful-content)
+[Search Console performance](https://support.google.com/webmasters/answer/10268906)
+
+The fixture provider is the default. The optional OpenAI provider uses the
+existing Responses HTTP transport. It saves the web-search response and
+annotations before a separate strict JSON Schema extraction call. Search
+results are research leads. Claim clearance requires a current, approved
+excerpt that supports the exact wording. Retries reuse completed search and
+keep the attempt records, token counts, search calls, and reserved cost
+estimate. Configure `CALIBRE_BLOG_PROVIDER=openai`, `CALIBRE_BLOG_MODEL` if
+overriding the default, approved `OPENAI_API_KEY` access, and positive daily
+and per-attempt limits in `CALIBRE_BLOG_DAILY_MICROUSD` and
+`CALIBRE_BLOG_ATTEMPT_MICROUSD` for the dedicated worker. The per-attempt
+reservation should cover both calls and the allowed search usage.
+[GPT-5.4 mini support](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+[Responses web search](https://developers.openai.com/api/docs/guides/tools-web-search?api-mode=responses)
+[Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses)
+
+The fixture stages, retry checkpoints, and the Responses request/response
+contract passed against PostgreSQL using mocked provider responses. The full
+Django suite passed 109 tests, including 13 Blog tests. Django system and
+migration drift checks passed. Frontend lint, TypeScript, all six tests, and the
+production build passed. An authenticated Chrome smoke prepared and downloaded
+the review Markdown, checked a destination, downloaded production Markdown,
+and recorded a mocked publication at `blog.example.test`. The desktop article
+and queue and the 390 px queue were inspected.
+
+With the PostgreSQL settings from the [clean checkout setup](../README.md#start-from-a-clean-checkout),
+run the following from the repository root. Start the server and worker in
+separate terminals.
+
+```sh
+npm --prefix frontend run build
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py demo
+.venv/bin/python manage.py blog_demo --username preview
+.venv/bin/python manage.py runserver 127.0.0.1:8766
+.venv/bin/python manage.py runworker --blog --loop
+```
+
+Open [the Blog queue](http://127.0.0.1:8766/blog/). On an isolated fixture
+database, `.venv/bin/python manage.py blog_demo --mock-publication` exercises
+the reserved website handoff and adds a synthetic inquiry snapshot.
+Run `.venv/bin/python manage.py test gtm.blog --noinput` for the targeted
+PostgreSQL checks or `.venv/bin/python manage.py test --noinput` for the suite.
+
+The next executable live check is one approved, budgeted public Research,
+Writer, and Fact Checker sequence with `.venv/bin/python manage.py runworker
+--blog`, starting from a professional brief and a harmless primary source.
+Confirm the provider citation offsets, the extraction schema, and token and
+search usage before enabling cadence. Live API credentials and a spend
+approval were unavailable for this milestone. Real publication also depends
+on the redesigned website, checked destinations, and approved long-form
+voice samples and sources. Website publication remains manual.

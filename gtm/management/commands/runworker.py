@@ -2,6 +2,8 @@ from time import sleep
 
 from django.core.management.base import BaseCommand
 
+from gtm.blog.jobs import drain as drain_blog
+from gtm.blog.services import model_for
 from gtm.clock import now
 from gtm.linkedin.jobs import drain as drain_editorial
 from gtm.networking.services import drain as drain_networking
@@ -14,12 +16,15 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--loop", action="store_true", help="Run every five seconds until stopped.")
         providers = parser.add_mutually_exclusive_group()
+        providers.add_argument("--blog", action="store_true", help="Process only Blog editorial jobs.")
         providers.add_argument("--networking", action="store_true", help="Process only networking discovery jobs.")
         providers.add_argument("--editorial", action="store_true", help="Process only ChatGPT editorial jobs.")
 
     def handle(self, *args, **options):
         while True:
-            if options["editorial"]:
+            if options["blog"]:
+                drain_blog(now(), provider=model_for()[0])
+            elif options["editorial"]:
                 drain_editorial(now(), live=True)
             elif options["networking"]:
                 drain_networking(now())

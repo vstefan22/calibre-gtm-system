@@ -17,6 +17,8 @@ const Login = lazy(() => import('../features/session/Login').then(module => ({ d
 
 const LinkedIn = lazy(() => import('../features/linkedin/LinkedIn').then(module => ({ default: module.LinkedIn })))
 
+const Blog = lazy(() => import('../features/blog/Blog').then(module => ({ default: module.Blog })))
+
 const Networking = lazy(() => import('../features/networking/Networking').then(module => ({ default: module.Networking })))
 
 const CRM = lazy(() => import('../features/crm/CRM').then(module => ({ default: module.CRM })))
@@ -32,7 +34,7 @@ export function App() {
   useEffect(() => {
     const path = location.pathname
     const name = path === '/' ? 'Today' : path === '/login/' ? 'Sign in' : path.startsWith('/crm') ? 'CRM' :
-      path === '/linkedin/' ? 'LinkedIn Content' : path === '/networking/' ? 'Networking' : path === '/operations/' ? 'Operations' : path === '/settings/' ? 'Settings' : 'Company'
+      path === '/linkedin/' ? 'LinkedIn Content' : path.startsWith('/blog/') ? 'Blog' : path === '/networking/' ? 'Networking' : path === '/operations/' ? 'Operations' : path === '/settings/' ? 'Settings' : 'Company'
     document.title = name + ' | Calibre GTM'
   }, [location.pathname])
 
@@ -51,6 +53,7 @@ export function App() {
             <Link to="/" aria-current={location.pathname === '/' ? 'page' : undefined}>Today</Link>
             <Link to="/crm/main/" aria-current={location.pathname.startsWith('/crm') || location.pathname.startsWith('/companies/') ? 'page' : undefined}>CRM</Link>
             <Link to="/linkedin/" aria-current={location.pathname === '/linkedin/' ? 'page' : undefined}>LinkedIn Content</Link>
+            <Link to="/blog/" aria-current={location.pathname.startsWith('/blog/') ? 'page' : undefined}>Blog</Link>
             <Link to="/networking/" aria-current={location.pathname === '/networking/' ? 'page' : undefined}>Networking</Link>
             <Link to="/operations/" aria-current={location.pathname === '/operations/' ? 'page' : undefined}>Operations</Link>
             <Link to="/settings/" aria-current={location.pathname === '/settings/' ? 'page' : undefined}>Settings</Link>
@@ -74,6 +77,7 @@ export function App() {
          <Route path="/" element={protectedScreen(<Today />)} />
          <Route path="/companies/:companyId/" element={protectedScreen(<Company />)} />
          <Route path="/linkedin/" element={protectedScreen(<LinkedIn />)} />
+         <Route path="/blog/:articleId?/" element={protectedScreen(<Blog />)} />
          <Route path="/networking/" element={protectedScreen(<Networking />)} />
          <Route path="/operations/" element={protectedScreen(<Operations />)} />
          <Route path="/settings/" element={protectedScreen(<Settings />)} />
