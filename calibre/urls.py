@@ -11,6 +11,8 @@ urlpatterns = [
     path("twilio/progress/<uuid:attempt_id>/", dialer_api.progress_webhook, name="twilio-progress"),
     path("twilio/recording/<uuid:attempt_id>/", dialer_api.recording_webhook, name="twilio-recording"),
     path("api/crm/", include("gtm.crm.urls")),
+    path("api/networking/", include("gtm.networking.urls")),
+    path("networking/", workspace_shell, name="networking"),
     path("api/linkedin/", include("gtm.linkedin.urls")),
     path("linkedin/", workspace_shell, name="linkedin"),
     path("crm/<str:section>/", workspace_shell, name="crm-tab"),

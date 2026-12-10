@@ -4,20 +4,25 @@ from django.core.management.base import BaseCommand
 
 from gtm.clock import now
 from gtm.linkedin.jobs import drain as drain_editorial
+from gtm.networking.services import drain as drain_networking
 from gtm.worker import run_worker
 
 
 class Command(BaseCommand):
-    help = "Process simulated Apollo work or ChatGPT editorial jobs."
+    help = "Process simulated Apollo or provider-specific background work."
 
     def add_arguments(self, parser):
         parser.add_argument("--loop", action="store_true", help="Run every five seconds until stopped.")
-        parser.add_argument("--editorial", action="store_true", help="Process only ChatGPT editorial jobs.")
+        providers = parser.add_mutually_exclusive_group()
+        providers.add_argument("--networking", action="store_true", help="Process only networking discovery jobs.")
+        providers.add_argument("--editorial", action="store_true", help="Process only ChatGPT editorial jobs.")
 
     def handle(self, *args, **options):
         while True:
             if options["editorial"]:
                 drain_editorial(now(), live=True)
+            elif options["networking"]:
+                drain_networking(now())
             else:
                 run_worker(now())
             if not options["loop"]:

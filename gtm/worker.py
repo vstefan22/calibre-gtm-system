@@ -7,6 +7,8 @@ from django.db.models.functions import Coalesce
 from .crm.apollo import log_sync, prepare_personalization, project_message_event, pull_tasks
 from .crm.staging import drain_stages
 from .linkedin.jobs import drain as drain_editorial
+from .networking.services import drain as drain_networking
+from .networking.providers import provider_name
 from .eligibility import enrollment_reason, feed_reason, work_reason
 from .models import Company, Enrollment, FeedCoverage, OutboxAction, SimulatedApolloUpdate, WorkItem
 from .planning import schedule
@@ -167,3 +169,5 @@ def run_worker(at, adapter=None):
     drain_editorial(at)
     schedule(at)
     dispatch(adapter, at)
+    if provider_name() == "fixture":
+        drain_networking(at, provider="fixture")

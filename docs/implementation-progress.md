@@ -182,3 +182,36 @@ recording off. Separately verify US delivery and return routing, live
 Apollo task and reply feed coverage, and approve media policy before enabling
 these paths. Validate representative consented phone audio, provider media and
 restore behavior before using real recordings.
+
+## Networking Event Finder
+
+Networking is available in the authenticated React workspace. Discovery uses
+the operator’s explicit location and travel dates, with Sunday 09:00 local
+refresh enabled by default. PostgreSQL enforces one scheduled operation and
+one active run per owner and week. Pass-level history keeps the last checked
+listings visible on partial failure, and Retry reuses successful passes.
+Settings edits change only the fingerprints of affected search windows.
+Django’s existing worker handles fixtures by default. Its Networking-only mode
+can run the optional metered adapter separately.
+
+The OpenAI adapter reuses the repository’s Responses transport. The repository
+had no shared metered budget ledger, so Networking reserves each attempt
+against a configurable daily cap before calling the provider. The default live
+model is GPT-5.4 mini. The parser requires a matching provider citation on the
+date extract and tracks whether web search opened the listing. It uses typed
+JSON Lines pending a controlled check that the provider preserves citations
+with Structured Outputs. Usage and safe failures are recorded by pass attempt.
+Fixtures use reserved sample identities and the preview uses simulated Apollo.
+
+The baseline passed 82 PostgreSQL tests. After implementation, migration
+`networking.0001_initial` applied to an isolated PostgreSQL 17 database and
+migration drift checks passed. The full suite passed 96 tests, including 14
+Networking checks. Frontend lint, TypeScript, all six tests and the production
+build passed. An authenticated Chrome smoke verified the three-event synthetic
+week, source links, format filtering, Wednesday travel, and recovery of the
+online pass. Desktop and 390 px captures were reviewed.
+
+The [Networking preview instructions](../README.md#networking-preview) contain
+the setup and verification commands. The next executable step is one
+budgeted, online-only OpenAI run to confirm actual citation offsets, evidence
+retention and metered usage. This environment supplied no API credentials.

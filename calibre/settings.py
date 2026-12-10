@@ -18,7 +18,7 @@ ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]", "testserver"]
 ROOT_URLCONF = "calibre.urls"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
-    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer",
+    "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer", "gtm.networking",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -116,3 +116,12 @@ if DIALER_MODE in {"controlled", "live"}:
     DEBUG = False
     if SECRET_KEY == "calibre-local-synthetic-preview-only":
         raise RuntimeError("Set DJANGO_SECRET_KEY for controlled or live dialing.")
+
+# Fixtures are the default. Live web discovery requires explicit metered configuration.
+NETWORKING_PROVIDER = os.getenv("CALIBRE_NETWORKING_PROVIDER", "fixture")
+NETWORKING_API_KEY = os.getenv("OPENAI_API_KEY", "")
+NETWORKING_MODEL = os.getenv("CALIBRE_NETWORKING_MODEL", "gpt-5.4-mini")
+NETWORKING_DAILY_PASSES = int(os.getenv("CALIBRE_NETWORKING_DAILY_PASSES", "0"))
+NETWORKING_TOOL_CALLS = int(os.getenv("CALIBRE_NETWORKING_TOOL_CALLS", "6"))
+NETWORKING_OUTPUT_TOKENS = int(os.getenv("CALIBRE_NETWORKING_OUTPUT_TOKENS", "6000"))
+NETWORKING_SEARCH_CONTEXT = os.getenv("CALIBRE_NETWORKING_SEARCH_CONTEXT", "medium")

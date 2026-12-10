@@ -1,0 +1,53 @@
+.network-page { max-width: 1040px; padding-bottom: 48px; }
+.network-page > .MuiAlert-root { margin: 12px 0; }
+.network-heading, .network-week, .network-toolbar, .network-event-head, .network-travel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.network-heading h1 { margin-bottom: 4px; }
+.network-heading p { margin: 0 0 12px; }
+.network-week { padding: 14px 0; border-top: 1px solid var(--line); }
+.network-week-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.network-week-nav h2 { margin: 0; font-size: 1.15rem; }
+.network-week-nav .MuiButton-root[aria-label] { min-width: 36px; font-size: 1.25rem; line-height: 1.1; }
+.network-location {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.network-location h3 { margin: 0 0 8px; font-size: .94rem; }
+.network-location ul, .network-sources { padding: 0; list-style: none; margin: 0; }
+.network-location li { display: flex; gap: 5px 16px; flex-wrap: wrap; padding: 2px 0; }
+.network-location p { margin: 8px 0 0; }
+.network-toolbar { padding: 18px 0 10px; }
+.network-day { display: grid; grid-template-columns: minmax(135px, 19%) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.network-day > h2 { margin: 16px 12px 10px 0; font-size: .96rem; }
+.network-event { padding: 16px 0 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.network-event:last-child { border-bottom: 0; }
+.network-event h3 { margin: 0 0 4px; font-size: 1.12rem; }
+.network-event-head { align-items: flex-start; }
+.network-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.network-facts { margin: 10px 0; }
+.network-facts div { display: grid; grid-template-columns: 90px 1fr; gap: 6px; margin: 4px 0; }
+.network-facts dt { font-weight: 600; }
+.network-facts dd { margin: 0; }
+.network-event p { margin: 10px 0; max-width: 72ch; }
+.network-notes { margin: 6px 0; padding-left: 1.25rem; }
+.network-sources li { margin: 8px 0; }
+.network-extract { font-size: .9rem; }
+.network-sources a, .network-registration { text-decoration: underline; font-weight: 600; }
+.network-empty { border-top: 1px solid var(--line); padding-top: 16px; }
+.network-travel { border-top: 1px solid var(--line); margin-top: 20px; }
+.network-travel-row { margin-bottom: 8px; }
+@media (max-width: 640px) {
+  .network-day { grid-template-columns: 1fr; }
+  .network-day > h2 { margin-bottom: 0; }
+}

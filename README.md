@@ -204,3 +204,55 @@ changing the installation secret before rearming, and reconcile provider logs
 and dispositions through the backup gap. Retry missing media by exact Recording
 SID inside the approved provider retention window. Purge expired backups and any
 derived exports under the approved retention policy.
+
+## Networking preview
+
+Complete the PostgreSQL setup under [Start from a clean checkout](#start-from-a-clean-checkout).
+With the isolated preview environment active, seed the upcoming week before
+starting the worker.
+
+```sh
+./.venv/bin/python manage.py migrate
+./.venv/bin/python manage.py demo
+./.venv/bin/python manage.py networking_demo --username preview
+npm --prefix frontend run build
+./.venv/bin/python manage.py runserver 127.0.0.1:8765 --noreload
+```
+
+In a second terminal with the same PostgreSQL settings and preview clock, run
+`./.venv/bin/python manage.py runworker --networking --loop`. The standard
+`runworker --loop` also handles Networking fixtures. Open
+[Networking](http://127.0.0.1:8765/networking/) and sign in with the local demo
+credentials. The seeded week shows Maastricht before Wednesday, Banja Luka from
+Wednesday, and an earlier online result. Open its mock evidence on the card or
+choose **Retry search** to rerun the online pass while keeping both physical results.
+
+```sh
+./.venv/bin/python manage.py test gtm.networking --noinput
+./.venv/bin/python manage.py makemigrations --check --dry-run
+npm --prefix frontend run lint
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+The OpenAI adapter uses the existing Responses transport. The default preview and
+CI provider is `fixture`. For a controlled metered check on an isolated database,
+set `CALIBRE_NETWORKING_PROVIDER=openai` on both Django and the dedicated worker.
+Supply an existing `OPENAI_API_KEY` through the local secret environment and set
+`CALIBRE_NETWORKING_DAILY_PASSES=1`. Disable Sunday refresh and choose Online in
+the discovery preferences before queueing one manual refresh. Run
+`./.venv/bin/python manage.py runworker --networking` once. The request reserves
+its pass against the daily UTC cap before it starts. `CALIBRE_NETWORKING_MODEL`,
+`CALIBRE_NETWORKING_TOOL_CALLS`, `CALIBRE_NETWORKING_OUTPUT_TOKENS` and
+`CALIBRE_NETWORKING_SEARCH_CONTEXT` configure provider limits. Review the
+`ProviderAttempt` row for observed model, token counts, tool calls and errors.
+
+The default model supports hosted web search. The adapter parses typed records
+and requires a matching provider URL citation on each accepted date extract.
+A recorded open action distinguishes an opened page from a cited listing.
+Commissioning still needs to confirm citation offsets and evidence retention
+for the configured account before enabling regular metered searches.
+[Model support](https://developers.openai.com/api/docs/models/gpt-5.4-mini) ·
+[Web search](https://developers.openai.com/api/docs/guides/tools-web-search) ·
+[Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) ·
+[API pricing](https://developers.openai.com/api/docs/pricing)
