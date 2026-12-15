@@ -5,11 +5,12 @@ import { Campaigns } from './Campaigns'
 import { Experiments } from './Experiments'
 import { Main } from './Main'
 import { Metrics } from './Metrics'
+import { Variants } from './Variants'
 import { Opportunities } from './Opportunities'
 
 const tabs = [
   ['main','Main CRM',Main],['campaigns','Campaigns',Campaigns],['metrics','Metrics Sheet',Metrics],['experiments','Tests/Experiments',Experiments],
-  ['activity','Activity Log',Activity],['opportunities','Opportunities',Opportunities],
+  ['activity','Activity Log',Activity],['opportunities','Opportunities',Opportunities],['variants','Message variants',Variants],
 ] as const
 
 export function CRM() {

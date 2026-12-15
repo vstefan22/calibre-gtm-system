@@ -160,7 +160,7 @@ def reconcile_task(pk, at):
 
 def message_attribution(message_id):
     observed_send = Activity.objects.filter(touch__message_id=message_id, touch__kind="sent").order_by("occurred_at", "pk")
-    return observed_send.values("campaign_ref_id", "experiment_id", "test_group", "variant").first() or {}
+    return observed_send.values("campaign_ref_id", "experiment_id", "test_group", "variant", "message_variant_id").first() or {}
 
 
 def project_message_event(update):

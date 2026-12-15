@@ -29,17 +29,24 @@ def parent_for(attempt):
     return attempt.legs.filter(kind="parent").first()
 
 
+def capturing_records():
+    return Recording.objects.filter(Q(decision="consented") | Q(mode="simulation", decision="automatic_preview"))
+
+
 @transaction.atomic
 def recording_intent(attempt_id, decision):
     attempt = Attempt.objects.select_for_update().get(pk=attempt_id)
     if not attempt.line_open or not attempt.legs.filter(kind="child", status="in-progress").exists():
         raise DialerError("Recording controls require an active connected call.")
     policy = attempt.context["recording_policy"]
-    if not policy or recording_policy(attempt.mode) != policy or not attempt.context["disclosure"]:
+    simulated_capture = decision == "automatic_preview" and attempt.mode == "simulation"
+    if (not policy or recording_policy(attempt.mode) != policy
+            or (not simulated_capture and not attempt.context["disclosure"])
+            or (decision == "automatic_preview" and not simulated_capture)):
         raise DialerError("There is no approved recording policy and disclosure for this call.")
     return Recording.objects.get_or_create(attempt=attempt, defaults={
         "account": attempt.account, "mode": attempt.mode, "decision": decision,
-        "decided_at": timezone.now(), "status": "requested" if decision == "consented" else "not_recorded",
+        "decided_at": timezone.now(), "status": "not_recorded" if decision == "declined" else "requested",
         "expires_at": timezone.now() + timedelta(days=attempt.context["retention_days"]),
     })
 
@@ -51,7 +58,7 @@ def observe_recording(attempt_id, account, parent_sid, sid, status, started_at=N
         if attempt:
             Observation.objects.get_or_create(attempt=attempt, key=f"recording-parent:{sid}")
         return False
-    recording = Recording.objects.select_for_update().filter(attempt=attempt, decision="consented").first()
+    recording = capturing_records().select_for_update().filter(attempt=attempt).first()
     if not recording or recording.sid not in (None, sid):
         Observation.objects.get_or_create(attempt=attempt, key=f"recording-unexpected:{sid}")
         return False
@@ -85,6 +92,18 @@ def observe_recording(attempt_id, account, parent_sid, sid, status, started_at=N
         Observation.objects.get_or_create(attempt=attempt, key=f"recording-bound-elsewhere:{sid}")
         return False
     return True
+
+
+def start_preview_recording(attempt):
+    if attempt.mode != "simulation":
+        raise DialerError("Automatic preview recording requires a simulated call.")
+    parent = parent_for(attempt)
+    if not parent:
+        raise DialerError("The parent call must be verified before recording.")
+    recording, created = recording_intent(attempt.pk, "automatic_preview")
+    if created:
+        observe_recording(attempt.pk, attempt.account, parent.sid, "RE" + uuid4().hex,
+                          "in-progress", attempt.answered_at)
 
 
 def start_recording(attempt, consent):
@@ -143,7 +162,7 @@ def stop_recording(attempt, at):
 
 
 def reconcile_recording(attempt, at):
-    recording = Recording.objects.filter(attempt=attempt, decision="consented").first()
+    recording = capturing_records().filter(attempt=attempt).first()
     if recording is None or recording.status not in {"requested", "capturing", "stopping"}:
         return
     parent = parent_for(attempt)
@@ -326,9 +345,14 @@ def coach(recording):
     return result
 
 
+def recordings_for_mode(mode):
+    rows = Recording.objects.all()
+    return rows.filter(mode=mode) if mode else rows
+
+
 @transaction.atomic
-def claim_job(now):
-    recording = Recording.objects.select_for_update(skip_locked=True).filter(
+def claim_job(now, *, mode=None):
+    recording = recordings_for_mode(mode).select_for_update(skip_locked=True).filter(
         next_run__lte=now,
     ).filter(Q(lease__isnull=True) | Q(lease__lte=now)).exclude(stage="").order_by("next_run", "pk").first()
     if recording:
@@ -369,12 +393,12 @@ def publish_job(claimed, *, update=None, temp_path=None, failure=False):
     recording.save()
 
 
-def run_media_job(now=None):
+def run_media_job(now=None, *, mode=None):
     now = now or timezone.now()
-    Recording.objects.filter(expires_at__lte=now).exclude(status__in=["deleted", "deleting"]).update(
+    recordings_for_mode(mode).filter(expires_at__lte=now).exclude(status__in=["deleted", "deleting"]).update(
         status="deleting", stage="purge", next_run=now, expires_at=None, attempts=0,
     )
-    recording = claim_job(now)
+    recording = claim_job(now, mode=mode)
     if recording is None:
         return False
     if recording.stage != "purge" and hidden(recording):

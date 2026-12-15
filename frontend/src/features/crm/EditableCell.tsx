@@ -27,9 +27,9 @@ function CellEditor({id, field, label, value, options, close}: Props & {close: (
   const [draft, setDraft] = useState(value ?? '')
   const write = useCrmWrite()
   const date = field === 'next_action_date'
-  function save() {
+  function save(valueToSave = draft) {
     if (write.isPending) return
-    const changed = draft.trim()
+    const changed = valueToSave.trim()
     if (changed === (value ?? '')) {
       close()
       return
@@ -39,7 +39,7 @@ function CellEditor({id, field, label, value, options, close}: Props & {close: (
       write.mutate({path: `prospects/${id}/action/`, data: {key, action: 'status', value: changed}}, {onSuccess: close})
     } else {
       write.mutate({path: `prospects/${id}/`, data: {
-        key, changes: {[field]: changed || (date || field === 'campaign' ? null : '')},
+        key, changes: {[field]: changed || (date || ['campaign','test'].includes(field) ? null : '')},
       }}, {onSuccess: close})
     }
   }
@@ -47,7 +47,11 @@ function CellEditor({id, field, label, value, options, close}: Props & {close: (
     <TextField autoFocus size="small" value={draft} type={date ? 'date' : 'text'} select={Boolean(options)}
       error={Boolean(write.error)} sx={{minWidth: options || date ? 145 : 110}}
       slotProps={{select: {native: true, inputProps: {'aria-label': label}}, htmlInput: {'aria-label': label}}}
-      onBlur={save} onChange={event => {write.reset(); setDraft(event.target.value)}}
+      onBlur={() => {if (!options) save()}} onChange={event => {
+        write.reset()
+        setDraft(event.target.value)
+        if (options) save(event.target.value)
+      }}
       onKeyDown={event => {
         if (event.key === 'Escape' && !write.isPending) {
           event.preventDefault()

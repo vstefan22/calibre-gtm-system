@@ -1,6 +1,7 @@
 from datetime import timedelta
 from time import sleep
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db.models import Q
 from django.utils import timezone
@@ -44,7 +45,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         while True:
             if options["media"]:
-                busy = run_media_job()
+                busy = run_media_job(mode=settings.DIALER_MODE)
             elif options["apollo"]:
                 busy = dispatch_apollo()
             else:

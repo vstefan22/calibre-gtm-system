@@ -1,17 +1,18 @@
 import { Alert, Button, Checkbox, MenuItem, Stack, TableCell, TableRow, TextField, Typography } from '@mui/material'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { DataTable, EmptyRow, Pagination } from '../../shared/ui'
+import { DataTable, EmptyRow, Pagination, shortDate } from '../../shared/ui'
 import { catalogQuery, crmList, crmQuery, useCrmWrite } from './api'
 import { CatalogSelect } from './CatalogSelect'
 import { EditableCell } from './EditableCell'
 import { ImportPanel } from './ImportPanel'
+import { VariantAssignments } from './Variants'
 import type { Detail, Personalization, Prospect } from './types'
 import { Facts, Filters, QueryStatus, RecordDrawer, TextForm, WriteMessage, display, title } from './ui'
 
 const prospectFields = ['contact_name','linkedin','linkedin_status','personalization','buyer_role','email','website',
-  'campaign','industry','employee_count','country','annual_spend','phone','software','spend_evidence',
+  'campaign','test','industry','employee_count','country','annual_spend','phone','software','spend_evidence',
   'disqualification_reason','notes','buyer_zone','next_action','next_action_date']
 const actions: Record<string, {label: string; values?: string[]; channels?: string[]}> = {
   initialize: {label: 'Initialize lead'},
@@ -19,7 +20,7 @@ const actions: Record<string, {label: string; values?: string[]; channels?: stri
   outbound: {label: 'Log outbound touch', channels: ['Email','Other']},
   phone: {label: 'Log phone disposition', values: ['No connection','Voicemail','Meeting booked','Slight interest / send email','Negative','DNC','Callback','Wrong number','Other']},
   linkedin: {label: 'Log LinkedIn action', values: ['request','request_with_note','accepted','opening','follow_up','inmail']},
-  reply: {label: 'Log reply', values: ['Positive','Neutral','Referral','Negative','Other'], channels: ['Email','Phone','LinkedIn','Other']},
+  reply: {label: 'Log reply', values: ['Positive','Neutral','Referral','Negative','Other'], channels: ['Email','Phone','LinkedIn','Inbound','Other']},
   opt_out: {label: 'Log opt-out', channels: ['Email','Phone','LinkedIn']},
   meeting: {label: 'Log meeting', values: ['Meeting Booked','Meeting Held','Meeting No-show','Meeting Cancelled']},
 }
@@ -30,7 +31,7 @@ export function Main() {
   const [params, setParams] = useSearchParams()
   const [panel, setPanel] = useState('')
   const [selected, setSelected] = useState<string[]>([])
-  const data = useQuery(crmList<Prospect>('prospects', search))
+  const data = useQuery({...crmList<Prospect>('prospects', search), placeholderData: keepPreviousData})
   const catalog = useQuery(catalogQuery).data
   const write = useCrmWrite()
   const convert = useCrmWrite<{deal: string}>()
@@ -54,7 +55,7 @@ export function Main() {
   }
   const columns = ['Select', 'Company', 'Contact', sortable('Status', 'status'), sortable('Next Action', 'next_action'),
     sortable('Next Action Date', 'next_action_date'), sortable('Date Added', 'date_added'), 'Entry source', 'Campaign',
-    'Role', 'Country', 'Experiment', 'LinkedIn Status', 'Add Note', 'Actions']
+    'Role', 'Country', 'Experiment', 'LinkedIn Status', 'Last Note', 'Actions']
   function open(id: string, addNote = false) {
     const next = new URLSearchParams(params)
     if (id) next.set('prospect', id)
@@ -80,9 +81,9 @@ export function Main() {
     </Stack>
     <WriteMessage error={write.error} ok={write.isSuccess ? 'Selected prospects initialized.' : undefined}/>
     <WriteMessage error={convert.error}/>
-    <Filters names={['q','campaign','status','next_action','date','role','experiment','country']} prospectStatuses/>
+    <Filters names={['q','campaign','status','next_action','date','role','experiment','country']} prospectStatuses automatic/>
     {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
-      <DataTable columns={columns}>
+      <DataTable columns={columns} className="main-crm-table">
         {data.data.rows.length ? data.data.rows.map(p => <TableRow key={p.id}>
           <TableCell><Checkbox slotProps={{input:{'aria-label': 'Select '+p.company_name+' '+p.contact_name}}}
             checked={selected.includes(p.id)} onChange={(_, checked) => setSelected(ids => checked ? [...ids,p.id] : ids.filter(id => id !== p.id))}/></TableCell>
@@ -93,13 +94,18 @@ export function Main() {
           <EditableCell id={p.id} field="next_action_date" label="next action date" value={p.next_action_date}/>
           <TableCell>{display(p.date_added)}</TableCell><TableCell>{p.from_company_intake ? 'Company intake' : '—'}</TableCell>
           <EditableCell id={p.id} field="campaign" label="campaign" value={p.campaign}
-            options={catalog?.campaigns.filter(campaign => campaign.status === 'active').map(campaign => campaign.name) ?? []}/>
+            options={catalog?.campaigns.filter(campaign => ['active', 'in_preparation'].includes(campaign.status)).map(campaign => campaign.name) ?? []}/>
           <EditableCell id={p.id} field="buyer_role" label="role" value={p.role_option || 'Other'} options={catalog?.roles ?? []}/>
           <EditableCell id={p.id} field="country" label="country" value={p.country_option} options={catalog?.countries ?? []}/>
-          <TableCell>{display(p.test)}</TableCell>
+          <EditableCell id={p.id} field="test" label="experiment" value={p.test}
+            options={catalog?.experiments.filter(experiment => p.campaign && experiment.campaigns.includes(p.campaign))
+              .map(experiment => experiment.code) ?? []}/>
           <EditableCell id={p.id} field="linkedin_status" label="LinkedIn status" value={p.linkedin_status}
             options={catalog?.linkedin_statuses ?? []}/>
-          <TableCell><Button variant="text" size="small" aria-label={'Add note for ' + (p.company_name || p.contact_name)}
+          <TableCell className="main-crm-note">
+            {p.latest_note_at && <small className="muted">{shortDate(p.latest_note_at)}</small>}
+            {(p.latest_note || p.notes) && <div className="main-crm-note-text">{p.latest_note || p.notes}</div>}
+            <Button variant="text" size="small" aria-label={'Add note for ' + (p.company_name || p.contact_name)}
             onClick={() => open(p.id, true)}>Add note</Button></TableCell>
           <TableCell><Stack alignItems="flex-start" sx={{width: 'max-content'}}>
             <LinkedInProfile value={p.linkedin}/>
@@ -134,7 +140,7 @@ function EditLead({ prospect, close }: { prospect?: Prospect; close: (id: string
   return <Stack>
     <WriteMessage error={write.error}/>
     {prospect && <>
-      <label><Checkbox checked={autolog} onChange={(_, checked) => setAutolog(checked)}/>Enable first LinkedIn URL legacy logging</label>
+      <label><Checkbox checked={autolog} onChange={(_, checked) => setAutolog(checked)}/>Log a previously sent request when adding the first LinkedIn URL</label>
       {autolog && <label><Checkbox checked={sent} onChange={(_, checked) => setSent(checked)}/>I already sent this connection request</label>}
     </>}
     <TextForm fields={fields} values={prospect} pending={write.isPending} submit={changes => write.mutate({
@@ -171,7 +177,11 @@ function ProspectDetail({ id, addNote, close, convert, conversionPending, conver
       <Typography sx={{overflowWrap:'anywhere'}}>LinkedIn URL {display(prospect.linkedin)}</Typography>
       <LinkedInProfile value={prospect.linkedin}/>
       <Typography>Role {prospect.role_option || 'Other'}</Typography>
-      <Facts data={prospect} omit={['id','company','contact','company_name','linkedin','country_option','role_option','from_company_intake','buyer_role']}/>
+      <Facts data={prospect} omit={['id','company','contact','company_name','linkedin','country_option','role_option','from_company_intake','buyer_role','latest_note','latest_note_at','linkedin_autolog']}/>
+      <Typography variant="h6" mt={2}>Last note</Typography>
+      {prospect.latest_note_at && <small>{shortDate(prospect.latest_note_at)}</small>}
+      <Typography sx={{whiteSpace: 'pre-wrap'}}>{display(prospect.latest_note || prospect.notes)}</Typography>
+      <VariantAssignments prospect={prospect}/>
       <Typography variant="h6" mt={2}>Recent activity</Typography>
       <Button component={Link} to={`/crm/activity/?q=${encodeURIComponent(prospect.company_name)}`}>Open Activity Log</Button>
       {prospect.activity.map(event => <div key={event.id}>
@@ -260,9 +270,7 @@ function ActionPanel({id, currentStatus, statusOnly}: {id: string; currentStatus
         {channels.map(value => <MenuItem key={value} value={value}>{value}</MenuItem>)}
       </TextField>}
       {['phone','meeting'].includes(action) && <TextField name="date" type="date" label="Meeting, callback or next-action date" slotProps={{inputLabel:{shrink:true}}}/>}
-      {action === 'meeting' && <TextField select name="next_action" label="Agreed next action" defaultValue="">
-        {['','Connect','Reach Out','Follow Up','Book a meeting','Attend a meeting','Close a deal','No Action'].map(a => <MenuItem key={a} value={a}>{a || 'No new action chosen'}</MenuItem>)}
-      </TextField>}
+      {action === 'meeting' && <CatalogSelect field="next_action" assignment/>}
       {['phone','outbound','reply','linkedin','meeting'].includes(action) &&
         <TextField name="occurred_at" type="datetime-local" label="Actual time in Amsterdam (optional)" slotProps={{inputLabel:{shrink:true}}}/>}
       {['outbound','linkedin','reply'].includes(action) && <TextField name="text" label="Exact message or reply text" multiline/>}

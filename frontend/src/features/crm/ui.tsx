@@ -10,16 +10,27 @@ import type { Fields, Value } from './types'
 export const title = (field: string) => field.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 export const display = (value: Value | undefined) => value === null || value === undefined || value === '' ? '—' : String(value)
 
-export function Filters({ names, prospectStatuses = false, experimentStatuses = false }: {
-  names: string[]; prospectStatuses?: boolean; experimentStatuses?: boolean
+export function Filters({ names, prospectStatuses = false, experimentStatuses = false, automatic = false }: {
+  names: string[]; prospectStatuses?: boolean; experimentStatuses?: boolean; automatic?: boolean
 }) {
   const [values, setValues] = useSearchParams()
   const sort = values.get('sort')
   const views = {active: 'Active companies', replies: 'Replies only', open: 'Open opportunities', intake: 'Company intake'}
   const scoped = Object.entries(views).filter(([field]) => values.get(field) === '1')
-  return <Stack component="form" direction="row" gap={1.5} flexWrap="wrap" alignItems="center" mb={2} key={values.toString()}
+  function update(name: string, value: string) {
+    setValues(previous => {
+      const next = new URLSearchParams(previous)
+      next.delete('page')
+      if (value) next.set(name, value)
+      else next.delete(name)
+      return next
+    }, {replace: true})
+  }
+  return <Stack component="form" direction="row" gap={1.5} flexWrap="wrap" alignItems="center" mb={2}
+    key={automatic ? 'automatic' : values.toString()}
     onSubmit={event => {
       event.preventDefault()
+      if (automatic) return
       const next = new URLSearchParams()
       if (sort) next.set('sort', sort)
       for (const [field, value] of new FormData(event.currentTarget).entries()) {
@@ -27,12 +38,14 @@ export function Filters({ names, prospectStatuses = false, experimentStatuses = 
       }
       setValues(next)
     }}>
-    {names.map(name => name === 'campaign' || name === 'experiment' || name === 'country' || name === 'role' ||
+    {names.map(name => name === 'campaign' || name === 'experiment' || name === 'country' || name === 'role' || name === 'next_action' || name === 'stage' ||
       (name === 'status' && (prospectStatuses || experimentStatuses))
       ? <CatalogSelect key={name} field={name === 'status' && experimentStatuses ? 'experiment_status' : name}
-        name={name} selected={values.get(name) ?? ''}/>
+        name={name} selected={values.get(name) ?? ''} change={automatic ? value => update(name, value) : undefined}/>
       : <TextField key={name} name={name} label={name === 'q' ? 'Search' : title(name)}
-      type={['date', 'start', 'end'].includes(name) ? 'date' : 'text'} defaultValue={values.get(name) ?? ''}
+      type={['date', 'start', 'end'].includes(name) ? 'date' : 'text'}
+      {...(automatic ? {value: values.get(name) ?? '', onChange: event => update(name, event.target.value)}
+        : {defaultValue: values.get(name) ?? ''})}
       slotProps={{ inputLabel: { shrink: true } }}/>)}
     {scoped.map(([field, label]) => <Box key={field}>
       <input type="hidden" name={field} value="1"/>
@@ -42,7 +55,7 @@ export function Filters({ names, prospectStatuses = false, experimentStatuses = 
         setValues(next)
       }}/>
     </Box>)}
-    <Button type="submit">Apply filters</Button>
+    {!automatic && <Button type="submit">Apply filters</Button>}
     <Button variant="text" onClick={() => setValues(sort ? {sort} : {})}>Clear</Button>
   </Stack>
 }
@@ -76,9 +89,9 @@ export function Facts({ data, omit = [] }: { data: Fields; omit?: string[] }) {
   </Box>
 }
 
-export function TextForm({ fields, values = {}, pending, label = 'Save', submit, children, beforeFields, required = [] }: {
+export function TextForm({ fields, values = {}, pending, label = 'Save', submit, children, beforeFields, labels = {}, required = [] }: {
   fields: string[]; values?: Fields; pending: boolean; label?: string; submit: (values: Fields) => void
-  children?: ReactNode; beforeFields?: ReactNode; required?: string[]
+  children?: ReactNode; beforeFields?: ReactNode; labels?: Record<string, string>; required?: string[]
 }) {
   const selectionValues: Fields = {
     ...values,
@@ -94,17 +107,18 @@ export function TextForm({ fields, values = {}, pending, label = 'Save', submit,
       if (!(field in form)) continue
       const current = form[field]?.toString() ?? ''
       if (current === String(selectionValues[field] ?? '')) continue
-      changes[field] = current === '' && (field === 'campaign' || field.endsWith('_date') || /spend|count|revenue|collected|days|value|users/.test(field)) ? null : current
+      changes[field] = current === '' && (['campaign', 'test'].includes(field) || field.endsWith('_date') || /spend|count|revenue|collected|days|value|users/.test(field)) ? null : current
     }
     submit(changes)
   }
   return <Stack component="form" spacing={2} onSubmit={save} my={2}>
     {beforeFields}
-    {fields.map(field => field === 'campaign' || field === 'country' || field === 'buyer_role' || field === 'linkedin_status'
-      ? <CatalogSelect key={field} field={field === 'buyer_role' ? 'role' : field} name={field}
+    {fields.map(field => field === 'campaign' || field === 'country' || field === 'buyer_role' || field === 'linkedin_status' ||
+      field === 'test' || field === 'next_action' || field === 'stage'
+      ? <CatalogSelect key={field} field={field === 'buyer_role' ? 'role' : field === 'test' ? 'experiment' : field} name={field}
         selected={String(selectionValues[field] ?? '')} assignment/>
       : <TextField key={field} name={field} label={field === 'linkedin' ? 'LinkedIn URL' :
-        field === 'linkedin_status' ? 'LinkedIn status' : title(field)} defaultValue={String(values[field] ?? '')}
+        field === 'linkedin_status' ? 'LinkedIn status' : labels[field] ?? title(field)} defaultValue={String(values[field] ?? '')}
       required={required.includes(field)}
       type={field.endsWith('_date') || field.startsWith('enrollment_') ? 'date' : 'text'}
       multiline={['notes', 'personalization', 'problem', 'pain', 'integrations', 'risk_notes', 'decision'].includes(field)}

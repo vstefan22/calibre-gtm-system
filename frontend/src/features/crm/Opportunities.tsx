@@ -9,8 +9,11 @@ import type { Deal, DealDetail } from './types'
 import { display, Facts, Filters, QueryStatus, RecordDrawer, TextForm, title, WriteMessage } from './ui'
 
 const milestones = ['fit_offered','fit_accepted','fit_completed','assessment_offered','assessment_sold','proposal_sent','decision','won','lost']
-const editFields = ['campaign','discovery_date','champion','economic_buyer','current_spend','avoidable_spend','feasibility','renewal_date','users',
-  'integrations','problem','pain','proposed_value','contracted_revenue','alternative','cash_collected','risk_notes']
+const editFields = ['company_label','campaign','test','buyer_role','variant','stage','next_action','next_action_date',
+  'discovery_date','champion','economic_buyer','current_spend','avoidable_spend','feasibility','renewal_date','users',
+  'integrations','problem','pain','qualified_date','fit_offered_date','fit_accepted_date','fit_completed_date',
+  'assessment_offered_date','assessment_sold_date','proposal_date','decision_date','proposed_value','contracted_revenue',
+  'alternative','lost_reason','cash_collected','risk_notes']
 
 export function Opportunities() {
   const {search} = useLocation()
@@ -50,7 +53,7 @@ function DealPanel({id,close}:{id:string;close:()=>void}) {
         <Button variant="outlined" onClick={() => setCorrect(!correct)}>Correct milestone</Button>
       </Stack>
       <Facts data={deal} omit={['id','company','legacy_slot','created_at']}/>
-      {edit && <TextForm fields={editFields} values={deal} pending={write.isPending}
+      {edit && <TextForm fields={editFields} values={deal} required={["company_label"]} pending={write.isPending}
         submit={changes => write.mutate({path:`opportunities/${id}/`,data:{key:crypto.randomUUID(),changes}},
           {onSuccess:()=>setEdit(false)})}/>}
       {correct && <Stack component="form" gap={1} my={2} onSubmit={event => {
@@ -82,7 +85,8 @@ function DealPanel({id,close}:{id:string;close:()=>void}) {
       </Stack>
       <WriteMessage error={write.error} ok={write.isSuccess ? write.data?.notice || 'Opportunity updated.' : undefined}/>
       <Typography variant="h6" mt={2}>Next actions</Typography>
-      {deal.next_actions.length ? deal.next_actions.map((item,index)=><div key={index}>{item.next_action} · {display(item.next_action_date)}</div>) : <p>No recorded next action.</p>}
+      {deal.next_action && <p>{deal.next_action} · {display(deal.next_action_date)}</p>}
+      {!deal.next_action && (deal.next_actions.length ? deal.next_actions.map((item,index)=><div key={index}>{item.next_action} · {display(item.next_action_date)}</div>) : <p>No recorded next action.</p>)}
       <Typography variant="h6" mt={2}>Milestone audit</Typography>
       {deal.history.map(event => <div key={event.id}>{event.date} · {event.kind} · {event.detail} · {event.notes}</div>)}
       <Link to={`/crm/activity/?q=${encodeURIComponent(deal.company_label)}`}>Open Activity Log</Link>

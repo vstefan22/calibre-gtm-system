@@ -1,6 +1,7 @@
 from urllib.parse import urlsplit
 
 from django.db import models
+from django.db.models.functions import Lower
 
 from gtm.models import Record
 
@@ -104,6 +105,8 @@ class Deal(Record):
     lost_reason = models.TextField(blank=True)
     cash_collected = models.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
     risk_notes = models.TextField(blank=True)
+    next_action = models.CharField(max_length=120, blank=True)
+    next_action_date = models.DateField(null=True, blank=True)
 
 
 class Activity(Record):
@@ -128,6 +131,7 @@ class Activity(Record):
     buyer_local_time = models.CharField(max_length=100, blank=True)
     time_bucket = models.CharField(max_length=100, blank=True)
     variant = models.CharField(max_length=180, blank=True)
+    message_variant = models.ForeignKey("MessageVariant", on_delete=models.PROTECT, null=True, blank=True)
     detail = models.CharField(max_length=240, blank=True)
     notes = models.TextField(blank=True)
     message_text = models.TextField(blank=True)
@@ -178,6 +182,32 @@ class CopyAssignment(Record):
         constraints = [
             models.UniqueConstraint(fields=["company", "experiment"], name="crm_unique_copy_arm"),
             models.CheckConstraint(condition=models.Q(arm__in=["A", "B"]), name="crm_valid_copy_arm"),
+        ]
+
+
+class MessageVariant(Record):
+    class Channel(models.TextChoices):
+        EMAIL = "Email", "Email"
+        LINKEDIN = "LinkedIn", "LinkedIn"
+
+    name = models.CharField(max_length=180)
+    channel = models.CharField(max_length=10, choices=Channel)
+    campaign = models.ForeignKey(Campaign, on_delete=models.PROTECT, null=True, blank=True)
+    copy = models.TextField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(Lower("name"), name="crm_unique_message_variant_name")]
+
+
+class ProspectVariant(Record):
+    prospect = models.ForeignKey(Prospect, on_delete=models.PROTECT, related_name="message_assignments")
+    channel = models.CharField(max_length=10, choices=MessageVariant.Channel)
+    assigned_at = models.DateTimeField()
+    variant = models.ForeignKey(MessageVariant, on_delete=models.PROTECT, null=True, related_name="lead_assignments")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["prospect", "channel"], name="crm_one_variant_per_prospect_channel"),
         ]
 
 

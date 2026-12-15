@@ -27,7 +27,8 @@ from gtm.worker import run_worker
 
 from .apollo import dispatch_apollo
 from .config import DialerError, normalize
-from .media import asset_path, observe_recording, reconcile_recording, run_media_job, start_recording
+from .context import current_script
+from .media import asset_path, observe_recording, reconcile_recording, run_media_job
 from .models import Attempt, CallScript, Leg, Recording, SimulatedCall
 from .services import callback_time, cancel_reservation, claim_grant, disposition, grant_value, observe, reserve
 from .voice import hang_up, reconcile, simulate_start
@@ -89,6 +90,70 @@ class DialerTests(TestCase):
         self.assertEqual(altered.status_code, 409)
         self.assertEqual(self.api.get(reverse("dialer-desk")).data["callbacks"][0]["zone"], "America/New_York")
         self.assertEqual(self.api.get(reverse("crm-activity")).data["rows"][0]["dial_attempt"], reserved)
+
+    def test_simulated_recording_starts_once_and_next_prospect_is_ready_to_dial(self):
+        first, second = self.items
+        attempt = self.start(first)
+        self.assertEqual(attempt.recording.decision, "automatic_preview")
+        self.assertEqual(attempt.recording.status, "capturing")
+        self.assertEqual(attempt.recording.started_at, attempt.answered_at)
+        replay = self.api.post(reverse("dialer-simulate", args=[attempt.pk]), {}, format="json")
+        self.assertEqual(replay.status_code, 200, replay.data)
+        self.assertEqual(Recording.objects.filter(attempt=attempt).count(), 1)
+        route = reverse("dialer-next-prospect", args=[attempt.pk])
+        self.assertIsNone(self.api.get(route).data["prospect"])
+        hang_up(attempt, NOW)
+        self.assertIsNone(self.api.get(route).data["prospect"])
+        attempt.refresh_from_db()
+        wrap(self.operator, attempt)
+        candidate = self.api.get(route).data["prospect"]
+        self.assertEqual(candidate["work"], str(second.pk))
+        self.assertEqual(candidate["buyer"], second.message.enrollment.slot.contact.name)
+        self.assertEqual(Attempt.objects.count(), 1)
+        request = {"key": str(uuid4())}
+        result = self.api.post(reverse("dialer-work", args=[candidate["work"]]), request, format="json")
+        self.assertEqual(result.status_code, 201, result.data)
+        started = self.api.post(reverse("dialer-simulate", args=[result.data["attempt"]["id"]]), {}, format="json")
+        self.assertEqual(started.data["recording"]["status"], "capturing")
+        self.assertEqual(started.data["work"], candidate["work"])
+
+    def test_campaign_opener_can_be_versioned_and_linked_to_a_call_test(self):
+        work = self.items[0]
+        enrollment = work.message.enrollment
+        campaign = Campaign.objects.create(name="Preview opener campaign", status=Campaign.Status.ACTIVE)
+        original = CallScript.objects.create(scope="calibre", campaign=campaign, opener="Provider opener",
+                                             script="Provider script", version="live-seed", enabled=True)
+        Prospect.objects.filter(from_company_intake=True, company=enrollment.company).update(
+            contact=enrollment.slot.contact, campaign_ref=campaign,
+        )
+        experiment = self.api.post("/api/crm/experiments/", {
+            "hypothesis": "Try a short opener", "variant_a": "Opener A", "variant_b": "Opener B",
+            "primary_metric": "Positive call outcomes", "status": "Active", "dialer_only": True,
+            "eligible_campaigns": [campaign.name], "enrollment_start": NOW.date(), "enrollment_stop": NOW.date(),
+        }, format="json")
+        self.assertEqual(experiment.status_code, 201, experiment.data)
+        experiment_id = experiment.data["id"]
+        endpoint = reverse("dialer-opener", args=[campaign.pk])
+        saved = self.api.post(endpoint, {
+            "opener": "My edited opener", "script": "Ask about the workflow", "experiment": experiment_id,
+            "version": original.version,
+        }, format="json")
+        self.assertEqual(saved.status_code, 200, saved.data)
+        self.assertEqual(str(saved.data["experiment"]), experiment_id)
+        self.assertEqual(current_script("calibre", campaign, "live"), original)
+        call = self.start(work)
+        self.assertIn(call.context["opener"], ["Opener A", "Opener B"])
+        self.assertEqual(call.context["script_version"], saved.data["version"])
+        unlinked = self.api.post(endpoint, {
+            "opener": "New default", "script": "", "experiment": None, "version": saved.data["version"],
+        }, format="json")
+        self.assertEqual(unlinked.status_code, 200, unlinked.data)
+        self.assertEqual(self.api.get(endpoint).data["opener"], "New default")
+        call.refresh_from_db()
+        self.assertEqual(call.context["script_version"], saved.data["version"])
+        self.assertEqual(CallScript.objects.filter(campaign=campaign, preview_only=True, enabled=False).count(), 1)
+        self.api.force_authenticate(get_user_model().objects.create_user("other-opener-operator"))
+        self.assertEqual(self.api.get(endpoint).status_code, 409)
 
     def test_scope_and_destination_checks(self):
         self.assertEqual(normalize("+1 416 555 0100", ("US",)), None)
@@ -194,11 +259,9 @@ class DialerTests(TestCase):
     def test_late_media_during_next_call_playback_restore_and_delete(self):
         with TemporaryDirectory() as folder, override_settings(DIALER_MEDIA_ROOT=folder, DIALER_DELETION_ROOT=folder + "/deletions"):
             call_a = self.start()
-            start_recording(call_a, True)
             call_a = hang_up(call_a, NOW)
             wrap(self.operator, call_a, value="connected", target=True, opener_capture="captured")
             call_b = self.start(self.items[1])
-            start_recording(call_b, False)
             reconcile_recording(call_a, NOW)
             reconcile_recording(call_a, NOW)
             for _ in range(3):
@@ -206,7 +269,7 @@ class DialerTests(TestCase):
             recording = Recording.objects.get(attempt=call_a)
             self.assertEqual(recording.status, "ready")
             self.assertEqual(recording.coaching["segment_id"], "s2")
-            self.assertEqual(Recording.objects.get(attempt=call_b).status, "not_recorded")
+            self.assertEqual(Recording.objects.get(attempt=call_b).status, "capturing")
             self.assertEqual(len(list(Path(folder).glob("*.wav"))), 1)
             attempt_url = reverse("dialer-attempt", args=[call_a.pk])
             audio_url = reverse("dialer-audio", args=[call_a.pk])
@@ -229,7 +292,6 @@ class DialerTests(TestCase):
     def test_media_disk_failure_does_not_block_voice_or_outcome(self):
         with TemporaryDirectory() as folder, override_settings(DIALER_MEDIA_ROOT=folder, DIALER_DELETION_ROOT=folder + "/deletions"):
             call_a = self.start()
-            start_recording(call_a, True)
             call_a = hang_up(call_a, NOW)
             wrap(self.operator, call_a)
             reconcile_recording(call_a, NOW)
@@ -367,7 +429,6 @@ class DialerAcceptanceTests(TransactionTestCase):
                     self.assertFalse(observe_recording(attempt.pk, attempt.account, sim.parent_sid,
                                                        previous_asset.sid, "completed"))
                 if index % 20 == 0:
-                    start_recording(attempt, True)
                     prior = attempt
                 if index % 4:
                     attempt = hang_up(attempt, NOW, "no-answer")
@@ -393,5 +454,6 @@ class DialerAcceptanceTests(TransactionTestCase):
             completions = OutboxAction.objects.filter(operation="complete")
             self.assertEqual(completions.count(), 80)
             self.assertTrue(all(action.remote_id == action.payload["dialer_binding"]["task_id"] for action in completions))
+            self.assertEqual(Recording.objects.filter(decision="automatic_preview").count(), 100)
             self.assertEqual(Recording.objects.filter(status="ready").count(), 5)
             self.assertEqual(len(list(Path(folder).glob("*.wav"))), 5)

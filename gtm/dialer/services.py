@@ -13,6 +13,7 @@ from gtm.eligibility import work_reason
 from gtm.models import OutboxAction, TouchEvent, WorkItem
 from gtm.transitions import update_work
 from gtm.workspace import lock_item, outcome
+from gtm.workspace_queries import TASKS, task_reasons
 
 from .apollo import frozen_binding
 from .config import DialerError, destination, profile, recording_policy
@@ -48,6 +49,30 @@ def eligible(item, at, mode):
     if reason := work_reason(item, at, require_window=True):
         raise DialerError(reason)
     return destination(item, mode)
+
+
+def next_prospect(attempt, operator, at):
+    mode, _, _ = profile(operator)
+    if attempt.line_open or not attempt.outcome_receipt or settings.DIALER_PAUSED:
+        return None
+    blocked = Attempt.objects.filter(line_open=True).values("work_id")
+    pending = Attempt.objects.filter(wrap_up=True).values("work_id")
+    queue = TASKS.filter(channel="call", state="ready", due_at__lte=at, reason="").exclude(
+        pk__in=blocked,
+    ).exclude(pk__in=pending).exclude(pk=attempt.work_id).order_by("due_at", "pk")
+    for start in range(0, queue.count(), 40):
+        items = list(queue[start:start + 40])
+        reasons = task_reasons(items, at)
+        for item in items:
+            if reasons[item.pk]:
+                continue
+            try:
+                destination(item, mode)
+                context = dial_context(item, settings.DIALER_SCOPE, mode, at)
+            except DialerError:
+                continue
+            return {"work": str(item.pk), "buyer": context["buyer"], "company": context["company"], "role": context["role"]}
+    return None
 
 
 @transaction.atomic

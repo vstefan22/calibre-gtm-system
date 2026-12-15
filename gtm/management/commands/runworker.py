@@ -3,7 +3,7 @@ from time import sleep
 from django.core.management.base import BaseCommand
 
 from gtm.blog.jobs import drain as drain_blog
-from gtm.blog.services import model_for
+from gtm.blog.services import editorial_now, model_for
 from gtm.clock import now
 from gtm.linkedin.jobs import drain as drain_editorial
 from gtm.networking.services import drain as drain_networking
@@ -23,7 +23,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         while True:
             if options["blog"]:
-                drain_blog(now(), provider=model_for()[0])
+                drain_blog(editorial_now(), provider=model_for()[0])
             elif options["editorial"]:
                 drain_editorial(now(), live=True)
             elif options["networking"]:

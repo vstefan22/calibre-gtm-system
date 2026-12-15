@@ -66,3 +66,8 @@ section + section, .evidence + .evidence { margin-block-start: 1rem; }
   .summary small { display: block; }
   .detail-grid { grid-template-columns: 1fr; }
 }
+
+.summary.metrics-current-state { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.main-crm-table th { white-space: nowrap; }
+.main-crm-note { min-width: 13rem; }
+.main-crm-note-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 19rem; }

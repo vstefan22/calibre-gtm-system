@@ -196,7 +196,7 @@ class WeekAPI(EditorialAPI):
                              "reason": review.rationale if review else "The brief still needs author input."})
         run = getattr(batch, "run", None)
         return Response({
-            "monday": monday, "upcoming": next_monday(at), "cutoff": cutoff.isoformat(), "provisional": provisional,
+            "monday": monday, "current": next_monday(at) - timedelta(days=7), "upcoming": next_monday(at), "cutoff": cutoff.isoformat(), "provisional": provisional,
             "cutoff_setting": None if provisional else cutoff.strftime("%H:%M"),
             "released_at": batch.released_at if batch else None, "slots": slots,
             "ready": sum(slot["state"] == "ready" for slot in slots),
@@ -322,35 +322,38 @@ class CutoffAPI(EditorialAPI):
 class ChatGPTInput(serializers.Serializer):
     action = serializers.ChoiceField(("connect", "enable", "disable", "disconnect"))
     subscription_only = serializers.BooleanField(required=False, default=False)
+    surface = serializers.ChoiceField(("linkedin", "blog"), required=False, default="linkedin")
 
 
 class ChatGPTAPI(EditorialAPI):
     def get(self, request):
-        response = Response(chatgpt.connection(request.user))
+        surface = serializers.ChoiceField(("linkedin", "blog")).run_validation(request.query_params.get("surface", "linkedin"))
+        response = Response(chatgpt.connection(request.user, surface=surface))
         response["Cache-Control"] = "no-store"
         return response
 
     def post(self, request):
         options = validated(ChatGPTInput, request.data)
         if options["action"] == "connect":
-            response = Response({"authorization_url": chatgpt.begin(request)})
+            response = Response({"authorization_url": chatgpt.begin(request, surface=options["surface"])})
             response["Cache-Control"] = "no-store"
             return response
         if options["action"] == "enable" and not options["subscription_only"]:
             raise ValidationError("Confirm that credits are disabled before enabling ChatGPT.")
-        chatgpt.configure(request.user, options["action"])
+        chatgpt.configure(request.user, options["action"], surface=options["surface"])
         return Response(status=204)
 
 
 @never_cache
 @require_GET
 def chatgpt_callback(request):
+    surface = chatgpt.return_surface(request)
     try:
         chatgpt.complete(request)
     except ProviderUnavailable:
         result = "error"
     else:
         result = "connected"
-    response = HttpResponseRedirect("/linkedin/?chatgpt=" + result)
+    response = HttpResponseRedirect(f"/{surface}/?chatgpt={result}")
     response["Referrer-Policy"] = "no-referrer"
     return response

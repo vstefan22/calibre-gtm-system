@@ -68,6 +68,7 @@ class ResponseContractTests(SimpleTestCase):
         self.assertTrue(args[0].endswith("/responses"))
         self.assertEqual(kwargs["data"]["tools"][0]["type"], "web_search")
         self.assertFalse(kwargs["data"]["store"])
+        self.assertEqual(json.loads(kwargs["data"]["input"])["online_markets"], ["US"])
         self.assertIn("web_search_call.action.sources", kwargs["data"]["include"])
 
     def test_dst_nonexistent_ambiguous_and_normal_time(self):

@@ -25,13 +25,12 @@ export function Today() {
   plainParams.delete('dial')
   plainParams.delete('attempt')
   const queue = useQuery(todayQuery(plainParams.size ? '?' + plainParams.toString() : ''))
-  function openCall(key: string, value: string) {
+  function openCall(key: string, value: string, replace = false) {
     const target = new URLSearchParams(plainParams)
     target.set(key, value)
-    navigate('/?' + target.toString())
+    navigate('/?' + target.toString(), {replace})
   }
   const data = queue.data
-  const next = data?.work.find(item => item.id !== workId && item.channel === 'call' && item.state === 'ready' && !item.reason)
   const operatorZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Amsterdam'
 
   return <>
@@ -67,24 +66,34 @@ export function Today() {
       </nav>
       {data.selected === 'replies' ? <Replies replies={data.replies} /> : <>
         <DataTable className="queue" columns={['Buyer', 'Offer', 'Due time', 'Next action']}>
-          {data.work.length ? data.work.map(work => <WorkRow key={work.id} work={work} operatorZone={operatorZone} dialer={Boolean(dialer.data?.enabled)} openDial={() => openCall('dial', work.id)}/>) :
+          {data.work.length ? data.work.map(work => <WorkRow key={work.id} work={work} operatorZone={operatorZone} openDial={() => openCall('dial', work.id)}/>) :
             <EmptyRow columns={4}>There are no tasks in this queue.</EmptyRow>}
         </DataTable>
         {data.page && <Pagination page={data.page} />}
       </>}
     </>}
-    {(workId || attemptId) && <CallPanel key={workId || attemptId} work={workId} attemptId={attemptId}
+    {(workId || attemptId) && <CallPanel work={workId} attemptId={attemptId}
       operatorZone={operatorZone} close={() => navigate('/?' + plainParams.toString())}
-      next={next ? () => openCall('dial', next.id) : undefined}/>}
+      onAdvance={id => openCall('attempt', id, true)}/>}
   </>
 }
 
 function QueueSummary({ summary }: { summary: Summary }) {
-  return <dl className="summary" aria-live="polite">
+  const quota = summary.quota
+  return <>
+    {quota && <section aria-label="My quota today">
+      <h2>My quota today</h2>
+      <dl className="summary" aria-live="polite">
+        <div><dt>Calls</dt><dd>{quota.calls.completed} <small>/ {quota.calls.goal} today</small></dd><small>{quota.calls.due} due</small></div>
+        <div><dt>Emails sent</dt><dd>{quota.emails.sent}</dd><small>Confirmed sends · Apollo has no scheduled total in GTM</small></div>
+        <div><dt>LinkedIn actions</dt><dd>{quota.linkedin.completed} <small>/ {quota.linkedin.goal} today</small></dd><small>{quota.linkedin.due} due</small></div>
+      </dl>
+    </section>}
+    <dl className="summary" aria-live="polite">
     <div><dt>Calls in queue</dt><dd>{summary.queued}</dd></div>
     <div><dt>Calls logged today</dt><dd>{summary.completed} <small>/ {summary.target} target</small></dd></div>
     <div><dt>Held tasks</dt><dd>{summary.held}</dd></div>
-  </dl>
+  </dl></>
 }
 
 function Replies({ replies }: { replies: Touch[] }) {

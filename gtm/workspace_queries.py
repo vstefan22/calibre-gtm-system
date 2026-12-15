@@ -1,6 +1,6 @@
 """Batched read-side inputs. Actions still recheck eligibility under their locks."""
 
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from .eligibility import (
@@ -9,7 +9,7 @@ from .eligibility import (
     suppression_channels, suppression_identities, work_reason,
 )
 from .intake import CURRENT_SCREEN_ORDER, current_import_screens
-from .models import RosterSlot, Suppression, WorkItem
+from .models import Message, Offer, RosterSlot, Screening, Suppression, WorkItem
 
 TASKS = WorkItem.objects.select_related(
     "message__enrollment__company", "message__enrollment__assignment__screening__evidence",
@@ -18,12 +18,24 @@ TASKS = WorkItem.objects.select_related(
 
 
 def summary(at):
+    day = timezone.localdate(at)
+    due = Q(state__in=["ready", "started"], reason="", due_at__date__lte=day)
+    done = Q(state__in=["done", "remote_done"], completed_at__date=day)
     counts = WorkItem.objects.aggregate(
         queued=Count("pk", filter=Q(channel="call", state__in=["ready", "started"])),
         held=Count("pk", filter=Q(state="held")),
-        completed=Count("pk", filter=Q(channel="call", state="done", completed_at__date=timezone.localtime(at).date())),
+        completed=Count("pk", filter=Q(channel="call", state="done", completed_at__date=day)),
+        due_calls=Count("pk", filter=due & Q(channel="call")),
+        due_linkedin=Count("pk", filter=due & Q(channel="linkedin")),
+        done_calls=Count("pk", filter=done & Q(channel="call")),
+        done_linkedin=Count("pk", filter=done & Q(channel="linkedin")),
     )
-    return {**counts, "target": 50}
+    quota = {}
+    for channel in ("calls", "linkedin"):
+        completed, outstanding = counts.pop(f"done_{channel}"), counts.pop(f"due_{channel}")
+        quota[channel] = {"completed": completed, "due": outstanding, "goal": min(50, completed + outstanding)}
+    quota["emails"] = {"sent": Message.objects.filter(sent_at__date=day, sent_at__lte=at).count()}
+    return {**counts, "target": 50, "quota": quota}
 
 
 def campaign_reasons(assignments, at):
@@ -82,3 +94,26 @@ def task_reasons(items, at):
         checks = WorkChecks(relationship, campaigns[enrollment.company_id], coverage)
         reasons[item.pk] = work_reason(item, at, require_window=True, checks=checks)
     return reasons
+
+
+def screened_companies(search, offer, result, include_history=False):
+    history = current_import_screens()
+    latest = history.filter(company_id=OuterRef("company_id")).order_by(*CURRENT_SCREEN_ORDER, "pk")
+    rows = Screening.objects.filter(reason="import") if include_history else history.filter(pk=Subquery(latest.values("pk")[:1]))
+    rows = rows.select_related("company", "evidence__source_run")
+    if search:
+        rows = rows.filter(Q(company__name__icontains=search) | Q(company__domain__icontains=search)
+                           | Q(evidence__excerpt__icontains=search))
+    if result:
+        matches = Q()
+        for candidate in [offer] if offer else Offer.values:
+            matches |= Q(**{f"results__{candidate}__status": result})
+        rows = rows.filter(matches)
+        if not offer and result == Screening.Result.FAIL:
+            for candidate in Offer.values:
+                rows = rows.exclude(Q(results__has_key=candidate) & Q(**{
+                    f"results__{candidate}__status__in": [Screening.Result.PASS, Screening.Result.UNKNOWN, Screening.Result.CONFLICT],
+                }))
+    elif offer:
+        rows = rows.filter(results__has_key=offer)
+    return rows.order_by("-evidence__observed_at", "company__name", "pk")

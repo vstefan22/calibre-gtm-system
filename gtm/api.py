@@ -6,6 +6,7 @@ from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
+from rest_framework import serializers
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,7 +14,7 @@ from rest_framework.views import APIView
 from .clock import now
 from .eligibility import campaign_reason
 from .intake import latest_screen, preview_route
-from .models import Company, FeedCoverage, Offer, OfferAssignment, OutboxAction, TouchEvent, WorkItem, WorkspacePreference
+from .models import Company, FeedCoverage, Offer, OfferAssignment, OutboxAction, Screening, TouchEvent, WorkItem, WorkspacePreference
 from .serializers import (
     ActionSerializer, CompanySummarySerializer, CredentialsSerializer, FeedSerializer, OutcomeSerializer,
     RosterSerializer, ScreeningSerializer, StartSerializer, TouchEventSerializer, WorkItemSerializer,
@@ -21,7 +22,7 @@ from .serializers import (
 )
 from .workspace import outcome, start
 
-from .workspace_queries import TASKS, summary, task_reasons
+from .workspace_queries import TASKS, screened_companies, summary, task_reasons
 
 
 @method_decorator(never_cache, name="dispatch")
@@ -129,6 +130,27 @@ class WorkActionAPI(WorkspaceAPI):
             },
             status=409 if notice else 200,
         )
+
+
+class ScreeningAPI(WorkspaceAPI):
+    def get(self, request):
+        params = request.query_params
+        offer = serializers.ChoiceField(choices=[("", "All offers"), *Offer.choices]).run_validation(params.get("offer", ""))
+        result = serializers.ChoiceField(choices=[("", "All results"), *Screening.Result.choices]).run_validation(
+            params.get("result", Screening.Result.FAIL),
+        )
+        rows = screened_companies(params.get("q", "").strip()[:250], offer, result, params.get("history") == "1")
+        page = Paginator(rows, 40).get_page(params.get("page"))
+        return Response({
+            "rows": [{
+                "id": item.pk, "company_id": item.company_id, "company": item.company.name, "domain": item.company.domain,
+                "observed_at": item.evidence.observed_at, "source_url": item.evidence.url,
+                "offers": [{"offer": Offer(value).label, "result": Screening.Result(finding["status"]).label,
+                            "checks": [check["label"] for check in finding["checks"].values() if check["status"] != "pass"]}
+                           for value, finding in item.results.items() if not offer or value == offer],
+            } for item in page],
+            "offers": dict(Offer.choices), "results": dict(Screening.Result.choices), "page": page_data(page),
+        })
 
 
 class CompanyAPI(WorkspaceAPI):

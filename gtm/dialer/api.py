@@ -17,6 +17,7 @@ from twilio.twiml.voice_response import Dial, VoiceResponse
 
 from gtm.api import WorkspaceAPI
 from gtm.clock import now
+from gtm.crm.models import Campaign
 from gtm.models import OutboxAction, WorkItem
 from gtm.workspace import CALL_OUTCOMES, OUTCOMES
 from gtm.workspace_queries import TASKS
@@ -26,7 +27,8 @@ from .context import dial_context, opener_counts
 from .media import (asset_path, fingerprint, hidden, maybe_queue_coaching, media_action, observe_recording,
                     reconcile_recording, start_recording, stop_recording)
 from .models import Attempt, Recording
-from .services import cancel_reservation, claim_grant, disposition, eligible, grant_value, observe, owned_attempts, reserve
+from .openers import opener_settings, preview_access, update_opener
+from .services import cancel_reservation, claim_grant, disposition, eligible, grant_value, next_prospect, observe, owned_attempts, reserve
 from .voice import clear_empty_call, hang_up, reconcile, simulate_start, token
 
 
@@ -139,6 +141,30 @@ class DeskAPI(DialerAPI):
                                                       work__follow_up_at__isnull=False).order_by("work__follow_up_at")],
             "experiments": opener_counts(attempts),
         })
+
+
+class OpenerForm(serializers.Serializer):
+    version = serializers.CharField(allow_null=True, max_length=60)
+    opener = serializers.CharField(max_length=4000)
+    script = serializers.CharField(max_length=12000, allow_blank=True)
+    experiment = serializers.UUIDField(allow_null=True)
+
+
+class OpenerAPI(DialerAPI):
+    def get(self, request, campaign_id):
+        preview_access(request.user)
+        campaign = get_object_or_404(Campaign, pk=campaign_id)
+        return Response(opener_settings(campaign, settings.DIALER_SCOPE))
+
+    def post(self, request, campaign_id):
+        preview_access(request.user)
+        return Response(update_opener(campaign_id, settings.DIALER_SCOPE, validate(OpenerForm, request)))
+
+
+class NextProspectAPI(DialerAPI):
+    def get(self, request, attempt_id):
+        attempt = get_object_or_404(owned_attempts(request.user), pk=attempt_id)
+        return Response({"prospect": next_prospect(attempt, request.user, now())})
 
 
 class WorkDialerAPI(DialerAPI):

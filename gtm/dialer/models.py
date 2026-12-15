@@ -14,11 +14,12 @@ class CallScript(Record):
     disclosure = models.TextField(blank=True)
     experiment = models.ForeignKey("crm.Experiment", models.PROTECT, null=True, blank=True)
     enabled = models.BooleanField(default=False)
+    preview_only = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=["scope", "campaign", "version"], name="dialer_script_version"),
-            models.UniqueConstraint(fields=["scope", "campaign"], condition=Q(enabled=True), name="dialer_current_script"),
+            models.UniqueConstraint(fields=["scope", "campaign", "preview_only", "version"], name="dialer_script_version"),
+            models.UniqueConstraint(fields=["scope", "campaign", "preview_only"], condition=Q(enabled=True), name="dialer_current_script"),
         ]
 
 

@@ -9,6 +9,7 @@ import type { Queue, Settings } from './api'
 import { BriefForm, TopicForm, ImportForm, SettingsForm } from './Forms'
 import { ArticleScreen } from './Article'
 import { FieldSelect, Status, RunLine } from './Controls'
+import { ChatGPTConnection } from '../linkedin/ChatGPTConnection'
 import './blog.css'
 
 type Panel = 'brief' | 'topics' | 'linkedin' | 'settings'
@@ -61,6 +62,7 @@ function QueueScreen() {
         </li>)}</ul> : <p className="blog-empty">{articles.length ? 'No articles match these filters.' : 'Add a brief or discover a topic to start the queue.'}</p>}
       </section>
       <aside className="blog-rail">
+        {settings.provider === 'openai_chatgpt' && <ChatGPTConnection surface="blog"/>}
         <HandoffSummary settings={settings} approved={approved} live={articles.filter(item => item.live).length}/>
         {discovery.length > 0 && <section className="blog-paper blog-padding">
           <h2>Topic runs</h2>{discovery.slice(0, 5).map(run => <RunLine key={run.id} run={run}/>)}
@@ -87,7 +89,7 @@ function HandoffSummary({settings, approved, live}: {settings: Settings; approve
       <div><dt>Proposed launch batch</dt><dd>{settings.launch_batch}</dd></div>
       <div><dt>Recorded live</dt><dd>{live}</dd></div>
       <div><dt>Discovery cadence</dt><dd>{settings.scheduling ? `Every ${settings.cadence_days} days` : 'Manual'}</dd></div>
-      <div><dt>Editorial provider</dt><dd>{settings.provider === 'fixture' ? 'Fixtures' : 'OpenAI'}</dd></div></dl>
+      <div><dt>Editorial provider</dt><dd>{settings.provider === 'openai_chatgpt' ? 'ChatGPT subscription' : settings.provider === 'fixture' ? 'Fixtures' : 'OpenAI API'}</dd></div></dl>
   </Box>
 }
 

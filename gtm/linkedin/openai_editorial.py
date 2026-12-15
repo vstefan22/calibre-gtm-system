@@ -117,7 +117,7 @@ def parse_stream(response):
         if event_type in {"error", "response.failed", "response.incomplete"}:
             error = event.get("error") or event.get("response", {}).get("error") or {}
             if error.get("code", event.get("code")) in {
-                "subscription_sharing_usage_limit_exceeded", "rate_limit_exceeded", "insufficient_quota", "usage_limit_reached",
+                "subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable", "rate_limit_exceeded", "insufficient_quota", "usage_limit_reached",
             }:
                 raise ProviderBlocked("ChatGPT usage is limited. Check ChatGPT Usage and retry when capacity is available.")
             raise ProviderUnavailable("OpenAI did not complete the editorial response. Retry the run.")

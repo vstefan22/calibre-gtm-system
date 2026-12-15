@@ -9,7 +9,7 @@ type Media = {
   coaching: Partial<{segment_id: string; quote: string; objection: string; improvement: string}>
 }
 export type Context = {
-  company: string; buyer: string; role: string; buyer_zone: string; campaign: string
+  company: string; buyer: string; role: string; buyer_zone: string; campaign: string; campaign_id: string | null
   evidence: string; evidence_at: string; prepared_at?: string; script_version: string; script: string; experiment_id: string | null
   disclosure: string; opener: string; assigned_opener: string; arm: string; override: string
   recording_policy?: string; activity: { kind: string; at: string }[]
@@ -63,3 +63,22 @@ export const callAction = (id: string, action: string, data: Record<string, unkn
 
 export const requestToken = (id: string) =>
   request<{token: string}, Record<string, never>>(base + 'attempts/' + id + '/token/', {method: 'POST', data: {}})
+
+export type NextProspect = {work: string; buyer: string; company: string; role: string}
+export const nextProspectQuery = (attempt: string, enabled: boolean) => queryOptions({
+  queryKey: [...dialerKey, 'next', attempt],
+  queryFn: ({signal}) => request<{prospect: NextProspect | null}>(base + 'attempts/' + attempt + '/next/', {signal}),
+  enabled: Boolean(attempt) && enabled,
+})
+
+export type Opener = {
+  campaign: string; version: string | null; opener: string; script: string; experiment: string | null
+  experiments: {id: string; code: string; status: string}[]
+}
+export const openerQuery = (campaign: string) => queryOptions({
+  queryKey: [...dialerKey, 'opener', campaign],
+  queryFn: ({signal}) => request<Opener>(base + 'campaigns/' + campaign + '/opener/', {signal}),
+})
+
+export const saveOpener = (campaign: string, values: Pick<Opener, 'version' | 'opener' | 'script' | 'experiment'>) =>
+  request<Opener, typeof values>(base + 'campaigns/' + campaign + '/opener/', {method: 'POST', data: values})

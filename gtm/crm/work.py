@@ -27,6 +27,7 @@ def project_operator_outcome(item, value, at, requested_at, touch, actor="", not
         return
     attribution = message_attribution(item.message_id)
     attribution.pop("variant", None)
+    attribution.pop("message_variant_id", None)
     if dial_attempt is not None:
         attribution = {"campaign_ref_id": dial_attempt.context["campaign_id"], "experiment_id": None,
                        "test_group": "", "variant": ""}

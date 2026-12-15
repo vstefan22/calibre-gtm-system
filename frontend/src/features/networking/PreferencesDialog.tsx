@@ -47,7 +47,7 @@ export function PreferencesDialog({ settings, week, close }: { settings: Setting
           <MenuItem value="all">All formats</MenuItem><MenuItem value="in_person">In person</MenuItem><MenuItem value="online">Online</MenuItem>
         </TextField>
         <TextField multiline label="Search terms" value={terms} onChange={event => setTerms(event.target.value)} helperText="One per line. Business networking and founder meetups are included by default." />
-        <TextField multiline label="Online markets" value={markets} onChange={event => setMarkets(event.target.value)} helperText="One market per line." />
+        <TextField multiline label="Online markets" value={markets} onChange={event => setMarkets(event.target.value)} helperText="One market per line. These guide online searches. In-person searches use your location and travel dates." />
         <TextField multiline label="Preferred organizer URLs" value={organizers} onChange={event => setOrganizers(event.target.value)} helperText="One public URL per line." />
         <FormControlLabel label="Automatically search on Sunday" control={<Checkbox checked={values.auto_refresh}
           onChange={event => setValues({ ...values, auto_refresh: event.target.checked })} />} />

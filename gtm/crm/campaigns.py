@@ -16,6 +16,13 @@ def active_campaign(campaign_id):
     return campaign
 
 
+def planning_campaign(campaign_id):
+    campaign = Campaign.objects.select_for_update(no_key=True).get(pk=campaign_id)
+    if campaign.status not in {Campaign.Status.ACTIVE, Campaign.Status.PREPARATION}:
+        raise ValidationError(f'Campaign "{campaign.name}" must be Active or In preparation for assignment.')
+    return campaign
+
+
 def attributed_replies(queryset):
     return queryset.alias(reply_kind=Lower(Trim("kind"))).filter(reply_kind__in=REPLY_KINDS)
 

@@ -53,6 +53,23 @@ class WorkspaceAPITests(TestCase):
             reverse(f"api-work-{action}", args=[self.item.pk]), data, format="json", HTTP_X_CSRFTOKEN=self.csrf,
         )
 
+    def test_screening_queue_filters_failed_offer_and_keeps_history(self):
+        path = reverse("api-screening")
+        self.assertEqual(self.client.get(path).status_code, 403)
+        failed = row("rejected-screen", offers={Offer.DRUPAL: dict(live=True, drupal7=False, organization=True, substantial=True)})
+        import_batch([failed], NOW - timedelta(hours=2), "rejected-screen")
+        self.signed_in()
+        overall = self.client.get(path).json()
+        self.assertEqual(len(overall["rows"]), 1, overall)
+        self.assertEqual(overall["rows"][0]["company"], "Rejected Screen")
+        results = self.client.get(path, {"offer": "drupal", "q": "rejected-screen", "history": "1"}).json()
+        self.assertEqual(len(results["rows"]), 1, results)
+        entry = results["rows"][0]
+        self.assertEqual(entry["offers"][0]["result"], "Rejected")
+        self.assertTrue(entry["offers"][0]["checks"])
+        company = self.client.get(reverse("api-company", args=[entry["company_id"]])).json()
+        self.assertEqual(len(company["screens"]), 1)
+
     def test_api_login_and_logout_require_csrf_and_reads_require_session(self):
         session = reverse("api-session")
         self.assertEqual(self.client.get(reverse("api-today")).status_code, 403)
@@ -68,7 +85,11 @@ class WorkspaceAPITests(TestCase):
     def test_today_details_start_outcome_and_replay_through_api(self):
         self.signed_in()
         queue = self.client.get(reverse("api-today")).json()
+        quota = queue["summary"].pop("quota")
         self.assertEqual(queue["summary"], {"queued": 1, "held": 0, "completed": 0, "target": 50})
+        self.assertEqual(quota["calls"], {"completed": 0, "due": 1, "goal": 1})
+        self.assertEqual(quota["emails"], {"sent": 1})
+        self.assertEqual(quota["linkedin"]["due"], 0)
         work = queue["work"][0]
         self.assertIn("appointment scheduling workflow", work["evidence"])
         self.assertEqual(work["local_zone"], "America/New_York")

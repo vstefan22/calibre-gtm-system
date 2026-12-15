@@ -44,6 +44,13 @@ class EditorialTests(TestCase):
     def week(self, day=MONDAY):
         return self.client.get(API + f"week/?monday={day}").json()
 
+    def test_current_and_upcoming_week_are_available_before_opening(self):
+        response = self.client.get(API + "week/").json()
+        current = MONDAY - timedelta(days=7)
+        self.assertEqual(response["current"], str(current))
+        self.assertEqual(response["upcoming"], str(MONDAY))
+        self.assertEqual(self.week(current)["monday"], str(current))
+
     def prepared(self):
         self.post("week/", {"monday": str(MONDAY)}, 202)
         drain(SATURDAY)

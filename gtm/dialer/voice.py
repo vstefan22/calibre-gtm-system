@@ -40,6 +40,8 @@ def token(operator, attempt):
 
 @transaction.atomic
 def simulate_start(attempt, at):
+    from .media import start_preview_recording
+
     if attempt.mode != "simulation":
         raise DialerError("Simulation is unavailable for this call.")
     parent = "CA" + uuid4().hex
@@ -48,7 +50,10 @@ def simulate_start(attempt, at):
         return claimed or attempt
     SimulatedCall.objects.create(attempt=claimed, parent_sid=parent, child_sid="CA" + uuid4().hex,
                                  parent_status="in-progress", child_status="in-progress")
-    return reconcile(claimed, at)
+    connected = reconcile(claimed, at)
+    if connected.line_open and connected.state == "connected":
+        start_preview_recording(connected)
+    return connected
 
 
 def mark_uncertain(attempt, message):

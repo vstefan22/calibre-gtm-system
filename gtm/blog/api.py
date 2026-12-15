@@ -8,7 +8,6 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 
 from gtm.api import WorkspaceAPI
-from gtm.clock import now
 from gtm.linkedin.models import Brief as LinkedInBrief
 
 from . import handoff, jobs, services
@@ -19,7 +18,7 @@ from .models import Article, Export, Publication, Run, Source, Suitability
 
 
 def today():
-    return timezone.localdate(now())
+    return timezone.localdate(services.editorial_now())
 
 
 def fields(item, names):
@@ -230,7 +229,7 @@ class ArticleActionAPI(BlogAPI):
                 result = handoff.build_export(article, request.user, expected, data["mode"], date)
                 return Response({"id": result.pk, "download": f"/api/blog/exports/{result.pk}/file/"})
             case "publication":
-                return Response(publication_data(handoff.confirm_publication(article, request.user, data, now())))
+                return Response(publication_data(handoff.confirm_publication(article, request.user, data, services.editorial_now())))
 
 
 class MeasurementAPI(BlogAPI):

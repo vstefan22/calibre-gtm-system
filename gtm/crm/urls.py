@@ -1,8 +1,10 @@
 from django.urls import path
 
-from . import api
+from . import api, variants
 
 urlpatterns = [
+    path("variants/", variants.VariantsAPI.as_view(), name="crm-variants"),
+    path("prospects/<uuid:pk>/variant/", variants.VariantAssignmentAPI.as_view(), name="crm-variant-assignment"),
     path("catalog/", api.CatalogAPI.as_view(), name="crm-catalog"),
     path("campaigns/", api.CampaignsAPI.as_view(), name="crm-campaigns"),
     path("campaigns/<uuid:pk>/", api.CampaignAPI.as_view(), name="crm-campaign"),

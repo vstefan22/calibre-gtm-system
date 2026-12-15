@@ -175,11 +175,14 @@ class OpenAIProvider:
         )}}
         if scope["kind"] == "physical":
             country = scope["country"]
+            context.pop("markets", None)
             context["country_name"] = COUNTRIES[country]
             context["local_search_terms"] = (
                 ["ondernemersnetwerk", "netwerkbijeenkomst", "startup evenement"] if country == "NL"
                 else ["poslovno umrežavanje", "susret poduzetnika", "startup događaji"]
             )
+        else:
+            context["online_markets"] = context.pop("markets")
         context_size = settings.NETWORKING_SEARCH_CONTEXT
         body = {
             "model": settings.NETWORKING_MODEL, "store": False,

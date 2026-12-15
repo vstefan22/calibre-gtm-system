@@ -113,12 +113,17 @@ Open [LinkedIn Content](http://127.0.0.1:8000/linkedin/). The demo prepares a we
 
 ## Today dialer preview
 
-Use the PostgreSQL demo setup above with `CALIBRE_DIALER_MODE=simulation` and the
-`preview` operator. After upgrading an existing preview, run migrations and rebuild
-the frontend. Open **Today**, select **Open dialer** on an eligible synthetic row,
-and select **Dial**. The simulation uses reserved identities, a database-backed
-call ledger and the existing Apollo simulator. The test WAV is a tone with
-labeled synthetic transcript and coaching fixtures.
+Use the PostgreSQL demo setup with `CALIBRE_DIALER_MODE=simulation` and the
+configured dialer operator. After upgrading an existing preview, run migrations
+and rebuild the frontend. On **Today**, select **Start call** on an eligible
+synthetic row and select **Dial**. Recording starts when the simulated call
+connects. After saving the outcome, **Next prospect** shows the buyer and company
+with a **Dial** button. The test WAV is a tone with labeled synthetic transcript
+and coaching fixtures.
+
+Open **CRM**, **Campaigns**, and **Edit opener** to edit the campaign’s opener
+and optionally link a test. In **Tests/Experiments**, select **Call opener test**
+and enter Opener A and Opener B for the campaigns it covers.
 
 Run these in separate terminals with the same preview environment.
 

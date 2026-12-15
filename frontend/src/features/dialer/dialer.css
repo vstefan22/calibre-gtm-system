@@ -104,3 +104,17 @@
   flex-wrap: wrap;
   margin: 0.75rem 0;
 }
+
+.next-prospect {
+  flex: 1 0 100%;
+  margin-top: .75rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.next-prospect h3 {
+  margin: 0 0 .45rem;
+  font-size: .9rem;
+  color: var(--muted);
+}

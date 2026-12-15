@@ -67,7 +67,7 @@ def request_openai(url, *, data=None, token=None, stream=False):
                 code = error.get("code") if isinstance(error, dict) else error
             except (ValueError, OSError, AttributeError):
                 code = None
-        if code in {"subscription_sharing_usage_limit_exceeded", "insufficient_quota", "usage_limit_reached"} or exc.code == 429:
+        if code in {"subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable", "insufficient_quota", "usage_limit_reached"} or exc.code == 429:
             raise ProviderBlocked("ChatGPT usage is limited. Check ChatGPT Usage and retry when capacity is available.") from None
         if exc.code in {401, 403}:
             raise ProviderBlocked("ChatGPT declined access. Check the connection and workspace permissions.") from None
@@ -155,7 +155,16 @@ def selected_provider(owner):
     return PROVIDER if owner_record(owner).get("enabled") else settings.LINKEDIN_EDITORIAL_PROVIDER
 
 
-def begin(request):
+def usage_key(surface):
+    return "blog_enabled" if surface == "blog" else "enabled"
+
+
+def return_surface(request):
+    pending = request.session.get(SESSION_KEY) or {}
+    return "blog" if pending.get("surface") == "blog" else "linkedin"
+
+
+def begin(request, *, surface="linkedin"):
     if request.build_absolute_uri("/").rstrip("/") != origin():
         raise ProviderBlocked(f"Open Calibre GTM at {origin()} to connect ChatGPT.")
     with locked_record("host") as path:
@@ -168,7 +177,7 @@ def begin(request):
     pending = {
         "owner": owner_key(request.user), "state": secrets.token_urlsafe(), "nonce": secrets.token_urlsafe(),
         "verifier": verifier, "issued": current.get("client_id"), "started": time(),
-        "redirect_uri": origin() + CALLBACK_PATH,
+        "redirect_uri": origin() + CALLBACK_PATH, "surface": surface,
     }
     request.session[SESSION_KEY] = pending
     args = {
@@ -235,14 +244,15 @@ def complete(request):
         if current and (current["client_id"] != issued or current["subject"] != claims["sub"]):
             raise ProviderBlocked("Disconnect the saved ChatGPT account before connecting a different one.")
         save_record(path, {**fields, "client_id": issued, "subject": claims["sub"], "enabled": False,
-                           "email": claims.get("email", ""), "id_token": result["id_token"], "models": {}})
+                           "email": claims.get("email", ""), "id_token": result["id_token"], "models": {}, "blog_enabled": False})
 
 
-def access_token(owner, *, enabled=False):
+def access_token(owner, *, enabled=False, surface="linkedin"):
     with locked_record(owner_key(owner)) as path:
         current = read_record(path)
-        if not current or (enabled and not current["enabled"]):
-            raise ProviderBlocked("Connect ChatGPT and confirm subscription-only usage in LinkedIn Content.")
+        if not current or (enabled and not current.get(usage_key(surface))):
+            page = "Blog" if surface == "blog" else "LinkedIn Content"
+            raise ProviderBlocked(f"Connect ChatGPT and confirm subscription-only usage in {page}.")
         if current["expires"] < time() + 60:
             result = request_json(TOKEN, data=urlencode({
                 "grant_type": "refresh_token", "client_id": current["client_id"],
@@ -253,7 +263,7 @@ def access_token(owner, *, enabled=False):
         return current["access_token"]
 
 
-def configure(owner, action):
+def configure(owner, action, *, surface="linkedin"):
     if action == "enable":
         token = access_token(owner)
         models = request_json(API + "/models", token=token).get("models", [])
@@ -271,7 +281,7 @@ def configure(owner, action):
                 if current["access_token"] != token:
                     raise ProviderBlocked("The connection changed. Confirm the settings again.")
                 current["models"] = catalog
-            current["enabled"] = action == "enable"
+            current[usage_key(surface)] = action == "enable"
             save_record(path, current)
         else:
             raise ProviderBlocked("Connect ChatGPT before enabling generation.")
@@ -287,11 +297,12 @@ def pick_model(stage, catalog):
     raise ProviderBlocked("The ChatGPT account does not offer a configured model for every editorial stage.")
 
 
-def connection(owner):
+def connection(owner, *, surface="linkedin"):
     record = owner_record(owner)
     models = {}
-    if record.get("enabled"):
+    enabled = bool(record.get(usage_key(surface)))
+    if enabled:
         catalog = record["models"]
         models = {stage: catalog[pick_model(stage, catalog)[0]] for stage in STAGE_MODELS}
-    return {"connected": bool(record), "enabled": bool(record.get("enabled")), "email": record.get("email", ""),
+    return {"connected": bool(record), "enabled": enabled, "email": record.get("email", ""),
             "models": models, "origin": origin()}

@@ -256,16 +256,19 @@ class MetricsExperimentTests(CRMFixture):
         self.command(prospect, "reply", channel="Email", value="Positive", text="Yes")
         self.command(prospect, "status", value="Converted to Opportunity")
         all_sections = {entry["code"]: entry for entry in metrics(AT, {})["sections"]}
-        self.assertEqual("".join(all_sections), "ABCDEFGHIJKLMNOP")
+        self.assertEqual(list(all_sections), ["current", *"ABCDEFGHIJL"])
         entries = lambda code: {r["label"]: r for r in all_sections[code]["rows"]}
         self.assertEqual(entries("A")["Touches"]["value"], 2)
-        self.assertEqual(entries("A")["Messages sent"]["value"], 1)
+        self.assertEqual(set(entries("current")), {"Cash Collected", "Contracted Revenue"})
+        self.assertNotIn("Messages sent", entries("A"))
+        self.assertEqual(list(entries("G")), ["Call", "Email", "LinkedIn", "Inbound"])
+        self.assertNotIn("legacy_qualified", entries("H")["Operations"])
+        self.assertNotIn("invalid", entries("L")["First outreach to first reply"])
         self.assertEqual(entries("B")["Last 7 days"]["companies_contacted"], 1)
         self.assertEqual(entries("C")["Meetings booked"]["count"], 1)
         self.assertEqual(entries("H")["Operations"]["touches"], 3)
-        self.assertEqual(entries("M")["Stale opportunity"]["count"], 1)
-        self.assertEqual(all_sections["E"]["validation"], "source formula error")
-        self.assertIsNone(entries("P")["Reliable email opens"]["count"])
+        self.assertNotIn("Open proposed pipeline", entries("J"))
+        self.assertNotIn("comparators", all_sections["E"])
 
     def test_copy_assignment_is_company_level_and_maturity_is_explicit(self):
         prospect = self.upload()
@@ -448,6 +451,72 @@ class CampaignCatalogTests(CRMFixture):
             "eligible_campaigns": [campaign.name for campaign in campaigns], **changes,
         }
 
+    @override_settings(CALIBRE_PREVIEW_TIME=AT.isoformat())
+    def test_manual_campaign_experiment_note_and_opportunity_edits(self):
+        prospect = self.upload()
+        campaign = self.create_campaign("Preparation", Campaign.Status.PREPARATION)
+        experiment = Experiment.objects.create(code="only-preparation")
+        experiment.campaigns.add(campaign)
+        path = f"prospects/{prospect.pk}/"
+        prepared = self.post(path, {"key": str(uuid4()), "changes": {"campaign": campaign.name, "test": experiment.code}})
+        self.assertEqual(prepared.status_code, 200, prepared.data)
+        data = self.get(path)
+        self.assertEqual((data["campaign"], data["test"], data["test_group"]), (campaign.name, experiment.code, ""))
+        self.assertEqual(CopyAssignment.objects.count(), 0)
+        Prospect.objects.filter(pk=prospect.pk).update(linkedin_status="Withdrawn")
+        self.assertEqual(self.get(path)["linkedin_status"], "")
+        self.assertNotIn("Withdrawn", self.get("catalog/")["linkedin_statuses"])
+        self.assertEqual(self.post(path, {"key": str(uuid4()), "changes": {"linkedin_status": "Withdrawn"}}).status_code, 400)
+        for text in ("First note", "Newest note"):
+            self.assertEqual(self.post(path + "action/", {"key": str(uuid4()), "action": "note", "notes": text}).status_code, 200)
+        self.assertEqual(self.get(path)["latest_note"], "Newest note")
+        self.assertEqual(self.get("prospects/", campaign=campaign.name)["rows"][0]["latest_note"], "Newest note")
+
+        deal = Deal.objects.create(company=self.company, company_label="Original")
+        changes = {"company_label": "Corrected label", "campaign": campaign.name, "test": experiment.code,
+                   "stage": "Closed Lost", "lost_reason": "Synthetic reason", "variant": "Copy example",
+                   "buyer_role": "Founder", "qualified_date": "2026-12-04", "decision_date": "2026-12-07",
+                   "next_action": "follow up", "next_action_date": "2026-12-09"}
+        saved = self.post(f"opportunities/{deal.pk}/", {"key": str(uuid4()), "changes": changes})
+        self.assertEqual(saved.status_code, 200, saved.data)
+        result = self.get(f"opportunities/{deal.pk}/")
+        self.assertEqual({key: result[key] for key in changes}, {**changes, "next_action": "Follow Up"})
+        self.assertEqual(self.get("opportunities/")["rows"][0]["next_action"], "Follow Up")
+        self.assertEqual(result["history"][0]["kind"], "Opportunity correction")
+        campaign.status = Campaign.Status.ACTIVE
+        campaign.save(update_fields=["status"])
+        experiment.status = Experiment.Status.ACTIVE
+        experiment.enrollment_start = AT.date()
+        experiment.enrollment_stop = AT.date() + timedelta(days=1)
+        experiment.save()
+        self.command(prospect, "initialize")
+        self.assertIn(prospect.test_group, {"A", "B"})
+        self.assertEqual(CopyAssignment.objects.filter(company=self.company, experiment=experiment).count(), 1)
+
+    @override_settings(CALIBRE_PREVIEW_TIME=AT.isoformat())
+    def test_message_variant_tracks_exact_copy_and_keeps_history(self):
+        prospect = self.upload()
+        experiment = Experiment.objects.create(code="frozen-copy-assignment")
+        Prospect.objects.filter(pk=prospect.pk).update(experiment=experiment, test_group="A")
+        CopyAssignment.objects.create(company=self.company, experiment=experiment, arm="A", variant="Frozen experiment copy")
+        endpoint = f"prospects/{prospect.pk}/variant/"
+        variant = self.post("variants/", {"name": "Short opener", "channel": "Email", "copy": "Synthetic exact copy"})
+        self.assertEqual(variant.status_code, 201, variant.data)
+        duplicate = self.post("variants/", {"name": "short opener", "channel": "Email", "copy": "Other"})
+        self.assertEqual(duplicate.status_code, 400, duplicate.data)
+        assignment = {"key": str(uuid4()), "variant": variant.data["id"], "channel": "Email"}
+        rejected = self.post(endpoint, {**assignment, "channel": "LinkedIn"})
+        self.assertEqual(rejected.status_code, 400, rejected.data)
+        for _ in range(2):
+            self.assertEqual(self.post(endpoint, assignment).status_code, 200)
+        self.command(prospect, "outbound", channel="Email", text="Other unrelated text")
+        self.command(prospect, "outbound", channel="Email", text="Synthetic exact copy")
+        self.assertEqual(self.get("variants/")[0]["touches"], 1)
+        self.assertEqual(self.get("variants/")[0]["assigned"], 1)
+        self.post(endpoint, {**assignment, "key": str(uuid4()), "variant": None})
+        self.assertEqual(self.get("variants/")[0]["assigned"], 0)
+        self.assertEqual(self.get("variants/")[0]["touches"], 1)
+
     def test_quick_note_appends_once_without_changing_the_lead_or_sending_outreach(self):
         prospect = self.upload()
         path = f"prospects/{prospect.pk}/"
@@ -534,9 +603,11 @@ class CampaignCatalogTests(CRMFixture):
         self.assertEqual(prospect.campaign_ref.status, Campaign.Status.PREPARATION)
 
         new = {"contact_name": "Another lead"}
-        for rejected in (prep.name, "Made up"):
-            response = self.post("prospects/", {"key": str(uuid4()), "changes": {**new, "campaign": rejected}})
-            self.assertEqual(response.status_code, 400, response.data)
+        planned = self.post("prospects/", {"key": str(uuid4()), "changes": {**new, "campaign": prep.name}})
+        self.assertEqual(planned.status_code, 201, planned.data)
+        self.assertIsNone(self.get(f"prospects/{planned.data['prospect']}/")["test"])
+        response = self.post("prospects/", {"key": str(uuid4()), "changes": {**new, "campaign": "Made up"}})
+        self.assertEqual(response.status_code, 400, response.data)
 
         definition = self.experiment_definition()
         response = self.post("experiments/", {**definition, "eligible_campaigns": ["Unknown campaign"]})

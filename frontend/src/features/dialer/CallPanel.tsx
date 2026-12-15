@@ -2,11 +2,12 @@ import { Alert, Button, Checkbox, Chip, Divider, Drawer, FormControlLabel, Stack
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import type { Call, Device } from '@twilio/voice-sdk'
 import { workspaceKey } from '../../app/queryClient'
 import { messageFor } from '../../shared/http'
 import { dateText, Loading } from '../../shared/ui'
-import { attemptQuery, callAction, requestToken, reserveDial, workDialQuery } from './queries'
+import { attemptQuery, callAction, nextProspectQuery, requestToken, reserveDial, workDialQuery } from './queries'
 import type { Attempt, Context, Segment } from './queries'
 import './dialer.css'
 
@@ -33,8 +34,8 @@ function zonedTime(stamp: string, zone: string) {
   return dateText(stamp, { dateStyle: 'medium', timeStyle: 'short' }, zone)
 }
 
-export function CallPanel({ work, attemptId, operatorZone, close, next }: {
-  work: string; attemptId: string; operatorZone: string; close: () => void; next?: () => void
+export function CallPanel({ work, attemptId, operatorZone, close, onAdvance }: {
+  work: string; attemptId: string; operatorZone: string; close: () => void; onAdvance: (attempt: string) => void
 }) {
   const client = useQueryClient()
   const details = useQuery(workDialQuery(work))
@@ -45,6 +46,8 @@ export function CallPanel({ work, attemptId, operatorZone, close, next }: {
   const context = attempt?.context ?? details.data?.context
   const mode = attempt?.mode ?? details.data?.mode
   const active = Boolean(attempt?.line_open)
+  const next = useQuery(nextProspectQuery(id, Boolean(attempt?.receipt.value) && !active))
+  const prospect = next.data?.prospect
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [voiceState, setVoiceState] = useState('')
@@ -55,7 +58,8 @@ export function CallPanel({ work, attemptId, operatorZone, close, next }: {
   const [connectedAt, setConnectedAt] = useState(0)
   const device = useRef<Device | null>(null)
   const call = useRef<Call | null>(null)
-  const requestId = useRef('')
+  const request = useRef<{work: string; key: string} | null>(null)
+  const activeDial = useRef('')
   const submitting = useRef(false)
   const panelOpen = useRef(true)
 
@@ -96,8 +100,8 @@ export function CallPanel({ work, attemptId, operatorZone, close, next }: {
     }
   }
 
-  async function dial() {
-    if (submitting.current) return
+  async function dial(target = work, openerOverride = override) {
+    if (!target || submitting.current) return
     submitting.current = true
     setBusy(true)
     setError('')
@@ -112,13 +116,19 @@ export function CallPanel({ work, attemptId, operatorZone, close, next }: {
           throw new Error('Allow microphone access in this browser before dialing.')
         }
       }
-      requestId.current ||= crypto.randomUUID()
-      const reservation = await reserveDial(work, requestId.current, override)
+      if (request.current?.work !== target) request.current = {work: target, key: crypto.randomUUID()}
+      const reservation = await reserveDial(target, request.current.key, openerOverride)
       if (!panelOpen.current) return
-      publish(reservation.attempt)
-      if (!reservation.grant) return
       const callId = reservation.attempt.id
-      if (mode === 'simulation') {
+      activeDial.current = callId
+      setConnectedAt(0)
+      setElapsed(0)
+      setMuted(false)
+      setOverride('')
+      publish(reservation.attempt)
+      if (target !== work) onAdvance(callId)
+      if (!reservation.grant) return
+      if (reservation.attempt.mode === 'simulation') {
         publish(await callAction(callId, 'simulate'))
         setConnectedAt(Date.now())
         return
@@ -129,8 +139,10 @@ export function CallPanel({ work, attemptId, operatorZone, close, next }: {
       const line = new VoiceDevice(token)
       device.current = line
       const recover = () => {
-        if (panelOpen.current) {
-          void callAction(callId, 'reconcile').then(publish).catch(() => {
+        if (panelOpen.current && activeDial.current === callId) {
+          void callAction(callId, 'reconcile').then(value => {
+            if (panelOpen.current && activeDial.current === callId) publish(value)
+          }).catch(() => {
             if (panelOpen.current) setError('Call status is uncertain. Reconcile before dialing again.')
           })
         }
@@ -161,14 +173,14 @@ export function CallPanel({ work, attemptId, operatorZone, close, next }: {
   }
 
   const loadedError = details.error || attemptRead.error
-  return <Drawer anchor="right" open onClose={active ? undefined : close} slotProps={{
+  return <Drawer anchor="right" open onClose={active || busy ? undefined : close} slotProps={{
     paper: {className: 'call-panel', 'aria-labelledby': 'call-panel-heading', role: 'dialog', 'aria-modal': true},
   }}>
     <div className="call-panel-inner">
       <header className="call-panel-header">
         <div><h2 id="call-panel-heading">{context?.buyer ?? 'Call desk'}</h2>
           {context && <p>{context.company} / {context.role}</p>}</div>
-        <Button variant="text" onClick={close} disabled={active}>Close</Button>
+        <Button variant="text" onClick={close} disabled={active || busy}>Close</Button>
       </header>
       {mode === 'simulation' && <Alert severity="info">Synthetic call preview. Audio and provider activity are simulated.</Alert>}
       {(error || loadedError) && <Alert severity="error">{error || messageFor(loadedError, 'Could not load this call.')}</Alert>}
@@ -181,8 +193,8 @@ export function CallPanel({ work, attemptId, operatorZone, close, next }: {
           {active && connectedAt > 0 && <strong className="call-timer">{Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</strong>}
         </div>
         {voiceState && active && <p role="status">{voiceState}</p>}
-        {(attempt?.issue || details.data?.issue) &&
-          <Alert severity="warning">{attempt?.issue || details.data?.issue}</Alert>}
+        {(attempt ? attempt.issue : details.data?.issue) &&
+          <Alert severity="warning">{attempt ? attempt.issue : details.data?.issue}</Alert>}
         {active && attempt && <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
           <Button color="error" disabled={busy} onClick={() => void changes('hangup')}>{attempt.state === 'reserved' ? 'Cancel setup' : 'Hang up'}</Button>
           <Button variant="outlined" disabled={busy} onClick={() => void changes('reconcile')}>Reconcile call</Button>
@@ -215,9 +227,19 @@ export function CallPanel({ work, attemptId, operatorZone, close, next }: {
           {attempt.receipt.callback_zone && attempt.follow_up_at && attempt.receipt.callback_zone !== operatorZone &&
             <p>Your time {zonedTime(attempt.follow_up_at, operatorZone)} ({operatorZone})</p>}
           <Chip label={`Apollo · ${label(attempt.sync)}`} size="small"/>
-          {next && <Button onClick={next}>Next task</Button>}
+          <div className="next-prospect">
+            <h3>Next prospect</h3>
+            {prospect ? <Stack direction="row" justifyContent="space-between" alignItems="center" gap={2}>
+              <div><strong>{prospect.buyer}</strong><p>{prospect.company}{prospect.role && ` · ${prospect.role}`}</p></div>
+              <Button disabled={busy} onClick={() => void dial(prospect.work, '')}
+                aria-label={`Dial ${prospect.buyer}`}>Dial</Button>
+            </Stack> : next.error ? <Button variant="outlined" onClick={() => void next.refetch()}>Retry next prospect</Button> :
+              <p>{next.isPending ? 'Finding the next eligible call…' : 'No eligible calls are ready.'}</p>}
+          </div>
         </div>}
         <CallContext context={context}/>
+        {mode === 'simulation' && context.campaign_id && !active && !busy && <Button variant="text" component={Link}
+          to={`/crm/campaigns/?opener=${context.campaign_id}`}>Edit campaign opener</Button>}
         {attempt && !active && <MediaReview attempt={attempt} busy={busy} change={changes}/>}
       </>}
     </div>
@@ -231,8 +253,8 @@ function RecordingControls({ attempt, busy, change }: {
   const permitted = Boolean(attempt.context.recording_policy && attempt.context.disclosure)
   return <section className="call-section">
     <h3>Recording</h3>
-    {!permitted && <p>Recording is off under the current policy.</p>}
-    {permitted && !record && <>
+    {!permitted && attempt.mode !== 'simulation' && <p>Recording is off under the current policy.</p>}
+    {attempt.mode !== 'simulation' && permitted && !record && <>
       <p>{attempt.context.disclosure}</p>
       <Stack direction="row" spacing={1}>
         <Button variant="outlined" disabled={busy} onClick={() => void change('record', {consent: true})}>Consent confirmed · Start recording</Button>
@@ -314,7 +336,7 @@ function WrapUp({ attempt, operatorZone, busy, submit }: {
       label="Target heard the opener"/>}
     {canBeTarget && target && heard && <FormControlLabel control={<Checkbox checked={continued}
       onChange={event => setContinued(event.target.checked)}/>} label="Target answered a substantive question"/>}
-    {attempt.recording?.decision === 'consented' && <TextField select name="opener_capture" label="Opener in the recording"
+    {['consented', 'automatic_preview'].includes(attempt.recording?.decision ?? '') && <TextField select name="opener_capture" label="Opener in the recording"
       defaultValue="unknown" slotProps={{select: {native: true}, inputLabel: {shrink: true}}}>
       <option value="unknown">Unknown</option><option value="captured">Captured</option><option value="absent">Not captured</option>
     </TextField>}

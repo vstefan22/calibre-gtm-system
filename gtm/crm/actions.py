@@ -10,13 +10,13 @@ from gtm.eligibility import hold_reason, suppressed
 from gtm.models import Company, Hold
 from gtm.transitions import enforce_holds, opt_out
 
-from .campaigns import active_campaign
+from .campaigns import planning_campaign
+from .choices import NEXT_ACTIONS
 from .experiments import assign_copy
 from .importer import AMSTERDAM, domain_of
-from .models import ActionReceipt, Activity, CopyAssignment, Deal, Prospect
+from .models import ActionReceipt, Activity, CopyAssignment, Deal, Prospect, ProspectVariant
 
 STATES = ("New", "Active Outreach", "Engaged", "Converted to Opportunity", "Disqualified", "Paused")
-NEXT_ACTIONS = ("Connect", "Reach Out", "Follow Up", "Book a meeting", "Attend a meeting", "Close a deal", "No Action")
 CALLS = ("No connection", "Voicemail", "Meeting booked", "Slight interest / send email", "Negative", "DNC", "Callback", "Wrong number", "Other")
 LINKEDIN = {
     "request": "Connection Request Sent - No Note", "request_with_note": "Connection Request Sent - With Note",
@@ -74,6 +74,14 @@ def activity(prospect, kind, at, actor, **details):
             ).values_list("variant", flat=True).first()
             fields["variant"] = variant or ""
         if kind == "Outbound Touch":
+            if details.get("message_text"):
+                assignment = prospect.message_assignments.filter(
+                    channel=details.get("channel"), assigned_at__lte=at, variant__copy=details["message_text"].strip(),
+                ).select_related("variant").first()
+                if assignment:
+                    fields["message_variant"] = assignment.variant
+                    if not details.get("variant") and not fields.get("variant"):
+                        fields["variant"] = assignment.variant.name
             fields.update(time_fields(at, prospect.buyer_zone))
     base = {"date": local_day(at), "occurred_at": at, "kind": kind, "actor": actor, "source": "operator"}
     return Activity.objects.create(**(base | fields | details))
@@ -274,7 +282,7 @@ def apply_prospect_action(prospect, data, at, actor):
         channel = data.get("channel")
         response = data.get("value")
         text = data.get("text", "")
-        if channel not in {"Email", "Phone", "LinkedIn", "Other"} or not text.strip() or response not in {
+        if channel not in {"Email", "Phone", "LinkedIn", "Inbound", "Other"} or not text.strip() or response not in {
             "Positive", "Neutral", "Referral", "Negative", "Other",
         } or (channel == "Other" and not notes.strip()):
             raise ValidationError("Enter the exact reply, type, and channel. Other requires the source in Notes.")
@@ -360,10 +368,18 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
         campaign = changes.get("campaign_ref")
         if "campaign_ref" in changes and getattr(campaign, "pk", None) != prospect.campaign_ref_id:
             if campaign:
-                active_campaign(campaign.pk)
+                planning_campaign(campaign.pk)
             if prospect.experiment_id and not prospect.experiment.campaigns.filter(pk=getattr(campaign, "pk", None)).exists():
                 prospect.experiment = None
                 prospect.test_group = ""
+        explicit_experiment = "experiment" in changes
+        experiment = changes.get("experiment")
+        new_campaign_id = getattr(campaign, "pk", None) if "campaign_ref" in changes else prospect.campaign_ref_id
+        experiment_changed = explicit_experiment and getattr(experiment, "pk", None) != prospect.experiment_id
+        if experiment_changed and experiment and not experiment.campaigns.filter(pk=new_campaign_id).exists():
+            raise ValidationError("Choose an experiment configured for the lead’s campaign.")
+        if experiment_changed:
+            prospect.test_group = ""
         for field, value in changes.items():
             setattr(prospect, field, value)
         if not pk and not any((prospect.contact_name, prospect.website, prospect.email, prospect.linkedin)):
@@ -379,8 +395,12 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
                     prospect.unresolved_company_name = ""
         if not pk:
             initialize(prospect, at)
-        elif "campaign_ref" in changes:
+        elif (explicit_experiment and experiment) or ("campaign_ref" in changes and not explicit_experiment):
             assign_copy(prospect, local_day(at), at)
+        if pk and "campaign_ref" in changes:
+            ProspectVariant.objects.filter(prospect=prospect, variant__campaign__isnull=False).exclude(
+                variant__campaign_id=prospect.campaign_ref_id,
+            ).update(variant=None)
         prospect.save()
         if (connection_sent and prospect.linkedin_autolog and not previous_linkedin and prospect.linkedin
                 and prospect.status in {"New", "Active Outreach"} and prospect.linkedin_status in {"", "Not Sent"}):

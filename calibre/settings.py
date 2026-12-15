@@ -84,7 +84,7 @@ LOGGING = {
 
 # Outbound provider access requires explicit controlled or live configuration.
 DIALER_MODE = os.getenv("CALIBRE_DIALER_MODE", "simulation")
-DIALER_OPERATOR = os.getenv("CALIBRE_DIALER_OPERATOR", "preview")
+DIALER_OPERATOR = os.getenv("CALIBRE_DIALER_OPERATOR", local.get("dialer", {}).get("operator", "preview"))
 DIALER_SCOPE = os.getenv("CALIBRE_DIALER_SCOPE", "calibre")
 DIALER_DESTINATIONS = tuple(os.getenv("CALIBRE_DIALER_DESTINATIONS", "US").split(","))
 DIALER_TEST_NUMBERS = tuple(filter(None, os.getenv("CALIBRE_DIALER_TEST_NUMBERS", "").split(",")))
@@ -127,7 +127,7 @@ NETWORKING_OUTPUT_TOKENS = int(os.getenv("CALIBRE_NETWORKING_OUTPUT_TOKENS", "60
 NETWORKING_SEARCH_CONTEXT = os.getenv("CALIBRE_NETWORKING_SEARCH_CONTEXT", "medium")
 
 # Blog research is fixture-only unless the dedicated worker and spend limits are configured.
-BLOG_PROVIDER = os.getenv("CALIBRE_BLOG_PROVIDER", "fixture")
+BLOG_PROVIDER = os.getenv("CALIBRE_BLOG_PROVIDER", local.get("blog", {}).get("provider", "fixture"))
 BLOG_MODEL = os.getenv("CALIBRE_BLOG_MODEL", "gpt-5.4-mini")
 BLOG_DAILY_MICROUSD = int(os.getenv("CALIBRE_BLOG_DAILY_MICROUSD", "0"))
 BLOG_ATTEMPT_MICROUSD = int(os.getenv("CALIBRE_BLOG_ATTEMPT_MICROUSD", "0"))

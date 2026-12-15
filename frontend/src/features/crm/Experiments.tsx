@@ -1,4 +1,4 @@
-import { Alert, Autocomplete, Button, MenuItem, TableCell, TableRow, TextField, Typography } from '@mui/material'
+import { Alert, Autocomplete, Button, Checkbox, FormControlLabel, MenuItem, TableCell, TableRow, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useLocation } from 'react-router-dom'
@@ -79,17 +79,22 @@ function ExperimentEditor({experiment, pending, save}: {
   const [selected, setSelected] = useState(original)
   const [metric, setMetric] = useState(experiment?.primary_metric ?? '')
   const [status, setStatus] = useState(experiment?.status ?? '')
+  const [dialerOnly, setDialerOnly] = useState(Boolean(experiment?.dialer_only))
   const choices = [...new Set([...(catalog.data?.campaigns ?? []).map(c => c.name), ...original])]
   const metrics = catalog.data?.experiment_primary_metrics ?? []
   const statuses = catalog.data?.experiment_statuses ?? []
   const values = Object.fromEntries(fields.map(field => [field, experiment?.[field]])) as Fields
   const unchanged = original.length === selected.length && original.every(name => selected.includes(name))
   return <TextForm fields={fields} values={values} required={required}
+    labels={dialerOnly ? {variant_a: 'Opener A', variant_b: 'Opener B'} : undefined}
     pending={pending || !catalog.data || !metrics.includes(metric) || !statuses.includes(status) || !selected.length} submit={changes => {
     if (metric && metric !== experiment?.primary_metric) changes.primary_metric = metric
     if (status !== experiment?.status) changes.status = status
+    if (dialerOnly !== Boolean(experiment?.dialer_only)) changes.dialer_only = dialerOnly
     save(changes, unchanged ? undefined : selected)
   }} beforeFields={<>
+    <FormControlLabel label="Call opener test" control={<Checkbox checked={dialerOnly} disabled={pending}
+      onChange={(_, checked) => setDialerOnly(checked)}/>}/>
     <Autocomplete multiple options={choices} value={selected} onChange={(_, value) => setSelected(value)}
       disabled={!catalog.data || pending} filterSelectedOptions
       renderInput={params => <TextField {...params} label="Eligible campaigns" required={!selected.length} error={Boolean(catalog.error)}

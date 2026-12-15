@@ -105,9 +105,11 @@ def eligible_experiments(campaign_id, day):
 
 
 def assign_copy(prospect, day, at):
-    if not prospect.company_id or prospect.experiment_id or prospect.test_group:
+    if not prospect.company_id or prospect.test_group:
         return
     candidates = eligible_experiments(prospect.campaign_ref_id, day)
+    if prospect.experiment_id:
+        candidates = candidates.filter(pk=prospect.experiment_id)
     candidates = list(candidates[:2])
     if len(candidates) != 1:
         return

@@ -8,6 +8,21 @@ from .config import DialerError
 from .models import Attempt, CallScript
 
 
+PREVIEW_OPENER = "How are you handling appointment scheduling today?"
+PREVIEW_SCRIPT = (
+    "Introduce Calibre and ask about the current workflow.\n"
+    "Discovery: Who owns scheduling and where does it break down?\n"
+    "Objections: If now is a bad time, ask for a callback."
+)
+
+
+def current_script(scope, campaign, mode):
+    scripts = CallScript.objects.filter(scope=scope, campaign=campaign, enabled=True)
+    if mode == "simulation":
+        return scripts.order_by("-preview_only").first()
+    return scripts.filter(preview_only=False).first()
+
+
 def dial_context(item, scope, mode, at, *, allocate=False, override=""):
     enrollment = item.message.enrollment
     company, contact = enrollment.company, enrollment.slot.contact
@@ -17,17 +32,11 @@ def dial_context(item, scope, mode, at, *, allocate=False, override=""):
     if current and attributed and attributed != current:
         raise DialerError("The contact and outreach message have conflicting campaign mappings.")
     campaign = Campaign.objects.filter(pk=current or attributed).first()
-    script = CallScript.objects.filter(scope=scope, campaign=campaign, enabled=True).first()
+    script = current_script(scope, campaign, mode)
     if script is None:
         if mode != "simulation":
             raise DialerError("Map this task to a campaign with an approved call script.")
-        script = CallScript(
-            version="synthetic-v1", opener="How are you handling appointment scheduling today?",
-            script="Introduce Calibre and ask about the current workflow.\n"
-                   "Discovery: Who owns scheduling and where does it break down?\n"
-                   "Objections: If now is a bad time, ask for a callback.",
-            disclosure="May I record this synthetic call for review?",
-        )
+        script = CallScript(version="synthetic-v1", opener=PREVIEW_OPENER, script=PREVIEW_SCRIPT)
     if mode != "simulation" and campaign.status != Campaign.Status.ACTIVE:
         raise DialerError("The mapped call campaign is not active.")
     assignment = None

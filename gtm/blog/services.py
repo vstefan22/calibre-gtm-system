@@ -6,9 +6,11 @@ from pathlib import Path
 from django.conf import settings
 from django.db import transaction
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from django.utils.text import slugify
 from rest_framework.exceptions import ValidationError
 
+from gtm.clock import now
 from gtm.linkedin.models import Brief as LinkedInBrief, Material
 
 from .contracts import BriefInput, CopyInput, link_url
@@ -216,9 +218,15 @@ def snapshot_brief(brief):
 def model_for(article=None):
     if article and article.brief.fixture:
         return "fixture", "fixture-v1"
+    if settings.BLOG_PROVIDER == "openai_chatgpt":
+        return "openai_chatgpt", ""
     if settings.BLOG_PROVIDER == "openai":
         return "openai", settings.BLOG_MODEL
     return "fixture", "fixture-v1"
+
+
+def editorial_now():
+    return timezone.now() if model_for()[0] == "openai_chatgpt" else now()
 
 
 def writing_inputs(article, today, direction="", *, purpose="draft", selected=None):
@@ -264,7 +272,7 @@ def save_revision(article, actor, copy, inputs, *, fixture=False, allow_unavaila
 
 def queue_check(article, revision, owner, today, *, recheck=False, direction=""):
     provider, model = ("fixture", "fixture-v1") if revision.fixture else model_for(article)
-    if not revision.fixture and provider != "openai":
+    if not revision.fixture and provider == "fixture":
         provider, model = "openai", settings.BLOG_MODEL
     inputs = revision.inputs
     if recheck:

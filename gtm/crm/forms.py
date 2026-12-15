@@ -1,12 +1,11 @@
 from rest_framework import serializers
 
-from .actions import MILESTONES, NEXT_ACTIONS, STATES, valid_linkedin
+from .actions import MILESTONES, STATES, valid_linkedin
+from .choices import LINKEDIN_STATUSES, NEXT_ACTIONS, normalize_next_action, visible_linkedin_status
 from .countries import country_option, normalize_country
 from .experiments import DEFAULT_OUTCOME_WINDOW_DAYS, PRIMARY_METRICS
 from .models import Activity, Campaign, Deal, Experiment, Prospect
 from .roles import role_option
-
-LINKEDIN_STATUSES = ("Not Sent", "Pending", "Connected", "Withdrawn")
 
 
 class CampaignForm(serializers.ModelSerializer):
@@ -48,14 +47,24 @@ class ProspectForm(serializers.ModelSerializer):
     campaign = serializers.SlugRelatedField(
         source="campaign_ref", slug_field="name", queryset=Campaign.objects.all(), required=False, allow_null=True,
     )
-    test = serializers.SlugRelatedField(source="experiment", slug_field="code", read_only=True)
+    test = serializers.SlugRelatedField(
+        source="experiment", slug_field="code", queryset=Experiment.objects.all(), required=False, allow_null=True,
+    )
+    latest_note = serializers.CharField(read_only=True, allow_null=True, default=None)
+    latest_note_at = serializers.DateTimeField(read_only=True, allow_null=True, default=None)
     country_option = serializers.SerializerMethodField()
     role_option = serializers.SerializerMethodField()
 
     class Meta:
         model = Prospect
         exclude = ("created_at", "campaign_ref", "experiment", "unresolved_company_name")
-        read_only_fields = ("id", "company", "contact", "test", "test_group", "date_added", "from_company_intake")
+        read_only_fields = ("id", "company", "contact", "test_group", "date_added", "from_company_intake")
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["linkedin_status"] = visible_linkedin_status(data["linkedin_status"])
+        data["next_action"] = normalize_next_action(data["next_action"])
+        return data
 
     def validate_status(self, value):
         if value and value not in STATES:
@@ -83,6 +92,7 @@ class ProspectForm(serializers.ModelSerializer):
         return value
 
     def validate_next_action(self, value):
+        value = normalize_next_action(value)
         if value and value not in NEXT_ACTIONS:
             raise serializers.ValidationError("Choose a supported next action.")
         return value
@@ -115,7 +125,9 @@ class ActivityForm(serializers.ModelSerializer):
         return None
 
     campaign = serializers.SlugRelatedField(source="campaign_ref", slug_field="name", read_only=True)
-    test = serializers.SlugRelatedField(source="experiment", slug_field="code", read_only=True)
+    test = serializers.SlugRelatedField(
+        source="experiment", slug_field="code", queryset=Experiment.objects.all(), required=False, allow_null=True,
+    )
 
     class Meta:
         model = Activity
@@ -126,14 +138,26 @@ class DealForm(serializers.ModelSerializer):
     campaign = serializers.SlugRelatedField(
         source="campaign_ref", slug_field="name", queryset=Campaign.objects.all(), required=False, allow_null=True,
     )
-    test = serializers.SlugRelatedField(source="experiment", slug_field="code", read_only=True)
+    test = serializers.SlugRelatedField(
+        source="experiment", slug_field="code", queryset=Experiment.objects.all(), required=False, allow_null=True,
+    )
 
     class Meta:
         model = Deal
         exclude = ("campaign_ref", "experiment")
-        read_only_fields = ("id", "company", "legacy_slot", "variant", "buyer_role", "created_at", "stage",
-                            "qualified_date", "fit_offered_date", "fit_accepted_date", "fit_completed_date",
-                            "assessment_offered_date", "assessment_sold_date", "proposal_date", "decision_date", "lost_reason")
+        read_only_fields = ("id", "company", "legacy_slot", "created_at")
+
+    def validate_stage(self, value):
+        stages = {"Qualified", *(stage for stage, _ in MILESTONES.values())}
+        if value and value not in stages:
+            raise serializers.ValidationError("Choose a supported opportunity stage.")
+        return value
+
+    def validate_next_action(self, value):
+        value = normalize_next_action(value)
+        if value and value not in NEXT_ACTIONS:
+            raise serializers.ValidationError("Choose a supported next action.")
+        return value
 
 
 class ExperimentForm(serializers.ModelSerializer):
@@ -146,7 +170,7 @@ class ExperimentForm(serializers.ModelSerializer):
     class Meta:
         model = Experiment
         exclude = ("campaigns", "classifier", "window_days", "downstream")
-        read_only_fields = ("created_at", "id", "code", "manual", "historical_reference", "dialer_only")
+        read_only_fields = ("created_at", "id", "code", "manual", "historical_reference")
 
     def validate_eligible_campaigns(self, campaigns):
         if len(campaigns) > 100:
@@ -163,6 +187,17 @@ class ExperimentForm(serializers.ModelSerializer):
         campaigns = data.get("campaigns")
         if campaigns is None and self.instance:
             campaigns = self.instance.campaigns.all()
+        if self.instance and ("dialer_only" in data or "campaigns" in data):
+            from gtm.dialer.models import CallScript
+
+            script_campaigns = set(CallScript.objects.filter(experiment=self.instance, enabled=True)
+                                   .values_list("campaign_id", flat=True))
+            if data.get("dialer_only", self.instance.dialer_only) != self.instance.dialer_only and (
+                script_campaigns or self.instance.copyassignment_set.exists()
+            ):
+                raise serializers.ValidationError("Create a new test to change the type of an assigned experiment.")
+            if script_campaigns - {campaign.pk for campaign in campaigns}:
+                raise serializers.ValidationError("Remove this test from the campaign opener before unlinking its campaign.")
         if not campaigns:
             missing["eligible_campaigns"] = "Choose at least one campaign."
         if missing:

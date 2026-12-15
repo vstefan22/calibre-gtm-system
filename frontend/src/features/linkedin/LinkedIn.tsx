@@ -43,7 +43,7 @@ function WeeklyReview() {
     action={<Button onClick={() => void query.refetch()}>Retry</Button>}>{messageFor(query.error, 'Could not load the week.')}</Alert>
   if (!week) return <Loading/>
   const selected = week.slots.find(slot => slot.id === picked) ?? week.slots[0]
-  const choices = [...new Set([week.upcoming, week.monday, ...week.weeks])]
+  const choices = [...new Set([week.current, week.upcoming, week.monday, ...week.weeks])]
   const hasSlots = week.slots.some(slot => slot.id)
   const busy = ['queued', 'running'].includes(week.run?.status ?? '')
   const lastDay = week.slots.at(-1)?.day ?? week.monday
@@ -61,7 +61,7 @@ function WeeklyReview() {
             setParams(event.target.value === week.upcoming ? {} : {week: event.target.value})
             setPicked('')
           }} sx={{minWidth: 140}}>
-            {choices.map(day => <MenuItem key={day} value={day}>{day === week.upcoming ? 'Upcoming week' : dateLabel(day, {day: 'numeric', month: 'long', year: 'numeric'})}</MenuItem>)}
+            {choices.map(day => <MenuItem key={day} value={day}>{day === week.upcoming ? 'Upcoming week' : day === week.current ? 'Current week' : dateLabel(day, {day: 'numeric', month: 'long', year: 'numeric'})}</MenuItem>)}
           </TextField>
           {!week.run && <TextField select label="Generation voice" value={voice} onChange={event => setVoice(event.target.value)} sx={{minWidth: 165}}>
             <MenuItem value="">Stefan (default)</MenuItem>

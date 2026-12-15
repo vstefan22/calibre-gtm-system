@@ -292,3 +292,79 @@ search usage before enabling cadence. Live API credentials and a spend
 approval were unavailable for this milestone. Real publication also depends
 on the redesigned website, checked destinations, and approved long-form
 voice samples and sources. Website publication remains manual.
+
+## Today and CRM operator fixes
+
+Today opens the simulated dialer from **Start call**. The due-time column shows
+the task time. The quota at the top uses completed and available due call and
+LinkedIn tasks, capped at the 50-action daily target. Email shows confirmed
+Apollo sends. GTM currently receives no scheduled email total for a quota.
+The local configuration scoping the simulated dialer to the admin operator
+lives in the ignored `.calibre-local.toml` file.
+
+Main CRM uses one-line table headings, applies filter changes immediately,
+and shows the most recently added note. Campaign assignments allow Active and
+In preparation campaigns. Operators can select experiments configured for the
+lead’s campaign. Preparation assignments can be saved before the active
+experiment enrollment window. Existing A/B allocations and recorded touches
+retain their history. Shared next-action choices cover lead edits, opportunity
+edits, filters, and meeting disposition. Withdrawn is unavailable for new
+LinkedIn status entries. Imported historical source rows are retained.
+LinkedIn autolog records a previously sent connection request if the operator
+confirms it while adding the first LinkedIn profile URL.
+
+Screening lists intake results by offer and supports searching current or
+historical decisions. Rejected without an offer filter lists companies with
+only failed outcomes. Company detail retains the evidence and full screening
+history. Main CRM search uses stored lead fields and PostgreSQL search over
+attached evidence. Saved Apollo searches, storefront exports, public catalogs
+and other sourcing routes remain rollout inputs for the five offers. [Source and screen by offer](outreach-playbook.md#2-source-and-screen-by-offer)
+
+The Metrics endpoint now returns data rows. Current state contains Cash
+Collected and Contracted Revenue, with Daily shown separately. The retired
+fields, diagnostics, workbook comparators and drill-through links were removed
+from Metrics. The four channel rows are Call, Email, LinkedIn and Inbound.
+Opportunities expose the business fields for audited edits. Message variants
+can be created in CRM and assigned per channel from a lead. A logged message
+matching the assigned copy counts toward that variant. Correlated Apollo
+replies carry the original message attribution.
+
+LinkedIn Content offers Current week and Upcoming week. Networking applies the
+online markets to online discovery, with the Netherlands, Bosnia and
+Herzegovina, Serbia and Croatia included. In-person discovery uses the
+operator’s location and travel dates.
+
+CRM migration `0014` and Networking migration `0002` were applied to the
+regular PostgreSQL database. The suite passed 113 PostgreSQL tests, including
+the new quota, screening, assignment, note, variant and week checks. Frontend
+lint, TypeScript, all six tests and the production build passed. An authenticated
+Chrome check on port 8000 opened the simulated dialer from Today, exercised
+automatic filters, verified the Metrics and Screening screens, selected
+Current week and checked the Networking markets. The next live dependency for
+an email quota is a verified Apollo source for upcoming sends.
+
+## Dialer recording, openers and next prospect
+
+New simulated calls start one recording at connection time and display the
+recording status and stop control in the call panel. Recording replay preserves
+the original asset. Controlled and live calls continue to use their configured
+recording approval and consent flow. The media worker processes recordings for
+the configured mode.
+
+Campaigns expose an **Edit opener** action for the configured preview operator.
+An edit saves a new preview script version. The operator can link an eligible
+**Call opener test**, defined with Opener A and Opener B in Tests/Experiments.
+The call ledger retains the opener and script version reserved for each attempt.
+Preview scripts use a separate database uniqueness scope from provider scripts.
+
+After saving an outcome, **Next prospect** displays the next eligible buyer,
+company and role across the full due queue. **Dial** reserves that prospect
+and starts the call directly from the card. The server rechecks eligibility
+and the open-line and wrap-up guards at reservation.
+
+The regular PostgreSQL database applied dialer migration `0004`. Authenticated
+HTTP verified the campaign opener endpoint on port 8000. All 115 PostgreSQL
+tests passed, including 45 dialer and CRM checks. Frontend lint, TypeScript,
+six tests and the production build passed. The next executable step is to
+save the campaign opener and link an optional call test from the Campaigns
+page, then try it on an eligible synthetic call in Today.

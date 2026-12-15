@@ -13,6 +13,7 @@ from django.db.models.functions import Lower
 from gtm.intake import digest, serialize_intake
 from gtm.models import Company, Contact, RosterSlot, Suppression
 
+from .choices import normalize_next_action, visible_linkedin_status
 from .models import Activity, Campaign, Deal, Experiment, ImportBatch, ImportRow, Prospect
 from .schema import ACTIVITY, DATE_FIELDS, DEALS, MAIN, MANUAL_FIELDS, METRICS, MONEY_FIELDS, NUMBER_FIELDS, SCHEMAS, TESTS
 
@@ -151,6 +152,10 @@ def typed(field, value):
         if number < 0 or int(number) != number:
             raise ValueError(f"{field}: expected a nonnegative whole number.")
         return int(number)
+    if field == "next_action":
+        return normalize_next_action(str(value))
+    if field == "linkedin_status":
+        return visible_linkedin_status(str(value))
     return str(value)
 
 

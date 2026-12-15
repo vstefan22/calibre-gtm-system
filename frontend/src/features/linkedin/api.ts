@@ -24,7 +24,7 @@ export type Detail = Slot & {
   feedback: Array<{kind: string; text: string; decision: string; revision_id: string; created_at: string}>
 }
 export type Week = {
-  monday: string; upcoming: string; cutoff: string; provisional: boolean; cutoff_setting: string | null
+  monday: string; current: string; upcoming: string; cutoff: string; provisional: boolean; cutoff_setting: string | null
   released_at: string | null; slots: Slot[]; ready: number; provider: string; weeks: string[]
   held: Array<{id: string; angle: string; gaps: string[]; revision: Revision | null; reason: string}>
   run: {provider: string; stage: string; status: string; error: string; voice_version: number

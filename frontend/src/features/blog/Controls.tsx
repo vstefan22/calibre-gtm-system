@@ -24,10 +24,10 @@ export function RunLine({run}: {run: Run}) {
       {detail ? 'Hide run details' : 'View run details'}
     </Button>}
     {detail && audit.data && <div>
-      <p>{audit.data.provider} · {audit.data.model} · Input v{audit.data.input_version}</p>
+      <p>{(audit.data.provider === 'openai_chatgpt' ? 'ChatGPT subscription' : label(audit.data.provider))} · {audit.data.model} · Input v{audit.data.input_version}</p>
       {audit.data.history.map(attempt => <details key={attempt.number} className="blog-run">
         <summary>Attempt {attempt.number} · {label(attempt.status)}</summary>
-        <p>{attempt.usage.estimated_microusd ? `Reserved estimate US$${(attempt.usage.estimated_microusd / 1e6).toFixed(4)}` : 'Fixture run'}</p>
+        <p>{attempt.usage.estimated_microusd ? `Reserved estimate US$${(attempt.usage.estimated_microusd / 1e6).toFixed(4)}` : attempt.usage.provider === 'openai_chatgpt' ? 'ChatGPT plan usage' : 'Fixture run'}</p>
         <p>Search calls {attempt.usage.research?.search_calls ?? 0} · Extraction tokens {attempt.usage.extraction?.total_tokens ?? 0}</p>
         {attempt.usage.reused_research && <p>Reused completed research</p>}
         {attempt.error && <p>{attempt.error}</p>}
@@ -64,7 +64,7 @@ type RunAudit = Run & {
   input_version: number
   history: {
     number: number; status: string; error: string
-    usage: {estimated_microusd?: number; reused_research?: boolean; research?: {search_calls?: number}; extraction?: {total_tokens?: number}}
+    usage: {provider?: string; estimated_microusd?: number; reused_research?: boolean; research?: {search_calls?: number}; extraction?: {total_tokens?: number}}
     evidence: {annotations?: {url: string; title: string}[]; texts?: string[]}
   }[]
 }

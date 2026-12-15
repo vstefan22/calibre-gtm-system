@@ -10,7 +10,7 @@ ZONES = {"NL": "Europe/Amsterdam", "BA": "Europe/Sarajevo"}
 
 
 def default_markets():
-    return ["US", "UK", "Canada", "Australia"]
+    return ["US", "UK", "Canada", "Australia", "Netherlands", "Bosnia and Herzegovina", "Serbia", "Croatia"]
 
 
 class NetworkingSettings(models.Model):

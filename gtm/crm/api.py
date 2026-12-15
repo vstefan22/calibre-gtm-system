@@ -16,12 +16,13 @@ from gtm.clock import now
 from gtm.intake import serialize_intake
 from gtm.models import Evidence, OutboxAction, WorkItem
 
-from .actions import Conflict, MILESTONES, NEXT_ACTIONS, STATES, activity, deal_command, edit_prospect, execute_once, prospect_command, review_ai
+from .actions import Conflict, MILESTONES, STATES, activity, deal_command, edit_prospect, execute_once, prospect_command, review_ai
 from .apollo import capture_outbound, personalization_preview, queue_personalizations
-from .campaigns import ACTIVE_PROSPECT_STATES, active_campaign, attributed_replies, campaign_counts, open_deals
+from .campaigns import ACTIVE_PROSPECT_STATES, attributed_replies, campaign_counts, open_deals, planning_campaign
+from .choices import LINKEDIN_STATUSES, NEXT_ACTIONS, normalize_next_action
 from .countries import COUNTRY_OPTIONS, filter_country
 from .experiments import PRIMARY_METRICS, experiment_results, next_experiment_code
-from .forms import ActionForm, ActivityForm, CampaignForm, DealActionForm, DealForm, ExperimentForm, LINKEDIN_STATUSES, OperationForm, ProspectForm, ReceiptForm
+from .forms import ActionForm, ActivityForm, CampaignForm, DealActionForm, DealForm, ExperimentForm, OperationForm, ProspectForm, ReceiptForm
 from .importer import import_snapshot
 from .metrics import last_milestone, metrics
 from .models import Activity, Campaign, Deal, Experiment, ImportRow, Prospect
@@ -63,6 +64,12 @@ def filtered(qs, params, search_fields, filters, *, search_extra=None):
     return qs.filter(**values)
 
 
+def with_latest_note(queryset):
+    recent = Activity.objects.filter(prospect_id=OuterRef("pk"), kind="Note added").order_by("-created_at", "-pk")
+    return queryset.annotate(latest_note=Subquery(recent.values("notes")[:1]),
+                             latest_note_at=Subquery(recent.values("occurred_at")[:1]))
+
+
 class ProspectsAPI(CRMView):
     def get(self, request):
         params = request.query_params
@@ -70,9 +77,9 @@ class ProspectsAPI(CRMView):
         evidence = Evidence.objects.filter(company_id=OuterRef("company_id")).annotate(
             search=SearchVector("excerpt", "url", config="simple"),
         ).filter(search=SearchQuery(term, search_type="websearch", config="simple"))
-        qs = filtered(Prospect.objects.select_related("campaign_ref", "experiment", "company"), params,
+        qs = filtered(with_latest_note(Prospect.objects.select_related("campaign_ref", "experiment", "company")), params,
                       ("company__name", "unresolved_company_name", "website", "contact_name", "email", "notes", "company__domain"),
-                      {"status": "status", "campaign": "campaign_ref__name", "next_action": "next_action", "date": "next_action_date",
+                      {"status": "status", "campaign": "campaign_ref__name", "next_action": "next_action__iexact", "date": "next_action_date",
                        "experiment": "experiment__code"}, search_extra=Q(Exists(evidence)))
         qs = filter_country(qs, params.get("country"))
         qs = filter_role(qs, params.get("role"))
@@ -103,7 +110,7 @@ class ProspectsAPI(CRMView):
 
 class ProspectAPI(CRMView):
     def get(self, request, pk):
-        prospect = get_object_or_404(Prospect.objects.select_related("company", "contact"), pk=pk)
+        prospect = get_object_or_404(with_latest_note(Prospect.objects.select_related("company", "contact")), pk=pk)
         tasks = WorkItem.objects.none()
         if prospect.company_id and prospect.contact_id:
             tasks = WorkItem.objects.filter(
@@ -111,6 +118,7 @@ class ProspectAPI(CRMView):
             )
         return Response({
             **ProspectForm(prospect).data,
+            "message_assignments": list(prospect.message_assignments.exclude(variant=None).values("channel", "variant_id")),
             "activity": ActivityForm(Activity.objects.filter(prospect=prospect).select_related(
                 "campaign_ref", "experiment",
             ).order_by("-date", "-occurred_at")[:30], many=True).data,
@@ -199,14 +207,14 @@ class DealsAPI(CRMView):
         next_prospect = Prospect.objects.filter(company_id=OuterRef("company_id")).exclude(
             next_action="",
         ).order_by("next_action_date", "pk")
-        qs = qs.annotate(current_action=Subquery(next_prospect.values("next_action")[:1]),
-                         current_due=Subquery(next_prospect.values("next_action_date")[:1]))
+        qs = qs.annotate(current_action=Coalesce(NullIf("next_action", Value("")), Subquery(next_prospect.values("next_action")[:1])),
+                         current_due=Coalesce("next_action_date", Subquery(next_prospect.values("next_action_date")[:1])))
         page = Paginator(qs, 40).get_page(request.query_params.get("page"))
         rows = []
         for deal in page:
             milestone = last_milestone(deal)
             rows.append({**DealForm(deal).data, "last_milestone": milestone.isoformat() if milestone else None,
-                         "next_action": deal.current_action,
+                         "next_action": normalize_next_action(deal.current_action or ""),
                          "next_action_date": deal.current_due.isoformat() if deal.current_due else None})
         return Response({"rows": rows, "page": page_data(page)})
 
@@ -244,7 +252,14 @@ class DealAPI(CRMView):
                 form.is_valid(raise_exception=True)
                 campaign = form.validated_data.get("campaign_ref")
                 if campaign and campaign.pk != deal.campaign_ref_id:
-                    active_campaign(campaign.pk)
+                    planning_campaign(campaign.pk)
+                target_campaign = form.validated_data.get("campaign_ref", deal.campaign_ref)
+                experiment = form.validated_data.get("experiment", deal.experiment)
+                if (experiment and not experiment.campaigns.filter(pk=getattr(target_campaign, "pk", None)).exists()
+                        and ("experiment" in form.validated_data or "campaign_ref" in form.validated_data)):
+                    if "experiment" in form.validated_data:
+                        raise ValidationError("Choose an experiment configured for the opportunity’s campaign.")
+                    form.validated_data["experiment"] = None
                 form.save()
                 detail = ", ".join(sorted(form.validated_data))
             activity(None, "Opportunity correction", now(), request.user.get_username(), deal=deal,
@@ -306,11 +321,15 @@ class CatalogAPI(CRMView):
     def get(self, request):
         return Response({
             "campaigns": CampaignForm(Campaign.objects.order_by("name"), many=True).data,
-            "experiments": list(Experiment.objects.order_by("code").values("id", "code")),
+            "experiments": [
+                {"id": item.pk, "code": item.code, "campaigns": [campaign.name for campaign in item.campaigns.all()]}
+                for item in Experiment.objects.prefetch_related("campaigns").order_by("code")
+            ],
             "countries": COUNTRY_OPTIONS,
             "roles": ROLE_OPTIONS,
             "prospect_statuses": STATES,
             "next_actions": NEXT_ACTIONS,
+            "opportunity_stages": list(dict.fromkeys(["Qualified", *(stage for stage, _ in MILESTONES.values())])),
             "linkedin_statuses": LINKEDIN_STATUSES,
             "experiment_statuses": Experiment.Status.values,
             "experiment_primary_metrics": list(PRIMARY_METRICS),

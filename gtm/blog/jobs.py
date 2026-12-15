@@ -8,12 +8,13 @@ from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
+from gtm.linkedin.chatgpt import owner_record
 from gtm.linkedin.providers import ProviderBlocked, ProviderUnavailable
 
 from .contracts import link_url
 from .editorial import current_source, record_review, review_issues
 from .models import Article, Attempt, BlogSettings, DailyBudget, Run, Suitability
-from .providers import OUTPUTS, FixtureProvider, ResponsesProvider
+from .providers import OUTPUTS, ChatGPTBlogProvider, FixtureProvider, ResponsesProvider
 from .services import (
     StaleEdit, add_brief, configuration, locked_article, model_for, queue_check, save_revision,
     set_state, source_snapshot, sources_for, validate, voice_for, writing_inputs,
@@ -81,9 +82,9 @@ def schedule(at, provider):
             brief__owner=config.owner, brief__suitability=Suitability.PROFESSIONAL, state=Article.State.BRIEF,
             brief__overlap__isnull=True, brief__founder_inputs=[],
         ).order_by("created_at")
-        if provider == "openai":
+        if provider != "fixture":
             selected = selected.filter(brief__fixture=False)
-        elif settings.BLOG_PROVIDER == "openai":
+        elif model_for()[0] != "fixture":
             selected = selected.filter(brief__fixture=True)
         for candidate in selected[:12]:
             try:
@@ -117,14 +118,14 @@ def queue_due_rechecks(at, provider):
             continue
         with transaction.atomic():
             article = locked_article(item.brief.owner, item.pk)
-            if article.live_id != item.live_id:
+            if article.live_id != item.live_id or (not revision.fixture and model_for()[0] != provider):
                 continue
             if article.current_id == revision.pk:
                 queue_check(article, revision, item.brief.owner, today, recheck=True)
             else:
                 Run.objects.get_or_create(owner=item.brief.owner, key=f"check-{revision.pk}-{today}", defaults={
                     "article": article, "revision": revision, "stage": "check", "provider": provider,
-                    "model": "fixture-v1" if revision.fixture else settings.BLOG_MODEL,
+                    "model": "fixture-v1" if revision.fixture else model_for()[1],
                     "inputs": {**revision.inputs, "copy": revision.copy},
                 })
 
@@ -151,7 +152,8 @@ def mark(run, status, message=""):
 
 @transaction.atomic
 def claim(at, provider):
-    run = Run.objects.select_for_update(skip_locked=True).filter(provider=provider).filter(
+    providers = [provider, "openai"] if provider == "openai_chatgpt" else [provider]
+    run = Run.objects.select_for_update(skip_locked=True).filter(provider__in=providers).filter(
         Q(status="queued") | Q(status="running", lease__lte=at),
     ).order_by("created_at").first()
     if not run:
@@ -163,7 +165,12 @@ def claim(at, provider):
     if run.attempts >= MAX_ATTEMPTS:
         mark(run, "failed", "Retry limit reached. Start a new stage with revised inputs.")
         return run, None
+    if run.provider != provider:
+        run.provider, run.model = provider, ""
+        run.save(update_fields=["provider", "model"])
     try:
+        if run.provider == "openai_chatgpt" and not owner_record(run.owner).get("blog_enabled"):
+            raise ProviderBlocked("Connect ChatGPT and enable subscription usage in Blog, then retry.")
         reservation = reserve(timezone.localdate(at)) if run.provider == "openai" else 0
     except ProviderBlocked as error:
         mark(run, "blocked", str(error))
@@ -175,7 +182,7 @@ def claim(at, provider):
     return run, Attempt.objects.create(
         run=run, number=run.attempts,
         evidence=cached.evidence if cached else {},
-        usage={"estimated_microusd": reservation, "reused_research": bool(cached)},
+        usage={"provider": run.provider, "estimated_microusd": reservation, "reused_research": bool(cached)},
     )
 
 
@@ -192,10 +199,17 @@ def allowed_inputs(run, today):
 
 
 def process(run, attempt, today, factory=None):
-    provider = factory or (ResponsesProvider() if run.provider == "openai" else FixtureProvider())
     try:
+        if factory is not None:
+            provider = factory
+        elif run.provider == "openai_chatgpt":
+            provider = ChatGPTBlogProvider(run.owner, run.stage, run.model)
+            Run.objects.filter(pk=run.pk, status="running", attempts=attempt.number).update(model=provider.model)
+            run.model = provider.model
+        else:
+            provider = ResponsesProvider() if run.provider == "openai" else FixtureProvider()
         inputs = allowed_inputs(run, today)
-        if run.provider == "openai" and run.stage in {"mine", "write", "check"} and not attempt.evidence:
+        if run.provider != "fixture" and not attempt.evidence:
             evidence, usage, complete = provider.research(run.stage, inputs, run.model)
             attempt.usage["research"] = usage
             if complete:
