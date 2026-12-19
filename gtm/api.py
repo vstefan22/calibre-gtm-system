@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
 from django.http import Http404
 from django.core.paginator import Paginator
@@ -164,6 +165,9 @@ class CompanyAPI(WorkspaceAPI):
         events = company.events.select_related("contact", "company").order_by("-occurred_at")[:20]
         return Response({
             **CompanySummarySerializer(company).data, "routing": routing,
+            "rescue": list(company.rescue_candidates.filter(fixture=not settings.RESCUE_LIVE).order_by(
+                "name", "pk",
+            ).values("id", "name", "status")),
             "roster": RosterSerializer(company.roster.select_related("contact").order_by("rank"), many=True).data,
             "screens": ScreeningSerializer(screens, many=True).data,
             "events": TouchEventSerializer(events, many=True).data,

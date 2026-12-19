@@ -256,6 +256,30 @@ reservation should cover both calls and the allowed search usage.
 [Responses web search](https://developers.openai.com/api/docs/guides/tools-web-search?api-mode=responses)
 [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=responses)
 
+### Blog through a ChatGPT subscription
+
+The local preview uses `CALIBRE_BLOG_PROVIDER=openai_chatgpt` (also configurable
+as `[blog] provider = "openai_chatgpt"` in `.calibre-local.toml`). Run
+`./.venv/bin/python manage.py runworker --blog --loop` for topic discovery,
+drafting, and claim checks. Blog shares the ChatGPT account connection with
+LinkedIn Content and requires its own opt-in. It uses the account's available
+models and audits search citations and token counts. Fixture briefs remain
+offline. [ChatGPT plan inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference)
+
+All 117 PostgreSQL tests passed, including the mocked Blog OAuth return,
+independent opt-in, adoption of a pending API job, and streamed research and
+extraction without an API key. Django found no migration drift. The next step
+is to open Blog at `http://127.0.0.1:8000/blog/`, connect ChatGPT, confirm the
+account's usage controls, and enable subscription usage. Create a new
+professional brief and request a draft to verify the first authorized run.
+Frontend lint, all six tests, TypeScript, and the production build passed.
+The authenticated port-8000 smoke verified admin sign-in, the Blog provider
+and the opt-in gate. The previous temporary PostgreSQL directory was
+incomplete, so the local preview runs on a fresh PostgreSQL database with
+synthetic fixtures.
+
+### Blog preview verification
+
 The fixture stages, retry checkpoints, and the Responses request/response
 contract passed against PostgreSQL using mocked provider responses. The full
 Django suite passed 109 tests, including 13 Blog tests. Django system and
@@ -368,3 +392,25 @@ tests passed, including 45 dialer and CRM checks. Frontend lint, TypeScript,
 six tests and the production build passed. The next executable step is to
 save the campaign opener and link an optional call test from the Campaigns
 page, then try it on an eligible synthetic call in Today.
+
+## Software Rescue failure-first intake
+
+Added Brave-first and Tavily Basic fallback discovery, PostgreSQL monthly
+reservations, candidate deduplication, review and fix evidence, and the two
+Rescue queues in Screening. A passing decision creates or links one
+canonical Main CRM lead. Verified evidence can be imported through the
+authenticated candidate endpoint, the Screening evidence panel, or the
+operator command. Unknown exact headcount can pass with documented small
+founder-led scale. Historical instability requires a complete six-month
+automated source and at least ten negative written reviews, half technical.
+
+Applied the Rescue migration on the local PostgreSQL preview and ran the
+synthetic worker cycle. Verified one canonical Rescue CRM lead and zero
+enrollments for its company. The full PostgreSQL suite passed 124 tests.
+Django system and migration checks, frontend lint, all six frontend tests,
+TypeScript and the production build passed. The live provider run remains pending approved
+free-only credentials and usable primary evidence. Search snippets are
+discovery inputs and do not count as verified reports. Route B remains
+disabled. The next executable step is the read-only 50-search-per-provider
+benchmark with vetted source evidence, then report measured yield against
+the ten-per-day target. [Setup and evidence import](../README.md#software-rescue-preview)

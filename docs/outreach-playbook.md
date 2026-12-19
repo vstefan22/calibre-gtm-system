@@ -51,25 +51,29 @@ Migration complexity, the number of scope drivers, urgency and estimated project
 
 ### Software Rescue
 
-Build a reusable catalog of products and resolve each to its publisher. Store app ID or product domain, review platform or territory, what evidence is accessible, and when to check again. Use the publisher’s headquarters for geography.
+Look for customer failures first. Query Brave before Tavily across permitted
+app-store reviews, software reviews, support forums and bug-report boards. Take
+multiple products from each search and deduplicate by product and publisher
+before follow-ups. Use SubmitMySaaS and the 2021 mobile snapshots as supplementary
+seeds. Verify the original source before counting a search result as evidence.
 
-| Product source | How to use it |
+Require a live product with real users, an independent publisher in the four
+sourcing markets, genuine paid activity, and a verified current founder, CTO or
+product lead. Exclude Shopify apps, corporate-owned products and companies known
+to exceed 50 employees. An independent, demonstrably small founder-led company
+can qualify with unknown exact headcount. Rank verified active users of
+100–10,000 and limited engineering capacity as preferences.
+
+| Route | Qualification |
 |---|---|
-| **iOS and Android** | Rotate through categories and storefronts using Apple’s public search and AppBrain’s free browse/search allowance. Include consumer and business products. Deduplicate store IDs and refresh promising products first. |
-| **Web SaaS, primary lane** | Build a product catalog from permitted feeds and directories. Use SubmitMySaas and Wikidata as supplementary seeds. Verify the live product and operator. Attach product-specific support, incident, community, and review sources. Exclude the Shopify app ecosystem. |
-| **Web SaaS, secondary lane** | In Apollo **Companies**, set company HQ to the four markets and save separate **Company keywords → Include any** searches by category, such as appointment scheduling, invoicing, or inventory software. Check each result’s official site for a real product. Use this lane to find publishers missing from the catalog. Apollo’s technology filter targets users of a tool and belongs in the replacement campaigns. |
+| Recurring problem | Two independent reports of the same concrete failure in 90 days, one in the last 30 days. If the vendor claims a fix, verify its release date and find a post-release report. Compare review periods only when comparable coverage exists. |
+| Historical instability | Disabled until an approved automated source proves complete coverage over six months. Then require at least 10 distinct written 1–3-star reviews and a technical issue in at least half. Count mixed reviews once. Label current instability unverified. |
 
-Search for dated evidence about the exact product. Use Google or Trustpilot review evidence where usable, plus product communities and public support or incident histories. Use sources that permit the collection method. Trustpilot and Capterra restrict automated extraction without permission. [Apple Search API](https://developer.apple.com/library/archive/documentation/AudioVideo/Conceptual/iTuneSearchAPI/) · [AppBrain](https://www.appbrain.com/docs/api/pricing) · [SubmitMySaas](https://submitmysaas.com/data) · [Wikidata](https://www.wikidata.org/wiki/Wikidata:Data_access/en) · [Trustpilot terms](https://corporate.trustpilot.com/legal/for-reviewers/terms-of-use-for-consumers/oct-2026) · [Capterra terms](https://www.capterra.nl/legal/terms-of-use)
-
-| Evidence rule | How to apply it |
-|---|---|
-| **Bug classification** | Require a concrete product failure and affected workflow. A review can contain both a support complaint and a bug. Count the review once, even if it describes several failures or is syndicated. Different failures can contribute to the same product’s evidence. |
-| **Review-led screen** | Require an aggregate rating **≤3.7** and bugs in **≥30% of low-rated written reviews** in a defined window. **≥40%** is stronger. Use **1–3 stars** as the pilot definition. Save the numerator and denominator separately from total ratings. For selected excerpts or incomplete collections, label coverage as sample-only and leave the full-window percentage unknown. |
-| **Current instability** | Proposed pilot rule is one concrete failure reported in the last **90 days**. A positive review can establish this signal. |
-| **Persistent instability** | Proposed pilot rule is a pass on the review-led screen and reports on more than one date in the last **12 months**, with at least one in the last **six months**. No minimum gap, third report, or match on the same defect is required. |
-| **Disposition** | Both signals passing gives priority. One signal can go into a lower-priority evidence queue, with severe recent workflow failures and explicit buyer requests reviewed first. Drop old-only evidence from active sourcing. Fix announcements do not change the result. Evaluate later user reports when they appear. |
-
-Before release, identify the affected core workflow and what users could not do, record commercial evidence tied to the product such as paid plans, paying customers or a paid contract, and identify a potential buyer such as the founder or product lead. If active-user count, team size or engineering capacity become hard filters, require actual evidence for each. Download counts and missing Apollo titles leave those facts unknown.
+Cap Brave and Tavily at 1,000 searches each and 2,000 combined per month, with
+paid overages off. Benchmark 50 calls per provider including follow-ups. Measure
+fully qualified companies and searches per qualification before claiming that the
+daily target is achievable. See the [Search API billing controls](https://api-dashboard.search.brave.com/documentation/resources/help-feedback)
+and [Tavily API credits](https://docs.tavily.com/documentation/api-credits).
 
 ## 3. Monitor live buyer requests
 

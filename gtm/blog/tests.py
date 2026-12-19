@@ -1,12 +1,16 @@
 import json
 from datetime import datetime, timedelta
+from io import BytesIO
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
+from gtm.linkedin import chatgpt
 from gtm.linkedin.models import Batch, Brief as LinkedInBrief, Material
 from gtm.linkedin.providers import ProviderUnavailable
 
@@ -346,6 +350,66 @@ class BlogTests(TestCase):
         self.assertNotIn("Confidential worksheet location", markdown)
         article.refresh_from_db()
         self.action(article, "edit", {"copy": {**article.current.copy, "body": "[Private](https://bad.example.test/)" }}, 400)
+
+    @override_settings(BLOG_PROVIDER="openai_chatgpt", NETWORKING_API_KEY="",
+                       BLOG_ATTEMPT_MICROUSD=0, BLOG_DAILY_MICROUSD=0)
+    def test_subscription_adopts_pending_run_and_audits_account_usage(self):
+        storage = self.enterContext(TemporaryDirectory())
+        self.enterContext(override_settings(CHATGPT_EDITORIAL_STORAGE=storage))
+        owner_key = chatgpt.owner_key(self.owner)
+        account = {
+            "access_token": "fixture-plan-access", "expires": timezone.now().timestamp() + 600,
+            "enabled": True, "blog_enabled": False, "models": {"gpt-6.2-sol": "Sol"},
+        }
+        with chatgpt.locked_record(owner_key) as path:
+            chatgpt.save_record(path, account)
+        with override_settings(BLOG_PROVIDER="openai"):
+            run = jobs.queue_mine(self.owner, DATE, note="Synthetic topic for a commissioning review")
+
+        jobs.drain(AT, provider="openai_chatgpt")
+        run.refresh_from_db()
+        self.assertEqual((run.provider, run.status, run.attempts), ("openai_chatgpt", "blocked", 0))
+        self.assertIn("enable subscription usage in Blog", run.error)
+        with chatgpt.locked_record(owner_key) as path:
+            chatgpt.save_record(path, {**account, "blog_enabled": True})
+        jobs.retry(self.owner, run.pk)
+
+        url = "https://primary.example.test/commissioning"
+        proposal = {**fixtures.mine(run.inputs), "research_leads": [url, "https://unseen.example.test/"]}
+
+        def stream(output):
+            event = {"type": "response.completed", "response": {
+                "status": "completed", "output": output, "usage": {"total_tokens": 40},
+            }}
+            return BytesIO(("data: " + json.dumps(event) + "\n\n").encode())
+
+        evidence = [
+            {"type": "web_search_call", "status": "completed"},
+            {"type": "message", "content": [{"type": "output_text", "text": "Reviewed the commissioning checklist.",
+                                           "annotations": [{"type": "url_citation", "url": url,
+                                                            "start_index": 0, "end_index": 8}]}]},
+        ]
+        extraction = [{"type": "message", "content": [{"type": "output_text", "text": json.dumps(proposal)}]}]
+        with patch("gtm.blog.providers.request_json") as api_key_transport, patch(
+            "gtm.blog.providers.request_openai", side_effect=[stream(evidence), stream(extraction)],
+        ) as plan_transport:
+            jobs.drain(AT, provider="openai_chatgpt")
+
+        api_key_transport.assert_not_called()
+        self.assertEqual(plan_transport.call_count, 2)
+        for entry in plan_transport.call_args_list:
+            self.assertEqual(entry.kwargs["token"], "fixture-plan-access")
+            payload = entry.kwargs["data"]
+            self.assertFalse(payload["store"])
+            self.assertTrue(payload["stream"])
+            self.assertIsInstance(payload["input"], list)
+            self.assertNotIn("max_output_tokens", payload)
+            self.assertNotIn("max_tool_calls", payload)
+        run.refresh_from_db()
+        self.assertEqual((run.status, run.model), ("complete", "gpt-6.2-sol"), run.error)
+        self.assertEqual(run.output["research_leads"], [url])
+        self.assertEqual(run.history.get().usage["extraction"]["total_tokens"], 40)
+        self.assertFalse(DailyBudget.objects.exists())
 
     def test_expired_lease_late_worker_cannot_duplicate(self):
         article = fixtures.seed(self.owner, DATE)[0]

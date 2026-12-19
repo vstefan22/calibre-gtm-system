@@ -24,7 +24,7 @@ export function RunLine({run}: {run: Run}) {
       {detail ? 'Hide run details' : 'View run details'}
     </Button>}
     {detail && audit.data && <div>
-      <p>{(audit.data.provider === 'openai_chatgpt' ? 'ChatGPT subscription' : label(audit.data.provider))} · {audit.data.model} · Input v{audit.data.input_version}</p>
+      <p>{audit.data.provider === 'openai_chatgpt' ? 'ChatGPT subscription' : label(audit.data.provider)} · {audit.data.model} · Input v{audit.data.input_version}</p>
       {audit.data.history.map(attempt => <details key={attempt.number} className="blog-run">
         <summary>Attempt {attempt.number} · {label(attempt.status)}</summary>
         <p>{attempt.usage.estimated_microusd ? `Reserved estimate US$${(attempt.usage.estimated_microusd / 1e6).toFixed(4)}` : attempt.usage.provider === 'openai_chatgpt' ? 'ChatGPT plan usage' : 'Fixture run'}</p>

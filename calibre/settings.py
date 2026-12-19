@@ -19,6 +19,8 @@ ROOT_URLCONF = "calibre.urls"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer", "gtm.networking", "gtm.blog",
+    "gtm.rescue",
+
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -131,3 +133,9 @@ BLOG_PROVIDER = os.getenv("CALIBRE_BLOG_PROVIDER", local.get("blog", {}).get("pr
 BLOG_MODEL = os.getenv("CALIBRE_BLOG_MODEL", "gpt-5.4-mini")
 BLOG_DAILY_MICROUSD = int(os.getenv("CALIBRE_BLOG_DAILY_MICROUSD", "0"))
 BLOG_ATTEMPT_MICROUSD = int(os.getenv("CALIBRE_BLOG_ATTEMPT_MICROUSD", "0"))
+
+# The preview is always synthetic unless an operator explicitly commissions read-only sources.
+RESCUE_LIVE = os.getenv("CALIBRE_RESCUE_DISCOVERY", "fixture") == "live"
+RESCUE_BRAVE_KEY = os.getenv("CALIBRE_RESCUE_BRAVE_KEY", "")
+RESCUE_TAVILY_KEY = os.getenv("CALIBRE_RESCUE_TAVILY_KEY", "")
+RESCUE_HISTORY_SOURCES = frozenset(filter(None, os.getenv("CALIBRE_RESCUE_HISTORY_SOURCES", "").split(",")))

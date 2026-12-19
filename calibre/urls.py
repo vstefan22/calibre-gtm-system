@@ -4,6 +4,7 @@ from django.urls import include, path
 from gtm import api
 from gtm.dialer import api as dialer_api
 from gtm.frontend import workspace_shell
+from gtm.rescue import api as rescue_api
 
 urlpatterns = [
     path("api/dialer/", include("gtm.dialer.urls")),
@@ -21,6 +22,8 @@ urlpatterns = [
     path("crm/<str:section>/", workspace_shell, name="crm-tab"),
     path("crm/", workspace_shell, name="crm"),
     path("api/session/", api.SessionAPI.as_view(), name="api-session"),
+    path("api/rescue/", rescue_api.QueueAPI.as_view(), name="api-rescue"),
+    path("api/rescue/<uuid:candidate_id>/", rescue_api.EvidenceAPI.as_view(), name="api-rescue-evidence"),
     path("api/screening/", api.ScreeningAPI.as_view(), name="api-screening"),
     path("screening/", workspace_shell, name="screening"),
     path("api/today/", api.TodayAPI.as_view(), name="api-today"),

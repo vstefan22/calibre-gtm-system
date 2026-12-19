@@ -41,6 +41,9 @@ export function Company() {
     </div>
     <section id="screening">
       <h2>Screening and source evidence</h2>
+      {company.rescue?.map(product => <p key={product.id}><Link to={'/screening/?' + new URLSearchParams({
+        offer: 'rescue', queue: product.status, candidate: product.id,
+      }).toString()}>Software Rescue evidence for {product.name}</Link></p>)}
       {company.screens.length ? company.screens.map((screen, index) => <article className="evidence" key={screen.id}>
         <header><strong>{screen.current ? capitalize(screen.reason) + ' screening' : 'Historical screening'}</strong>
           {' '}<span className="muted">{screen.version} · evidence observed {shortDate(screen.observed_at)}</span>
@@ -53,7 +56,7 @@ export function Company() {
             {check.label} <span className={'status ' + check.status}>{capitalize(check.status)}</span>
           </li>)}</ul>
         </details>)}
-      </article>) : <p>There are no screening records.</p>}
+      </article>) : !company.rescue?.length && <p>There are no screening records.</p>}
     </section>
     <section>
       <h2>Outreach history</h2>

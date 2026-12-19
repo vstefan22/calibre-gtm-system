@@ -2,6 +2,7 @@ import { Checkbox, FormControlLabel, MenuItem, Stack, TableCell, TableRow, TextF
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { messageFor, request } from '../../shared/http'
+import { RescueQueue } from './Rescue'
 import type { Page } from '../../shared/types'
 import { DataTable, EmptyRow, LoadError, Loading, Pagination, shortDate } from '../../shared/ui'
 
@@ -13,12 +14,14 @@ type ScreeningData = {
 
 export function Screening() {
   const [params, setParams] = useSearchParams()
+  const rescue = params.get('offer') === 'rescue' && params.get('history') !== '1'
   const data = useQuery({queryKey: ['screening', params.toString()],
     queryFn: () => request<ScreeningData>('/api/screening/?' + params.toString()), placeholderData: keepPreviousData})
   function edit(name: string, value: string) {
     setParams(previous => {
       const next = new URLSearchParams(previous)
-      next.delete('page')
+      if (name !== 'candidate') next.delete('page')
+      if (name === 'offer' || name === 'queue') next.delete('candidate')
       next.set(name, value)
       return next
     }, {replace: true})
@@ -34,12 +37,13 @@ export function Screening() {
           <MenuItem value="">All offers</MenuItem>
           {Object.entries(data.data.offers).map(([value, name]) => <MenuItem value={value} key={value}>{name}</MenuItem>)}
         </TextField>
-        <TextField select label="Screening result" value={params.get('result') ?? 'fail'} onChange={event => edit('result', event.target.value)} sx={{minWidth: 175}}>
+        {!rescue && <TextField select label="Screening result" value={params.get('result') ?? 'fail'} onChange={event => edit('result', event.target.value)} sx={{minWidth: 175}}>
           <MenuItem value="">All results</MenuItem>
           {Object.entries(data.data.results).map(([value, name]) => <MenuItem value={value} key={value}>{name}</MenuItem>)}
-        </TextField>
+        </TextField>}
       </>}
     </Stack>
+    {rescue ? <RescueQueue params={params} edit={edit}/> : <>
     {data.error && <LoadError error={messageFor(data.error, 'Could not load screening results.')} retry={() => void data.refetch()}/>}
     {data.data ? <div aria-busy={data.isFetching}>
       <DataTable columns={['Company', 'Observed', 'Offer decisions', 'Source']}>
@@ -55,5 +59,6 @@ export function Screening() {
       </DataTable>
       {data.data.page.pages > 1 && <Pagination page={data.data.page}/>}
     </div> : !data.error && <Loading/>}
+    </>}
   </>
 }

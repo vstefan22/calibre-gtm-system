@@ -261,3 +261,62 @@ for the configured account before enabling regular metered searches.
 [Web search](https://developers.openai.com/api/docs/guides/tools-web-search) ·
 [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) ·
 [API pricing](https://developers.openai.com/api/docs/pricing)
+
+## Software Rescue preview
+
+Apply migrations and run one offline discovery cycle against PostgreSQL.
+
+```sh
+./.venv/bin/python manage.py migrate
+./.venv/bin/python manage.py runworker --rescue
+```
+
+Open [Software Rescue screening](http://127.0.0.1:8000/screening/?offer=rescue)
+in the local preview. The fixture run produces a qualified example and
+candidates awaiting evidence. Use **View evidence** to inspect the original
+links and qualification history. **Import verified evidence** accepts the same
+JSON as `manage.py rescue_sources --evidence CANDIDATE FILE` and the authenticated
+`POST /api/rescue/CANDIDATE/` endpoint. Imports can supply partial updates.
+For example, this adds one verified finding. Use the same normalized failure
+phrase for independently verified reports of the same defect.
+
+```json
+{
+  "reports": [{
+    "source": "vendor-community",
+    "external_id": "thread-231-comment-17",
+    "author": "community:customer-27",
+    "url": "https://support.rescue-studio.example/thread/231",
+    "published": "2026-12-18",
+    "kind": "issue",
+    "excerpt": "Payment completes but my order disappears.",
+    "technical": true,
+    "failure": "checkout drops paid orders",
+    "consequence": "Customers cannot retrieve orders they paid for."
+  }]
+}
+```
+
+The remaining accepted fields are `product_url`, `publisher`, `buyer`, `active`,
+`commercial`, `shopify`, `active_users`, `engineering` and `fixes`. Publisher,
+buyer, activity, and commercial evidence include `source` and `evidence`.
+Publisher evidence also includes `name`, `domain`, `country`, `independent`,
+and either `employees` or `small_founder_led`. Buyer evidence includes `name`
+and `role` (Founder, CTO, or Product lead). Commercial evidence requires a
+`kind` of `paying_customers`, `paid_transactions`, or `paid_contract`.
+Fix records include `failure`, `source`, and a verified `released` date when
+available. Discovery snippets stay separate from these verified facts.
+
+For an approved read-only pilot, configure `CALIBRE_RESCUE_DISCOVERY=live`
+and dedicated free-only provider credentials in `CALIBRE_RESCUE_BRAVE_KEY`
+and `CALIBRE_RESCUE_TAVILY_KEY`. Set Brave additional spend to zero and
+disable auto-reload. Keep Tavily on its free plan with paid overages off.
+Use `manage.py rescue_sources --benchmark` for the matched benchmark and
+`manage.py runworker --rescue --loop` for daily discovery. Search providers
+surface discovery links. Operators or approved evidence pipelines verify
+the original customer reports and publisher facts before importing them.
+Use `manage.py rescue_sources --catalog ios FILE` or
+`manage.py rescue_sources --catalog android FILE` with an extracted snapshot
+or a shortlisted copy. Route B stays inactive until reliable automated
+six-month coverage is established. The Rescue worker creates no
+enrollments, tasks, or outbound messages.

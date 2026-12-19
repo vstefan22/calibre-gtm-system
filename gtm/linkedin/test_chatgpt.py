@@ -49,8 +49,8 @@ class ChatGPTConnectionTests(TestCase):
         self.client = APIClient(HTTP_HOST="127.0.0.1:8000")
         self.client.force_login(self.owner)
 
-    def start_oauth(self):
-        response = self.client.post(URL, {"action": "connect"}, format="json")
+    def start_oauth(self, surface="linkedin"):
+        response = self.client.post(URL, {"action": "connect", "surface": surface}, format="json")
         self.assertEqual(response.status_code, 200)
         request = urlsplit(response.json()["authorization_url"])
         fields = {key: values[0] for key, values in parse_qs(request.query).items()}
@@ -59,8 +59,8 @@ class ChatGPTConnectionTests(TestCase):
         self.assertEqual(fields["redirect_uri"], chatgpt.origin() + CALLBACK)
         return fields
 
-    def sign_in(self):
-        auth = self.start_oauth()
+    def sign_in(self, surface="linkedin"):
+        auth = self.start_oauth(surface)
         self.assertEqual(auth["client_id"], "dynamic_agent_client")
         signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         token = jwt.encode({"iss": chatgpt.ISSUER, "aud": ISSUED, "sub": "verified-owner",
@@ -72,7 +72,7 @@ class ChatGPTConnectionTests(TestCase):
             jwt.PyJWKClient, "get_signing_key_from_jwt", return_value=SimpleNamespace(key=signing_key.public_key())
         ):
             response = self.client.get(CALLBACK, {"state": auth["state"], "code": "fixture-code", "client_id": ISSUED})
-        self.assertEqual(response.url, "/linkedin/?chatgpt=connected")
+        self.assertEqual(response.url, f"/{surface}/?chatgpt=connected")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
         params = parse_qs(exchange.call_args.kwargs["data"].decode())
         self.assertEqual(params["client_id"], [ISSUED])
@@ -115,6 +115,19 @@ class ChatGPTConnectionTests(TestCase):
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(self.client.post(URL, {"action": "disconnect"}, format="json").status_code, 204)
         self.assertFalse(path.exists())
+
+    def test_blog_oauth_shares_account_and_keeps_module_authorizations_separate(self):
+        self.sign_in("blog")
+        self.assertTrue(self.client.get(URL).json()["connected"])
+        self.assertFalse(self.client.get(URL, {"surface": "blog"}).json()["enabled"])
+        with patch.object(chatgpt, "request_json", return_value=CATALOG):
+            response = self.client.post(URL, {"action": "enable", "surface": "blog",
+                                             "subscription_only": True}, format="json")
+        self.assertEqual(response.status_code, 204, response.content)
+        self.assertEqual(chatgpt.access_token(self.owner, enabled=True, surface="blog"), "fixture-oauth-access")
+        self.assertFalse(self.client.get(URL).json()["enabled"])
+        with self.assertRaises(ProviderBlocked):
+            chatgpt.access_token(self.owner, enabled=True)
 
     def test_refresh_rotates_credentials_and_preserves_credit_gate(self):
         self.enable()
