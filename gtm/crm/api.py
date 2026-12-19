@@ -1,4 +1,4 @@
-from uuid import UUID, uuid5
+from uuid import uuid5
 
 from django.contrib.postgres.search import SearchQuery, SearchVector
 from django.core.exceptions import ValidationError
@@ -26,6 +26,7 @@ from .forms import ActionForm, ActivityForm, CampaignForm, DealActionForm, DealF
 from .importer import import_snapshot
 from .metrics import last_milestone, metrics
 from .models import Activity, Campaign, Deal, Experiment, ImportRow, Prospect
+from .offers import qualification_criteria
 from .roles import ROLE_OPTIONS, filter_role
 from .staging import apply_stage, schedule_stage, snapshot_apollo
 
@@ -258,7 +259,7 @@ class DealAPI(CRMView):
                 if (experiment and not experiment.campaigns.filter(pk=getattr(target_campaign, "pk", None)).exists()
                         and ("experiment" in form.validated_data or "campaign_ref" in form.validated_data)):
                     if "experiment" in form.validated_data:
-                        raise ValidationError("Choose an experiment configured for the opportunity’s campaign.")
+                        raise ValidationError("Choose an experiment configured for the opportunity’s offer.")
                     form.validated_data["experiment"] = None
                 form.save()
                 detail = ", ".join(sorted(form.validated_data))
@@ -339,11 +340,11 @@ class CatalogAPI(CRMView):
 class CampaignsAPI(CRMView):
     def get(self, request):
         active, replies, deals = campaign_counts()
-        rows = CampaignForm(Campaign.objects.order_by("name"), many=True).data
-        for row in rows:
-            campaign_id = UUID(row["id"])
-            row.update(active_companies=active.get(campaign_id, 0), replies=replies.get(campaign_id, 0),
-                       open_opportunities=deals.get(campaign_id, 0))
+        offers = list(Campaign.objects.order_by("name"))
+        rows = CampaignForm(offers, many=True).data
+        for offer, row in zip(offers, rows, strict=True):
+            row.update(active_companies=active.get(offer.pk, 0), replies=replies.get(offer.pk, 0),
+                       open_opportunities=deals.get(offer.pk, 0), criteria=qualification_criteria(offer.built_in_offer))
         return Response(rows)
 
     @transaction.atomic
@@ -391,7 +392,7 @@ class ApolloImportAPI(CRMView):
             request.data.get("campaign", ""),
         )
         if campaign and not Campaign.objects.filter(name=campaign, status=Campaign.Status.ACTIVE).exists():
-            raise ValidationError("Select an Active campaign from the CRM catalog.")
+            raise ValidationError("Select an Active offer from the CRM catalog.")
         payload = snapshot_apollo(
             csv_text, request.data.get("snapshot"), request.data.get("mapping"),
             has_header=request.data.get("has_header") is not False, campaign=campaign,

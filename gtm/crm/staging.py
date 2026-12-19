@@ -71,7 +71,7 @@ def apply_stage(payload, at, actor):
         name__in=names, status=Campaign.Status.ACTIVE,
     ).order_by("pk").values_list("name", flat=True))
     if active != names:
-        raise ValueError("The selected campaign must be Active to apply this staged import.")
+        raise ValueError("The selected offer must be Active to apply this staged import.")
     result = import_snapshot(payload, apply=True)
     if not result.get("replay"):
         rows = ImportRow.objects.filter(

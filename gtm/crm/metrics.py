@@ -179,7 +179,7 @@ def metrics(at, filters):
             "wins": sum(d.stage == "Closed Won" and in_range(d.decision_date) for d in subset) if available else None,
         }
 
-    for code, name, key, grouping in (("E", "Campaign", "campaign", True), ("F", "Message variant", "variant", False),
+    for code, name, key, grouping in (("E", "Offer", "campaign", True), ("F", "Message variant", "variant", False),
                                       ("G", "Channel", "channel", False), ("H", "Buyer role", "buyer_role", True)):
         def raw(obj):
             if key == "campaign":

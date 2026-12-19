@@ -30,22 +30,22 @@ def dial_context(item, scope, mode, at, *, allocate=False, override=""):
     attributed = message_attribution(item.message_id).get("campaign_ref_id")
     current = prospect.campaign_ref_id if prospect else None
     if current and attributed and attributed != current:
-        raise DialerError("The contact and outreach message have conflicting campaign mappings.")
+        raise DialerError("The contact and outreach message have conflicting offer mappings.")
     campaign = Campaign.objects.filter(pk=current or attributed).first()
     script = current_script(scope, campaign, mode)
     if script is None:
         if mode != "simulation":
-            raise DialerError("Map this task to a campaign with an approved call script.")
+            raise DialerError("Map this task to an offer with an approved call script.")
         script = CallScript(version="synthetic-v1", opener=PREVIEW_OPENER, script=PREVIEW_SCRIPT)
     if mode != "simulation" and campaign.status != Campaign.Status.ACTIVE:
-        raise DialerError("The mapped call campaign is not active.")
+        raise DialerError("The mapped call offer is not active.")
     assignment = None
     experiment = script.experiment
     if experiment:
         if allocate:
             experiment = Experiment.objects.select_for_update().get(pk=experiment.pk)
         if not experiment.dialer_only or not experiment.campaigns.filter(pk=campaign.pk).exists():
-            raise DialerError("The opener experiment is not assigned to this campaign.")
+            raise DialerError("The opener experiment is not assigned to this offer.")
         assignment = CopyAssignment.objects.filter(company=company, experiment=experiment).first()
         day = at.date()
         eligible = (experiment.status == Experiment.Status.ACTIVE and not experiment.historical_reference

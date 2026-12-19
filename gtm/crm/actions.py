@@ -377,7 +377,7 @@ def edit_prospect(pk, changes, key, at, actor, *, connection_sent=False):
         new_campaign_id = getattr(campaign, "pk", None) if "campaign_ref" in changes else prospect.campaign_ref_id
         experiment_changed = explicit_experiment and getattr(experiment, "pk", None) != prospect.experiment_id
         if experiment_changed and experiment and not experiment.campaigns.filter(pk=new_campaign_id).exists():
-            raise ValidationError("Choose an experiment configured for the lead’s campaign.")
+            raise ValidationError("Choose an experiment configured for the lead’s offer.")
         if experiment_changed:
             prospect.test_group = ""
         for field, value in changes.items():

@@ -414,3 +414,30 @@ discovery inputs and do not count as verified reports. Route B remains
 disabled. The next executable step is the read-only 50-search-per-provider
 benchmark with vetted source evidence, then report measured yield against
 the ten-per-day target. [Setup and evidence import](../README.md#software-rescue-preview)
+
+## Local work database and Today quota
+
+Switched the local port-8000 workspace to `calibre_gtm_work` and restored
+the current clock. Preserved the demo in `calibre_gtm_preview`. Today now
+shows the task-based quota without repeating the fixed 50-call target in the
+activity summary. Verified that the work instance has an empty CRM and queue
+with zero quota values through the authenticated API. All 11 workspace API
+tests passed on PostgreSQL, along with frontend lint, tests, and build.
+The next operating step is to add or preview-import the first work leads.
+
+## CRM Offers catalog
+
+Renamed the CRM tab and operator labels to Offers. Migration
+`crm.0015_seed_builtin_offers` adds the five built-in offers in preparation
+and links existing name matches in place. The tab shows qualification
+criteria for each built-in offer, including the current Software Rescue
+rules and the disabled historical route. CRM assignment, attribution and
+opener history retain their existing record identities. Existing browser
+links and API routes continue to resolve.
+
+The 53 targeted PostgreSQL tests passed, along with frontend lint, all
+six frontend tests, TypeScript, the build and migration drift checking.
+Applied the migration to the local work database and verified the five
+offers, criteria and dropdown options through authenticated HTTP. The next
+operator step is to open CRM → Offers and select an offer on the first
+work lead.

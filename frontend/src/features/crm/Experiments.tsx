@@ -19,7 +19,7 @@ export function Experiments() {
     <Button onClick={() => setId('new')} sx={{mb:2}}>New experiment</Button>
     <Filters names={['q','campaign','status']} experimentStatuses/>
     {!data.data ? <QueryStatus error={data.error} retry={() => void data.refetch()}/> : <>
-      <DataTable columns={['Experiment','Campaigns','Hypothesis','Primary metric','Status']}>
+      <DataTable columns={['Experiment','Offers','Hypothesis','Primary metric','Status']}>
         {data.data.rows.length ? data.data.rows.map(experiment => <TableRow key={experiment.id}>
           <TableCell><Button variant="text" onClick={() => setId(experiment.id)}>{experiment.code}</Button></TableCell>
           <TableCell>{display(experiment.eligible_campaigns.join(', '))}</TableCell>
@@ -97,8 +97,8 @@ function ExperimentEditor({experiment, pending, save}: {
       onChange={(_, checked) => setDialerOnly(checked)}/>}/>
     <Autocomplete multiple options={choices} value={selected} onChange={(_, value) => setSelected(value)}
       disabled={!catalog.data || pending} filterSelectedOptions
-      renderInput={params => <TextField {...params} label="Eligible campaigns" required={!selected.length} error={Boolean(catalog.error)}
-        helperText={catalog.error ? 'Could not load campaign choices.' : undefined}/>}/>
+      renderInput={params => <TextField {...params} label="Eligible offers" required={!selected.length} error={Boolean(catalog.error)}
+        helperText={catalog.error ? 'Could not load offer choices.' : undefined}/>}/>
     <TextField select label="Primary metric" required value={metric}
       disabled={!catalog.data || pending} onChange={event => setMetric(event.target.value)}
       slotProps={{inputLabel: {shrink: true}, select: {displayEmpty: true}}}>

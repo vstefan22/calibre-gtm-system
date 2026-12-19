@@ -390,7 +390,7 @@ def import_record(gid, workbook, raw, occurrences):
 
 def catalog_label(value):
     if not isinstance(value, str) or not value.strip() or len(value) > 180 or value.lstrip().startswith("="):
-        raise ValueError("Campaign and experiment references need a name of at most 180 characters.")
+        raise ValueError("Offer and experiment references need a name of at most 180 characters.")
     return value
 
 

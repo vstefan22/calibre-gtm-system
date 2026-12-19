@@ -77,8 +77,8 @@ export type Opener = {
 }
 export const openerQuery = (campaign: string) => queryOptions({
   queryKey: [...dialerKey, 'opener', campaign],
-  queryFn: ({signal}) => request<Opener>(base + 'campaigns/' + campaign + '/opener/', {signal}),
+  queryFn: ({signal}) => request<Opener>(base + 'offers/' + campaign + '/opener/', {signal}),
 })
 
 export const saveOpener = (campaign: string, values: Pick<Opener, 'version' | 'opener' | 'script' | 'experiment'>) =>
-  request<Opener, typeof values>(base + 'campaigns/' + campaign + '/opener/', {method: 'POST', data: values})
+  request<Opener, typeof values>(base + 'offers/' + campaign + '/opener/', {method: 'POST', data: values})

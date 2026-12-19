@@ -121,9 +121,9 @@ connects. After saving the outcome, **Next prospect** shows the buyer and compan
 with a **Dial** button. The test WAV is a tone with labeled synthetic transcript
 and coaching fixtures.
 
-Open **CRM**, **Campaigns**, and **Edit opener** to edit the campaign’s opener
+Open **CRM**, **Offers**, and **Edit opener** to edit the offer’s opener
 and optionally link a test. In **Tests/Experiments**, select **Call opener test**
-and enter Opener A and Opener B for the campaigns it covers.
+and enter Opener A and Opener B for the offers it covers.
 
 Run these in separate terminals with the same preview environment.
 

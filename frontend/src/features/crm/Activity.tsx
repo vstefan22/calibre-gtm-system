@@ -15,7 +15,7 @@ export function Activity() {
   return <>
     <Filters names={['q','start','end','company','person','role','channel','type','response','campaign','experiment','group','source','sync']}/>
     {!records.data ? <QueryStatus error={records.error} retry={() => void records.refetch()}/> : <>
-      <DataTable columns={['Date','Company','Contact','Campaign','Experiment','Channel','Activity','Response','Source','Sync']}>
+      <DataTable columns={['Date','Company','Contact','Offer','Experiment','Channel','Activity','Response','Source','Sync']}>
         {records.data.rows.length ? records.data.rows.map(record => <TableRow key={record.id}>
           <TableCell>{display(record.date)}</TableCell><TableCell>{display(record.company_label)}</TableCell>
           <TableCell>{display(record.contact_name)}</TableCell><TableCell>{display(record.campaign)}</TableCell>

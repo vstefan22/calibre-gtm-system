@@ -36,11 +36,11 @@ def update_opener(campaign_id, scope, data):
     if current and (current.opener, current.script, current.experiment_id) == (data["opener"], data["script"], experiment_id):
         return opener_settings(campaign, scope)
     if data["version"] != (current.version if current else None):
-        raise DialerError("This opener changed. Reload the campaign before saving.")
+        raise DialerError("This opener changed. Reload the offer before saving.")
     if experiment_id:
         experiment = Experiment.objects.select_for_update().filter(pk=experiment_id, dialer_only=True, historical_reference=False).first()
         if not experiment or not experiment.campaigns.filter(pk=campaign.pk).exists():
-            raise DialerError("Choose a call opener test configured for this campaign.")
+            raise DialerError("Choose a call opener test configured for this offer.")
     if current and current.preview_only:
         CallScript.objects.filter(pk=current.pk).update(enabled=False)
     CallScript.objects.create(

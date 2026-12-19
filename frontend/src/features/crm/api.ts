@@ -21,7 +21,7 @@ export function crmList<T>(path: string, search: string) {
 }
 
 export const catalogQuery = crmQuery<Catalog>('catalog/')
-export const campaignsQuery = crmQuery<CampaignCounts[]>('campaigns/')
+export const offersQuery = crmQuery<CampaignCounts[]>('offers/')
 
 export function useCrmWrite<T = Record<string, unknown>>() {
   const client = useQueryClient()

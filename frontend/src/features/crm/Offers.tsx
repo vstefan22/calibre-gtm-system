@@ -1,21 +1,21 @@
-import { Button, MenuItem, Stack, TableCell, TableRow, TextField } from '@mui/material'
+import { Box, Button, MenuItem, Stack, TableCell, TableRow, TextField } from '@mui/material'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { OpenerEditor } from '../dialer/OpenerEditor'
 import { DataTable, EmptyRow } from '../../shared/ui'
-import { campaignsQuery, useCrmWrite } from './api'
+import { offersQuery, useCrmWrite } from './api'
 import { campaignStatuses } from './types'
 import type { Campaign, CampaignCounts } from './types'
 import { QueryStatus, RecordDrawer, WriteMessage } from './ui'
 
-const headings = ['Campaign', 'Status', 'Active companies', 'Replies', 'Open Opportunities', 'Call opener']
+const headings = ['Offer', 'Qualification criteria', 'Status', 'Active companies', 'Replies', 'Open Opportunities', 'Call opener']
 
 function StatusOptions() {
   return Object.entries(campaignStatuses).map(([value, name]) => <MenuItem key={value} value={value}>{name}</MenuItem>)
 }
 
-function CampaignRow({ campaign, editOpener }: { campaign: CampaignCounts; editOpener: () => void }) {
+function OfferRow({ campaign, editOpener }: { campaign: CampaignCounts; editOpener: () => void }) {
   const client = useQueryClient()
   const write = useCrmWrite<Campaign>()
   const filter = new URLSearchParams({campaign: campaign.name}).toString()
@@ -24,13 +24,18 @@ function CampaignRow({ campaign, editOpener }: { campaign: CampaignCounts; editO
     { count: campaign.replies, to: `/crm/activity/?${filter}&replies=1`, name: 'replies' },
     { count: campaign.open_opportunities, to: `/crm/opportunities/?${filter}&open=1`, name: 'open opportunities' },
   ]
-  return <TableRow>
-    <TableCell component="th" scope="row">{campaign.name}</TableCell>
+  return <TableRow sx={{"& > td, & > th": {verticalAlign: "top"}}}>
+    <TableCell component="th" scope="row" sx={{fontWeight: 600, minWidth: '11rem'}}>{campaign.name}</TableCell>
+    <TableCell sx={{minWidth: '20rem', maxWidth: '40ch'}}>
+      {campaign.criteria.length ? <Box component="ul" sx={{m: 0, pl: 2.5, '& li + li': {mt: .5}}}>
+        {campaign.criteria.map(criterion => <li key={criterion}>{criterion}</li>)}
+      </Box> : 'No built-in screening criteria'}
+    </TableCell>
     <TableCell>
       <TextField select size="small" value={campaign.status}
         label={`Status for ${campaign.name}`} disabled={write.isPending}
-        onChange={event => write.mutate({path: `campaigns/${campaign.id}/`, data: {status: event.target.value}}, {
-          onSuccess: saved => client.setQueryData(campaignsQuery.queryKey, rows =>
+        onChange={event => write.mutate({path: `offers/${campaign.id}/`, data: {status: event.target.value}}, {
+          onSuccess: saved => client.setQueryData(offersQuery.queryKey, rows =>
             rows?.map(row => row.id === saved.id ? {...row, status: saved.status} : row)),
         })}>
         {StatusOptions()}
@@ -44,8 +49,8 @@ function CampaignRow({ campaign, editOpener }: { campaign: CampaignCounts; editO
   </TableRow>
 }
 
-export function Campaigns() {
-  const campaigns = useQuery(campaignsQuery)
+export function Offers() {
+  const campaigns = useQuery(offersQuery)
   const [params, setParams] = useSearchParams()
   const opener = params.get('opener')
   function editOpener(id?: string) {
@@ -57,23 +62,23 @@ export function Campaigns() {
   const [creating, setCreating] = useState(false)
   const write = useCrmWrite<Campaign>()
   return <>
-    <Button onClick={() => {write.reset(); setCreating(true)}} sx={{mb: 2}}>New campaign</Button>
+    <Button onClick={() => {write.reset(); setCreating(true)}} sx={{mb: 2}}>New offer</Button>
     {!campaigns.data ? <QueryStatus error={campaigns.error} retry={() => void campaigns.refetch()}/> :
       <DataTable columns={headings}>
-        {campaigns.data.length ? campaigns.data.map(campaign => <CampaignRow key={campaign.id} campaign={campaign} editOpener={() => editOpener(campaign.id)}/>) :
-          <EmptyRow columns={headings.length}>Create a campaign to organize CRM records.</EmptyRow>}
+        {campaigns.data.length ? campaigns.data.map(campaign => <OfferRow key={campaign.id} campaign={campaign} editOpener={() => editOpener(campaign.id)}/>) :
+          <EmptyRow columns={headings.length}>No offers are available.</EmptyRow>}
       </DataTable>}
     {opener && <OpenerEditor key={opener} id={opener} close={() => editOpener()}/>}
-    {creating && <RecordDrawer label="New campaign" close={() => setCreating(false)}>
+    {creating && <RecordDrawer label="New offer" close={() => setCreating(false)}>
       <Stack component="form" gap={2} onSubmit={event => {
         event.preventDefault()
         const fields = new FormData(event.currentTarget)
-        write.mutate({path: 'campaigns/', data: {name: fields.get('name'), status: fields.get('status')}},
+        write.mutate({path: 'offers/', data: {name: fields.get('name'), status: fields.get('status')}},
           {onSuccess: () => setCreating(false)})
       }}>
-        <TextField name="name" label="Campaign name" required autoFocus slotProps={{htmlInput: {maxLength: 180}}}/>
+        <TextField name="name" label="Offer name" required autoFocus slotProps={{htmlInput: {maxLength: 180}}}/>
         <TextField select name="status" label="Status" defaultValue="in_preparation">{StatusOptions()}</TextField>
-        <Button type="submit" disabled={write.isPending}>Create campaign</Button>
+        <Button type="submit" disabled={write.isPending}>Create offer</Button>
         <WriteMessage error={write.error}/>
       </Stack>
     </RecordDrawer>}

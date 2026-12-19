@@ -3,7 +3,7 @@ from urllib.parse import urlsplit
 from django.db import models
 from django.db.models.functions import Lower
 
-from gtm.models import Record
+from gtm.models import Offer, Record
 
 
 class Campaign(Record):
@@ -14,6 +14,7 @@ class Campaign(Record):
         COMPLETED = "completed", "Completed"
 
     name = models.CharField(max_length=180, unique=True)
+    built_in_offer = models.CharField(max_length=12, choices=Offer.choices, null=True, unique=True, editable=False)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PREPARATION)
 
     class Meta:

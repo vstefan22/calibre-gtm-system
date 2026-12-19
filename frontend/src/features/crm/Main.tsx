@@ -54,7 +54,7 @@ export function Main() {
     } as const
   }
   const columns = ['Select', 'Company', 'Contact', sortable('Status', 'status'), sortable('Next Action', 'next_action'),
-    sortable('Next Action Date', 'next_action_date'), sortable('Date Added', 'date_added'), 'Entry source', 'Campaign',
+    sortable('Next Action Date', 'next_action_date'), sortable('Date Added', 'date_added'), 'Entry source', 'Offer',
     'Role', 'Country', 'Experiment', 'LinkedIn Status', 'Last Note', 'Actions']
   function open(id: string, addNote = false) {
     const next = new URLSearchParams(params)
@@ -93,7 +93,7 @@ export function Main() {
           <EditableCell id={p.id} field="next_action" label="next action" value={p.next_action} options={catalog?.next_actions ?? []}/>
           <EditableCell id={p.id} field="next_action_date" label="next action date" value={p.next_action_date}/>
           <TableCell>{display(p.date_added)}</TableCell><TableCell>{p.from_company_intake ? 'Company intake' : '—'}</TableCell>
-          <EditableCell id={p.id} field="campaign" label="campaign" value={p.campaign}
+          <EditableCell id={p.id} field="campaign" label="offer" value={p.campaign}
             options={catalog?.campaigns.filter(campaign => ['active', 'in_preparation'].includes(campaign.status)).map(campaign => campaign.name) ?? []}/>
           <EditableCell id={p.id} field="buyer_role" label="role" value={p.role_option || 'Other'} options={catalog?.roles ?? []}/>
           <EditableCell id={p.id} field="country" label="country" value={p.country_option} options={catalog?.countries ?? []}/>

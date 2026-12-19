@@ -1,7 +1,7 @@
 import { Box, Tab, Tabs, Typography } from '@mui/material'
-import { Link, Navigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
 import { Activity } from './Activity'
-import { Campaigns } from './Campaigns'
+import { Offers } from './Offers'
 import { Experiments } from './Experiments'
 import { Main } from './Main'
 import { Metrics } from './Metrics'
@@ -9,12 +9,14 @@ import { Variants } from './Variants'
 import { Opportunities } from './Opportunities'
 
 const tabs = [
-  ['main','Main CRM',Main],['campaigns','Campaigns',Campaigns],['metrics','Metrics Sheet',Metrics],['experiments','Tests/Experiments',Experiments],
+  ['main','Main CRM',Main],['offers','Offers',Offers],['metrics','Metrics Sheet',Metrics],['experiments','Tests/Experiments',Experiments],
   ['activity','Activity Log',Activity],['opportunities','Opportunities',Opportunities],['variants','Message variants',Variants],
 ] as const
 
 export function CRM() {
   const {section} = useParams()
+  const {search} = useLocation()
+  if (section === 'campaigns') return <Navigate to={'/crm/offers/' + search} replace/>
   const selected = tabs.find(([key])=>key===section)
   if (!selected) return <Navigate to="/crm/main/" replace/>
   const [key,label,Screen] = selected

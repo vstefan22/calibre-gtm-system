@@ -7,7 +7,7 @@ import { TableCell, TableRow } from '@mui/material'
 import { CatalogSelect } from './CatalogSelect'
 import type { Fields, Value } from './types'
 
-export const title = (field: string) => field.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
+export const title = (field: string) => field.replace(/campaigns?/g, term => term === 'campaigns' ? 'offers' : 'offer').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase())
 export const display = (value: Value | undefined) => value === null || value === undefined || value === '' ? '—' : String(value)
 
 export function Filters({ names, prospectStatuses = false, experimentStatuses = false, automatic = false }: {

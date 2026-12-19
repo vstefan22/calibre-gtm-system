@@ -91,7 +91,7 @@ function QueueSummary({ summary }: { summary: Summary }) {
     </section>}
     <dl className="summary" aria-live="polite">
     <div><dt>Calls in queue</dt><dd>{summary.queued}</dd></div>
-    <div><dt>Calls logged today</dt><dd>{summary.completed} <small>/ {summary.target} target</small></dd></div>
+    <div><dt>Calls logged today</dt><dd>{summary.completed}</dd></div>
     <div><dt>Held tasks</dt><dd>{summary.held}</dd></div>
   </dl></>
 }

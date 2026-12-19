@@ -54,7 +54,7 @@ def assign_message_variant(prospect_id, data, actor, at):
         if variant and (
             variant.channel != channel or (variant.campaign_id and variant.campaign_id != prospect.campaign_ref_id)
         ):
-            raise serializers.ValidationError("Choose a variant for this channel and lead campaign.")
+            raise serializers.ValidationError("Choose a variant for this channel and lead offer.")
         previous = prospect.message_assignments.filter(channel=channel).select_related("variant").first()
         if variant_id != (previous.variant_id if previous else None):
             ProspectVariant.objects.update_or_create(

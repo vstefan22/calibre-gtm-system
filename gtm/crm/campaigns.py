@@ -12,14 +12,14 @@ CLOSED_STAGES = ("Closed Won", "Closed Lost")
 def active_campaign(campaign_id):
     campaign = Campaign.objects.select_for_update(no_key=True).get(pk=campaign_id)
     if campaign.status != Campaign.Status.ACTIVE:
-        raise ValidationError(f'Campaign "{campaign.name}" must be Active for new assignments.')
+        raise ValidationError(f'Offer "{campaign.name}" must be Active for new assignments.')
     return campaign
 
 
 def planning_campaign(campaign_id):
     campaign = Campaign.objects.select_for_update(no_key=True).get(pk=campaign_id)
     if campaign.status not in {Campaign.Status.ACTIVE, Campaign.Status.PREPARATION}:
-        raise ValidationError(f'Campaign "{campaign.name}" must be Active or In preparation for assignment.')
+        raise ValidationError(f'Offer "{campaign.name}" must be Active or In preparation for assignment.')
     return campaign
 
 

@@ -20,7 +20,7 @@ export function Variants() {
       <Button onClick={() => setCreating(true)}>New message variant</Button>
       <Button component={Link} to="/crm/main/" variant="outlined">Open leads to assign variants</Button>
     </Stack>
-    {data.data ? <DataTable columns={['Variant', 'Channel', 'Campaign', 'Assigned leads', 'Logged touches', 'Linked replies']}>
+    {data.data ? <DataTable columns={['Variant', 'Channel', 'Offer', 'Assigned leads', 'Logged touches', 'Linked replies']}>
       {data.data.length ? data.data.map(item => <TableRow key={item.id}>
         <TableCell><details><summary>{item.name}</summary><p style={{whiteSpace: 'pre-wrap'}}>{item.copy}</p></details></TableCell>
         <TableCell>{item.channel}</TableCell><TableCell>{display(item.campaign)}</TableCell>

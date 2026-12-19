@@ -7,6 +7,7 @@ ACTIONS = ("token", "simulate", "hangup", "reconcile", "outcome", "record", "sto
            "retry-media", "delete-media", "reviewed-empty")
 urlpatterns = [
     path("", DeskAPI.as_view(), name="dialer-desk"),
+    path("offers/<uuid:campaign_id>/opener/", OpenerAPI.as_view(), name="dialer-offer-opener"),
     path("campaigns/<uuid:campaign_id>/opener/", OpenerAPI.as_view(), name="dialer-opener"),
     path("attempts/<uuid:attempt_id>/next/", NextProspectAPI.as_view(), name="dialer-next-prospect"),
     path("work/<uuid:item_id>/", WorkDialerAPI.as_view(), name="dialer-work"),

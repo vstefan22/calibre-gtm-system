@@ -9,7 +9,7 @@ from rest_framework.test import APIClient
 
 from gtm.fixtures import row
 from gtm.intake import import_batch
-from gtm.models import Company, Enrollment, Hold, Message, OutboxAction, SimulatedApolloUpdate, Suppression, TouchEvent, WorkItem
+from gtm.models import Company, Enrollment, Hold, Message, Offer, OutboxAction, SimulatedApolloUpdate, Suppression, TouchEvent, WorkItem
 from gtm.simulator import SimulatedApollo
 from gtm.worker import run_worker
 from gtm.workspace import action_key
@@ -442,6 +442,15 @@ class CampaignCatalogTests(CRMFixture):
         self.assertEqual(response.status_code, 201, response.data)
         return Campaign.objects.get(pk=response.data["id"])
 
+    def test_builtin_offers_are_listed_with_current_screening_criteria(self):
+        rows = {item["name"]: item for item in self.get("offers/")}
+        self.assertEqual(set(rows), set(Offer.labels))
+        self.assertTrue(all(item["criteria"] for item in rows.values()))
+        self.assertTrue(all(item["status"] == Campaign.Status.PREPARATION for item in rows.values()))
+        self.assertIn("90 days", " ".join(rows[Offer.RESCUE.label]["criteria"]))
+        self.assertIn("currently disabled", " ".join(rows[Offer.RESCUE.label]["criteria"]))
+        self.assertEqual(rows, {item["name"]: item for item in self.get("campaigns/")})
+
     def experiment_definition(self, *campaigns, **changes):
         return {
             "hypothesis": "Try a shorter opening", "variant_a": "A", "variant_b": "B",
@@ -708,9 +717,9 @@ class CampaignCatalogTests(CRMFixture):
     def test_historical_references_are_filterable_and_can_gain_a_definition(self):
         first = self.payload["tabs"][MAIN]
         first["rows"][0][first["headers"].index("Test")] = "HISTORICAL-TEST"
-        self.assertFalse(Campaign.objects.exists())
+        self.assertFalse(Campaign.objects.filter(built_in_offer__isnull=True).exists())
         import_snapshot(self.payload)
-        self.assertFalse(Campaign.objects.exists())
+        self.assertFalse(Campaign.objects.filter(built_in_offer__isnull=True).exists())
         prospect = self.upload()
         placeholder = prospect.experiment
         self.assertTrue(placeholder.historical_reference)

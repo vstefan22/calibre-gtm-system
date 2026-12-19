@@ -16,7 +16,7 @@ class CampaignForm(serializers.ModelSerializer):
 
     def validate_name(self, value):
         if Campaign.objects.filter(name__iexact=value).exists():
-            raise serializers.ValidationError("A campaign with this name already exists.")
+            raise serializers.ValidationError("An offer with this name already exists.")
         return value
 
 
@@ -174,7 +174,7 @@ class ExperimentForm(serializers.ModelSerializer):
 
     def validate_eligible_campaigns(self, campaigns):
         if len(campaigns) > 100:
-            raise serializers.ValidationError("Choose at most 100 campaigns.")
+            raise serializers.ValidationError("Choose at most 100 offers.")
         return campaigns
 
     def validate(self, data):
@@ -197,9 +197,9 @@ class ExperimentForm(serializers.ModelSerializer):
             ):
                 raise serializers.ValidationError("Create a new test to change the type of an assigned experiment.")
             if script_campaigns - {campaign.pk for campaign in campaigns}:
-                raise serializers.ValidationError("Remove this test from the campaign opener before unlinking its campaign.")
+                raise serializers.ValidationError("Remove this test from the offer opener before unlinking its offer.")
         if not campaigns:
-            missing["eligible_campaigns"] = "Choose at least one campaign."
+            missing["eligible_campaigns"] = "Choose at least one offer."
         if missing:
             raise serializers.ValidationError(missing)
         start = data.get("enrollment_start", getattr(self.instance, "enrollment_start", None))

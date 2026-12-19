@@ -10,7 +10,7 @@ export const campaignStatuses = {
 } as const
 export type CampaignStatus = keyof typeof campaignStatuses
 export type Campaign = { id: string; name: string; status: CampaignStatus }
-export type CampaignCounts = Campaign & { active_companies: number; replies: number; open_opportunities: number }
+export type CampaignCounts = Campaign & { criteria: string[]; active_companies: number; replies: number; open_opportunities: number }
 export type Catalog = {
   campaigns: Campaign[]; experiments: { id: string; code: string; campaigns: string[] }[]
   countries: string[]; roles: string[]; prospect_statuses: string[]

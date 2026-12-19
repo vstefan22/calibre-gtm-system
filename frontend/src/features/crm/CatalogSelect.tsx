@@ -25,10 +25,10 @@ export function CatalogSelect({ field, name = field, selected = '', assignment =
     experiment_status: (catalog.data?.experiment_statuses ?? []).map(status => ({value: status, label: status})),
     linkedin_status: (catalog.data?.linkedin_statuses ?? []).map(status => ({value: status, label: status})),
   }[field]
-  const label = {campaign: 'Campaign', experiment: 'Experiment', country: 'Country', role: 'Role', status: 'Status',
+  const label = {campaign: 'Offer', experiment: 'Experiment', country: 'Country', role: 'Role', status: 'Status',
     experiment_status: 'Status', linkedin_status: 'LinkedIn Status', next_action: 'Next action', stage: 'Stage'}[field]
   const emptyOptions = {
-    campaign: ['Unassigned', 'All campaigns'],
+    campaign: ['Unassigned', 'All offers'],
     experiment: ['Unassigned', 'All experiments'],
     country: ['Not specified', 'All countries'],
     role: ['Not specified', 'Any role'],

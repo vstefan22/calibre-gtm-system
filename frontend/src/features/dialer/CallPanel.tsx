@@ -214,7 +214,7 @@ export function CallPanel({ work, attemptId, operatorZone, close, onAdvance }: {
         {active && attempt?.state === 'connected' && <RecordingControls attempt={attempt} busy={busy} change={changes}/>}
         {!attempt && work && !details.data?.issue && <Stack direction="row" spacing={1}>
           <Button disabled={busy} onClick={() => void dial()}>{busy ? 'Preparing…' : 'Dial'}</Button>
-          {context.experiment_id && <TextField label="Reason to use the campaign opener" value={override}
+          {context.experiment_id && <TextField label="Reason to use the offer opener" value={override}
             onChange={event => setOverride(event.target.value)} inputProps={{maxLength: 200}}/>}
         </Stack>}
         {attempt?.wrap_up && !active && <WrapUp key={attempt.id} attempt={attempt} operatorZone={operatorZone}
@@ -239,7 +239,7 @@ export function CallPanel({ work, attemptId, operatorZone, close, onAdvance }: {
         </div>}
         <CallContext context={context}/>
         {mode === 'simulation' && context.campaign_id && !active && !busy && <Button variant="text" component={Link}
-          to={`/crm/campaigns/?opener=${context.campaign_id}`}>Edit campaign opener</Button>}
+          to={`/crm/offers/?opener=${context.campaign_id}`}>Edit offer opener</Button>}
         {attempt && !active && <MediaReview attempt={attempt} busy={busy} change={changes}/>}
       </>}
     </div>

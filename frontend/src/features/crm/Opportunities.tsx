@@ -28,7 +28,7 @@ export function Opportunities() {
   return <>
     <Filters names={['q','campaign','experiment','role','stage']}/>
     {!deals.data ? <QueryStatus error={deals.error} retry={() => void deals.refetch()}/> : <>
-      <DataTable columns={['Company','Campaign','Experiment','Stage','Champion','Economic buyer','Last milestone','Next action','Due','Proposed','Contracted','Cash collected']}>
+      <DataTable columns={['Company','Offer','Experiment','Stage','Champion','Economic buyer','Last milestone','Next action','Due','Proposed','Contracted','Cash collected']}>
         {deals.data.rows.length ? deals.data.rows.map(deal => <TableRow key={deal.id}>
           <TableCell><Button variant="text" onClick={() => select(deal.id)}>{deal.company_label}</Button></TableCell>
           {['campaign','test','stage','champion','economic_buyer','last_milestone','next_action','next_action_date','proposed_value','contracted_revenue','cash_collected'].map(field =>
