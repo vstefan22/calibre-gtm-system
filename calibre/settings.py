@@ -19,7 +19,7 @@ ROOT_URLCONF = "calibre.urls"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer", "gtm.networking", "gtm.blog",
-    "gtm.rescue",
+    "gtm.rescue", "gtm.saas",
 
 ]
 MIDDLEWARE = [
@@ -139,3 +139,14 @@ RESCUE_LIVE = os.getenv("CALIBRE_RESCUE_DISCOVERY", "fixture") == "live"
 RESCUE_BRAVE_KEY = os.getenv("CALIBRE_RESCUE_BRAVE_KEY", "")
 RESCUE_TAVILY_KEY = os.getenv("CALIBRE_RESCUE_TAVILY_KEY", "")
 RESCUE_HISTORY_SOURCES = frozenset(filter(None, os.getenv("CALIBRE_RESCUE_HISTORY_SOURCES", "").split(",")))
+
+# Live intake is opt-in and separate from outreach and every preview provider.
+SAAS_MODE = os.getenv("CALIBRE_SAAS_MODE", "simulation")
+SAAS_SCHEDULE = os.getenv("CALIBRE_SAAS_SCHEDULE") == "1"
+SAAS_APOLLO_KEY = os.getenv("CALIBRE_SAAS_APOLLO_KEY", "")
+SAAS_APOLLO_TENANT = os.getenv("CALIBRE_SAAS_APOLLO_TENANT", "")
+SAAS_APOLLO_DAILY_PAGES = int(os.getenv("CALIBRE_SAAS_APOLLO_DAILY_PAGES", "0"))
+SAAS_APOLLO_SALESFORCE_UID = os.getenv("CALIBRE_SAAS_APOLLO_SALESFORCE_UID", "")
+SAAS_APOLLO_MONDAY_UID = os.getenv("CALIBRE_SAAS_APOLLO_MONDAY_UID", "")
+SAAS_THEIRSTACK_KEYS = tuple(os.getenv(f"CALIBRE_SAAS_THEIRSTACK_KEY_{slot}", "") for slot in range(1, 5))
+SAAS_THEIRSTACK_CREDITS = tuple(int(os.getenv(f"CALIBRE_SAAS_THEIRSTACK_CREDITS_{slot}", "0")) for slot in range(1, 5))

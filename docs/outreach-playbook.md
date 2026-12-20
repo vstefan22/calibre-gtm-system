@@ -22,14 +22,14 @@ Store the original source, exact product or property, operator, date observed, a
 
 ### Free Fit Check and prebuilt SaaS
 
-| Step | Guide |
-|---|---|
-| **Source** | Use the saved Apollo company searches and named technology filters. Link the evidence to the canonical company and domain. BuiltWith, the official website, recent case studies and job posts can provide additional evidence when available. |
-| **Record what was verified** | Store company identity separately from tool detection. When Apollo is the only evidence for the tool, mark it as **Apollo-reported** and use conditional language. If a provider sees a named widget, record the widget as the evidence. Internal adoption, plan, seats, and spend remain separate fields. |
-| **Fit Check** | Require a named workflow that could be investigated for custom replacement and identify the person or role responsible for it. Record a company-specific spend indicator with its source, such as a documented paid plan, paid seat count or contract value. Confirm removable spend, dependencies, and renewal timing in discovery. |
-| **Prebuilt shortlist** | Require evidence that identifies the target SaaS product by name for the company and HQ in the four sourcing markets. Use the campaign to measure buying interest before building. An account can qualify for both offers. Apply the assignment rule in §4. |
+The Apollo company intake screens Free Fit Check before Prebuilt. Both searches use US, UK, Canadian and Australian headquarters and exclude companies on existing Apollo lists or in Calibre's screening and CRM history.
 
-BuiltWith’s free API reports technology categories and counts. Check named-technology coverage and lookup allowances before making a provider part of the production verification process. [BuiltWith Free API](https://api.builtwith.com/free-api) · [BuiltWith Domain API](https://api.builtwith.com/domain-api) · [Wappalyzer plans](https://www.wappalyzer.com/pricing/)
+| Offer | Automated qualification |
+|---|---|
+| **Free Fit Check** | Apollo finds Salesforce Sales Cloud, 51–500 employees and at least 50 people in the entire Sales department in the same search. TheirStack confirms Salesforce use. |
+| **Prebuilt shortlist** | Apollo finds Monday.com and 300–1,000 employees. TheirStack confirms Monday.com use. |
+
+Qualify ten new companies per offer per weekday. Save the first qualified opening offer before running the next offer. Qualified companies enter the CRM. Rejected and needs-more-info results stay in the company screening log. The screening worker never starts outreach. Confirm workflow, spend and switching constraints during sales discovery.
 
 ### Adobe Commerce migration
 
@@ -92,7 +92,7 @@ Record buyer, original notice, scope and direction, publication date, deadline, 
 ## 4. Assign the offer and build the buyer roster
 
 1. **Keep one opening offer per buying company.** Preserve previous assignments from CRM and Apollo history. Choose the offer with the clearest verified reason to reach out when multiple non-experiment offers apply. Hold ambiguous cases.
-2. **Split dual-qualified SaaS accounts 50/50.** Randomize eligible Fit Check and Prebuilt overlaps in pairs. Assign one to each offer in the same transaction. Carry an odd account forward. Single-offer accounts stay outside the split. Persist the assignment before enrollment and preserve it across imports, shortfalls, and re-engagement.
+2. **Apply the intake channel's SaaS assignment rule.** The Apollo company intake runs Free Fit Check first, then Prebuilt, with one immutable opening offer per company. In legacy fixture intake, randomize eligible Fit Check and Prebuilt overlaps in 50/50 pairs. Assign one to each offer in the same transaction. Carry an odd account forward. Single-offer accounts stay outside the split. Persist the assignment before enrollment and preserve it across imports, shortfalls, and re-engagement.
 3. **Select three distinct current people.** Include an owner, founder or CEO, plus two relevant stakeholders. Usually start with the actual workflow owner. A founder may come first for a small Rescue publisher. If fewer than three roles are verified, record **qualified / roster incomplete** and hold automatic first enrollment under the proposed readiness rule.
 4. **Verify roles and get contact details.** Current employer evidence from a clear Google result is sufficient. Prefer an explicit current LinkedIn role where available. Save the source and date. Check for contradictory or stale results and replace departed people. Use **Apollo only** for email and phone data. Use the verified domain to search Apollo or import accounts and use Find People.
 
@@ -140,7 +140,7 @@ Use the [Google Sheets CRM](https://docs.google.com/spreadsheets/d/1oqZRGjR12Q9H
 
 | Order | Acceptance check |
 |---|---|
-| **1. Identity and audit** | A duplicate import, company alias, or re-screen cannot change an assigned offer. Fit Check and Prebuilt pairs balance. Every disposition is traceable to a versioned screening record. |
+| **1. Identity and audit** | A duplicate import, company alias, or re-screen cannot change an assigned offer. Apollo company intake prioritizes Free Fit Check and fixture intake preserves balanced pairs. Every disposition is traceable to a versioned screening record. |
 | **2. Existing feeds and execution** | Verify Apollo API access, task permissions, and status readback. Preview contact imports and confirm the four approved mappings on controlled records. A US task becomes due even with 50+ calls open. A UK account receives zero call tasks and continues its email sequence. An uncertain write cannot duplicate a task. |
 | **3. Drupal and buyer requests** | Pilot about 100 Drupal properties. Confirm that personal and truly minimal sites fail, content-rich informational sites pass when Drupal 7 is verified, and qualifying live subsites survive. Check duplicate and amended notices and their routing. |
 | **4. Rescue discovery** | Compare roughly 100 unique Web SaaS products per discovery lane, with mobile measured separately. Log products with usable dated evidence, ICP passes, matched buying companies and verified rosters. At 5% end-to-end yield, ten ready companies require 200 fresh candidates a day. At 2%, they require 500. Measure free-source yield before depending on it. |

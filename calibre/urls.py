@@ -5,6 +5,7 @@ from gtm import api
 from gtm.dialer import api as dialer_api
 from gtm.frontend import workspace_shell
 from gtm.rescue import api as rescue_api
+from gtm.saas import api as saas_api
 
 urlpatterns = [
     path("api/dialer/", include("gtm.dialer.urls")),
@@ -24,6 +25,11 @@ urlpatterns = [
     path("api/session/", api.SessionAPI.as_view(), name="api-session"),
     path("api/rescue/", rescue_api.QueueAPI.as_view(), name="api-rescue"),
     path("api/rescue/<uuid:candidate_id>/", rescue_api.EvidenceAPI.as_view(), name="api-rescue-evidence"),
+    path("api/saas-intake/", saas_api.IntakeAPI.as_view(), name="api-saas-intake"),
+    path("api/saas-intake/screening/", saas_api.ScreeningLogAPI.as_view(), name="api-saas-screening"),
+    path("api/saas-intake/exclusions/", saas_api.ScreeningLogAPI.as_view(excluded=True), name="api-saas-exclusions"),
+    path("screening/results/", workspace_shell, name="saas-screening"),
+    path("screening/excluded/", workspace_shell, name="saas-exclusions"),
     path("api/screening/", api.ScreeningAPI.as_view(), name="api-screening"),
     path("screening/", workspace_shell, name="screening"),
     path("api/today/", api.TodayAPI.as_view(), name="api-today"),

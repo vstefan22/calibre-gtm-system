@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from random import SystemRandom
 
 from django.db import connection, transaction
+from django.db.models import Q
 
 from .calendar import shift_months
 from .models import (
@@ -139,7 +140,9 @@ def current_import_screens():
 
 
 def latest_screen(company):
-    return current_import_screens().filter(company=company).select_related("evidence").order_by(*CURRENT_SCREEN_ORDER).first()
+    return Screening.objects.filter(company=company).filter(
+        Q(reason="import", version=VERSION) | Q(reason="apollo_saas"),
+    ).select_related("evidence").order_by(*CURRENT_SCREEN_ORDER).first()
 
 
 def latest_evidence(company):
@@ -183,7 +186,7 @@ def rescreen_existing():
     serialize_intake()
     for company in Company.objects.select_for_update().order_by("pk"):
         evidence = latest_evidence(company)
-        if evidence:
+        if evidence and evidence.source_run.source not in {"Apollo Companies", "Simulated Apollo Companies"}:
             screen(evidence)
     allocate()
 

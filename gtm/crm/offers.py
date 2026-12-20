@@ -21,4 +21,11 @@ def qualification_criteria(offer):
         if not settings.RESCUE_HISTORY_SOURCES:
             historical += " This route is currently disabled pending a reliable review source."
         return [*common, *RESCUE_CRITERIA, historical]
+    if offer == Offer.FIT:
+        return [*common,
+                "Apollo identifies Salesforce Sales Cloud, 51–500 employees, and at least 50 employees in Sales.",
+                "TheirStack confirms Salesforce use for the same company."]
+    if offer == Offer.PREBUILT:
+        return [*common, "Apollo identifies Monday.com and 300–1,000 employees.",
+                "TheirStack confirms Monday.com use for the same company."]
     return [*common, *RULES[offer].values()]

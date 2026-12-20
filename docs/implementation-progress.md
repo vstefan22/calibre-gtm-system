@@ -441,3 +441,32 @@ Applied the migration to the local work database and verified the five
 offers, criteria and dropdown options through authenticated HTTP. The next
 operator step is to open CRM → Offers and select an offer on the first
 work lead.
+
+### Apollo intake for Free Fit Check and Prebuilt
+
+Added API-only Company Search with a shared connector for both offers. Free
+Fit Check sends the top-level Sales department range in the search request.
+Prebuilt runs after Free Fit Check saves its daily results. Both check all
+Apollo lists and Calibre identity, assignment and screening history before
+TheirStack. Four authorized TheirStack slots fail over immediately on an HTTP
+429 or exhausted credits. **Operations → Run screening now** requests the
+full workflow. The optional weekday scheduler runs at 10:00 CET, fixed UTC+1.
+
+Qualified companies create one CRM lead and one immutable offer assignment.
+Rejected and needs-more-info companies are stored separately. The screening
+and exclusion pages expose only company name and reason. Apollo sync manages
+Qualified, Rejected and Needs more info and checks membership after writes.
+
+Applied `saas.0001_initial` on isolated PostgreSQL. All 141 Django tests,
+six frontend tests, lint, type checking and the production build passed.
+The isolated worker smoke qualified 10 Free Fit Check and 10 Prebuilt
+companies, confirmed 20 simulated list memberships and created zero outbound
+work. The database checks ran with external network connections disabled
+and spent no provider credits.
+
+The next executable step is to apply the migration to the intended
+PostgreSQL database, configure the authorized provider connection details in
+the web and worker environments, and start `runworker --saas --loop`. The
+Sales filter's REST behavior, the exact Apollo technology IDs for the
+workspace and real data yield remain to be confirmed during the first
+operator-initiated production run. See [company screening setup](saas-intake.md).

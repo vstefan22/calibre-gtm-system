@@ -28,6 +28,7 @@ export function Screening() {
   }
   return <>
     <header className="page-head"><h1>Screening</h1><p>Choose an offer to see its screening decisions. Open a company for its evidence and full history.</p></header>
+    <p><Link to="/operations/">Run company screening</Link> · <Link to="/screening/results/">Screening results</Link> · <Link to="/screening/excluded/">Excluded companies</Link></p>
     <Stack direction="row" flexWrap="wrap" gap={1.5} mb={2}>
       <TextField label="Search company or evidence" value={params.get('q') ?? ''} onChange={event => edit('q', event.target.value)}/>
       <FormControlLabel label="Include past intake decisions" control={<Checkbox checked={params.get('history') === '1'}

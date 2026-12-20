@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { messageFor } from '../../shared/http'
 import { capitalize, eventTime, LoadError, Loading } from '../../shared/ui'
+import { CompanyIntake } from '../screening/CompanyIntake'
 import { operationsQuery } from './queries'
 
 export function Operations() {
@@ -8,6 +9,7 @@ export function Operations() {
   const data = operations.data
   return <>
     <header className="page-head"><h1>Operations</h1><p>Apollo activity is simulated in this workspace.</p></header>
+    <CompanyIntake/>
     {!data ? (operations.error ? <LoadError error={messageFor(operations.error, 'Could not load Operations.')} retry={() => void operations.refetch()}/> : <Loading/>) : <>
       {operations.error && <LoadError error="Showing the last loaded Operations data. Refresh failed." retry={() => void operations.refetch()}/>}
       <div className="detail-grid">

@@ -9,6 +9,7 @@ from gtm.clock import now
 from gtm.linkedin.jobs import drain as drain_editorial
 from gtm.networking.services import drain as drain_networking
 from gtm.rescue.jobs import drain as drain_rescue
+from gtm.saas.services import drain as drain_saas
 from gtm.worker import run_worker
 
 
@@ -18,6 +19,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--loop", action="store_true", help="Run every five seconds until stopped.")
         providers = parser.add_mutually_exclusive_group()
+        providers.add_argument("--saas", action="store_true", help="Process only Apollo company screening.")
         providers.add_argument("--rescue", action="store_true", help="Process only Software Rescue discovery.")
         providers.add_argument("--blog", action="store_true", help="Process only Blog editorial jobs.")
         providers.add_argument("--networking", action="store_true", help="Process only networking discovery jobs.")
@@ -27,6 +29,8 @@ class Command(BaseCommand):
         while True:
             if options["rescue"]:
                 drain_rescue(timezone.now())
+            elif options["saas"]:
+                drain_saas()
             elif options["blog"]:
                 drain_blog(editorial_now(), provider=model_for()[0])
             elif options["editorial"]:
