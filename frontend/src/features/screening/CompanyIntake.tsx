@@ -19,6 +19,7 @@ type Intake = {
     saved_crossovers: number; manual_qualified: number }[]
   manual_review_pending: number
   requests: Record<string, number>
+  uncertain_credits: number
   retries: number
   credits: Record<string, { reported: number | null; estimated: number | null }>
   provider_problem: string
@@ -42,7 +43,7 @@ export function CompanyIntake() {
   const status = useQuery({
     queryKey: intakeKey,
     queryFn: ({ signal }) => request<Intake>(intakePath, { signal }),
-    refetchInterval: query => ['queued', 'running'].includes(query.state.data?.state ?? '') ? 2000 : 15000,
+    refetchInterval: query => ['queued', 'running'].includes(query.state.data?.state ?? '') ? 2000 : 30000,
   })
   const start = useMutation({
     mutationFn: (data: object) => request<Intake, object>(intakePath, { method: 'POST', data }),
@@ -59,13 +60,15 @@ export function CompanyIntake() {
     <p><Link to="/screening/manual-review/">Manual company review{data ? ` (${data.manual_review_pending})` : ''}</Link>
       {' · '}<Link to="/screening/apollo-candidates/">Apollo candidates</Link> · <Link to="/screening/results/">Screening results</Link> · <Link to="/screening/excluded/">Excluded companies</Link></p>
     {data ? <>
-      <p>{data.mode === 'simulation' ? 'Simulation. ' : ''}{data.scheduled ? 'Weekdays at 10:00 CET.' : 'Manual runs.'}</p>
+      <p>{data.mode === 'simulation' ? 'Simulation. ' : 'Live company screening. '}{data.scheduled ? 'Weekdays at 10:00 CET.' : 'Manual runs.'}</p>
       <button type="button" disabled={start.isPending}
         onClick={() => start.mutate(active ? {
           action: 'cancel', run_id: data.run_id, generation: data.generation,
-        } : {})}>{active ? 'Cancel screening' : 'Run screening now'}</button>
+        } : {key:crypto.randomUUID()})}>{active ? 'Cancel screening' : 'Run screening now'}</button>
+      {data.uncertain_credits>0 && <p role="alert">{data.uncertain_credits} credits reserved for unresolved requests.</p>}
+      {data.cancelled && <p>Screening cancelled. Saved results are available for the next run.</p>}
       <p aria-live="polite">{data.day} · {{
-        idle: 'Ready', queued: 'Queued', running: 'Running', incomplete: 'Incomplete', complete: 'Complete',
+        idle: 'Ready', queued: 'Queued', running: 'Running', incomplete: 'Incomplete', complete: data.sync_pending ? 'Screening complete, sync pending' : 'Complete',
       }[data.state]}{data.phase && phases[data.phase] ? ' · ' + phases[data.phase] : ''}</p>
       <dl className="facts">{data.offers.map(offer => <div key={offer.id}>
         <dt>{offer.name}</dt><dd>{offer.qualified}/{offer.target} qualified · {offer.saved} saved for screening

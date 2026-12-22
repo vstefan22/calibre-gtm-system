@@ -22,8 +22,27 @@ from gtm.crm.models import Campaign, Prospect
 from gtm.intake import latest_screen, rescreen_existing
 from gtm.models import Company, Enrollment, Offer, OfferAssignment, OutboxAction, Suppression, WorkItem
 
-from .models import AccountUsage, ApolloCompany, Candidate, Exclusion, IntakeRun, OfferRoute, SimulatedCompany, TechnologyCheck
-from .providers import DUAL_CHECK, LISTS, Apollo, CompanyRow, ProviderError, SimulatedApolloIntake, SimulatedTheirStack, TheirStack, providers
+from .models import (
+    AccountUsage,
+    ApolloCompany,
+    Candidate,
+    Exclusion,
+    IntakeRun,
+    OfferRoute,
+    SimulatedCompany,
+    TechnologyCheck,
+)
+from .providers import (
+    DUAL_CHECK,
+    LISTS,
+    Apollo,
+    CompanyRow,
+    ProviderError,
+    SimulatedApolloIntake,
+    SimulatedTheirStack,
+    TheirStack,
+    providers,
+)
 from .services import RequestObserver, ReviewConflict, Verification, cancel, decide_route, drain, enqueue, run_day
 
 AT = datetime(2026, 6, 22, 9, tzinfo=timezone.utc)
@@ -33,13 +52,19 @@ class LocalEnvironmentTests(SimpleTestCase):
     def test_web_and_intake_worker_load_the_same_settings_and_keep_shell_overrides(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / ".env"
-            path.write_text("export CALIBRE_SAAS_MODE=live\nCALIBRE_SAAS_THEIRSTACK_KEY_3='placeholder'\nOTHER=ignored\n")
+            path.write_text(
+                "export CALIBRE_SAAS_MODE=live\nCALIBRE_SAAS_THEIRSTACK_KEY_3='placeholder'\nOTHER=ignored\n"
+            )
             for args in (["runserver"], ["runworker", "--saas", "--loop"]):
                 with patch.dict("os.environ", {"CALIBRE_SAAS_MODE": "simulation"}, clear=True):
                     load_saas_environment(args, path)
-                    self.assertEqual(dict(environ), {
-                        "CALIBRE_SAAS_MODE": "simulation", "CALIBRE_SAAS_THEIRSTACK_KEY_3": "placeholder",
-                    })
+                    self.assertEqual(
+                        dict(environ),
+                        {
+                            "CALIBRE_SAAS_MODE": "simulation",
+                            "CALIBRE_SAAS_THEIRSTACK_KEY_3": "placeholder",
+                        },
+                    )
             for args in (["test"], ["migrate"], ["runworker", "--rescue"]):
                 with patch.dict("os.environ", {}, clear=True):
                     load_saas_environment(args, path)
@@ -47,17 +72,25 @@ class LocalEnvironmentTests(SimpleTestCase):
 
 
 def fixture(slug, *, offers=(Offer.FIT, Offer.PREBUILT), technology=("salesforce", "monday"), **kwargs):
-    return SimulatedCompany.objects.create(**{
-        "organization_id": slug, "domain": f"{slug}.example", "name": slug,
-        "country": "US", "employees": 350, "sales": 50,
-        "apollo_technologies": list(offers),
-        "theirstack_technologies": list(technology) if technology is not None else None,
-        **kwargs,
-    })
+    return SimulatedCompany.objects.create(
+        **{
+            "organization_id": slug,
+            "domain": f"{slug}.example",
+            "name": slug,
+            "country": "US",
+            "employees": 350,
+            "sales": 50,
+            "apollo_technologies": list(offers),
+            "theirstack_technologies": list(technology) if technology is not None else None,
+            **kwargs,
+        }
+    )
 
 
 def offline(test):
-    transport = patch("gtm.saas.providers.build_opener", side_effect=AssertionError("External HTTP is forbidden in tests"))
+    transport = patch(
+        "gtm.saas.providers.build_opener", side_effect=AssertionError("External HTTP is forbidden in tests")
+    )
     transport.start()
     test.addCleanup(transport.stop)
 
@@ -71,19 +104,29 @@ class ProviderContractTests(SimpleTestCase):
         with patch.object(self.apollo, "call") as transport:
             self.apollo.change_memberships("saved-account", {"Calibre · Qualified"}, add=True)
             self.apollo.change_memberships("saved-account", {"Calibre · Needs more info"}, add=False)
-        self.assertEqual([call.args for call in transport.call_args_list], [
-            ("POST", "/labels/add_entity_ids_to_label_names"),
-            ("POST", "/labels/remove_entity_ids_from_label_names"),
-        ])
-        self.assertEqual([call.kwargs["body"] for call in transport.call_args_list], [
-            {"entity_ids": ["saved-account"], "label_names": ["Calibre · Qualified"], "modality": "accounts"},
-            {"entity_ids": ["saved-account"], "label_names": ["Calibre · Needs more info"], "modality": "accounts"},
-        ])
+        self.assertEqual(
+            [call.args for call in transport.call_args_list],
+            [
+                ("POST", "/labels/add_entity_ids_to_label_names"),
+                ("POST", "/labels/remove_entity_ids_from_label_names"),
+            ],
+        )
+        self.assertEqual(
+            [call.kwargs["body"] for call in transport.call_args_list],
+            [
+                {"entity_ids": ["saved-account"], "label_names": ["Calibre · Qualified"], "modality": "accounts"},
+                {"entity_ids": ["saved-account"], "label_names": ["Calibre · Needs more info"], "modality": "accounts"},
+            ],
+        )
 
     def test_http_error_shows_operation_without_query_values(self):
         opener = Mock()
         opener.open.side_effect = HTTPError(
-            "https://api.apollo.io/api/v1/accounts/search?secret=hidden", 422, "Invalid request", {}, None,
+            "https://api.apollo.io/api/v1/accounts/search?secret=hidden",
+            422,
+            "Invalid request",
+            {},
+            None,
         )
         with patch("gtm.saas.providers.build_opener", return_value=opener):
             with self.assertRaises(ProviderError) as failure:
@@ -93,11 +136,11 @@ class ProviderContractTests(SimpleTestCase):
 
     def test_company_search_request_and_both_result_buckets(self):
         opener = MagicMock()
-        opener.open.return_value.__enter__.return_value.read.return_value = b'''
+        opener.open.return_value.__enter__.return_value.read.return_value = b"""
           {"organizations":[{"id":"org-one","name":"One","primary_domain":"one.example"}],
            "accounts":[{"id":"account-two","organization_id":"org-two","name":"Two","domain":"two.example"}],
            "pagination":{"total_pages":2}}
-        '''
+        """
         with patch("gtm.saas.providers.build_opener", return_value=opener):
             rows, more = self.apollo.search(Offer.FIT, ["partners", "outbound"], 1)
             self.apollo.search(Offer.PREBUILT, ["partners", "outbound"], 2)
@@ -115,92 +158,132 @@ class ProviderContractTests(SimpleTestCase):
         self.assertEqual(prebuilt["currently_using_any_of_technology_uids[]"], ["monday-fixture"])
         self.assertEqual(prebuilt["page"], ["2"])
         for query in [fit, prebuilt]:
-            self.assertCountEqual(query["organization_locations[]"],
-                                  ["United States", "United Kingdom", "Canada", "Australia"])
+            self.assertCountEqual(
+                query["organization_locations[]"], ["United States", "United Kingdom", "Canada", "Australia"]
+            )
             self.assertNotIn("not_organization_websites_list[]", query)
             self.assertNotIn("not_account_label_ids[]", query)
         for call in calls:
             self.assertEqual(json.loads(call.data), {"not_account_label_ids": ["outbound", "partners"]})
         self.assertTrue(more)
-        self.assertEqual([(row.organization_id, row.account_id) for row in rows],
-                         [("org-one", ""), ("org-two", "account-two")])
+        self.assertEqual(
+            [(row.organization_id, row.account_id) for row in rows], [("org-one", ""), ("org-two", "account-two")]
+        )
 
-    def test_list_reads_use_only_company_labels_and_fail_on_partial_membership(self):
-        with patch.object(self.apollo, "call", side_effect=[
-            [{"_id": "people", "name": "Team", "modality": "contacts"},
-             {"id": "companies", "name": "Accounts", "modality": "accounts"},
-             {"id": "partners", "name": "Partnership", "modality": "accounts"}],
-            {"accounts": [{"id": "account", "domain": "company.example", "name": "Company", "label_ids": ["partners"]}],
-             "pagination": {"total_pages": 2}},
-            ProviderError("Temporary outage.", 429),
-        ]) as call:
+    def test_managed_list_readback_fails_on_partial_membership(self):
+        with patch.object(
+            self.apollo,
+            "call",
+            side_effect=[
+                {"accounts": [{"id": "a", "label_ids": ["q"]}], "pagination": {"total_pages": 2}},
+                ProviderError("Temporary outage.", 429),
+            ],
+        ) as call:
             with self.assertRaisesMessage(ProviderError, "Temporary outage"):
-                rows = iter(self.apollo.list_members(self.apollo.company_lists()))
-                label, company = next(rows)
-                self.assertEqual((label, company.domain), ("Partnership", "company.example"))
-                next(rows)
-        self.assertEqual(call.call_args_list[1].kwargs["body"]["account_label_ids"], ["companies", "partners"])
-        self.assertEqual(call.call_args_list[2].kwargs["body"]["page"], 2)
-        self.assertTrue(all("/contacts/" not in request.args[1] for request in call.call_args_list))
+                self.apollo.read_memberships(["a", "b", "c", "d"], {"Qualified": "q"})
+        self.assertEqual(
+            call.call_args_list[1].kwargs["body"], {"account_label_ids": ["q"], "page": 2, "per_page": 100}
+        )
+
+    @override_settings(SAAS_DISCOVERY_VALIDATED=False)
+    def test_live_worker_requires_validated_filters(self):
+        self.apollo.observe = Mock()
+        with patch.object(self.apollo, "call", side_effect=AssertionError("Unverified discovery")):
+            with self.assertRaisesMessage(ProviderError, "tenant validation"):
+                self.apollo.search(Offer.FIT, [], 1)
+
+    def test_bulk_accounts_match_by_identity_and_reject_wrong_domain(self):
+        candidates = [
+            Candidate(name=key, domain=key + ".example", organization_id=key) for key in ("one", "two", "three")
+        ]
+        with patch.object(
+            self.apollo,
+            "call",
+            return_value={
+                "created_accounts": [{"id": "b", "organization_id": "two", "domain": "two.example"}],
+                "existing_accounts": [
+                    {"id": "a", "organization_id": "one", "domain": "one.example"},
+                    {"id": "c", "organization_id": "three", "domain": "other.example"},
+                ],
+            },
+        ) as call:
+            self.assertEqual(self.apollo.resolve_accounts(candidates), {candidates[0].pk: "a", candidates[1].pk: "b"})
+        self.assertEqual(call.call_count, 1)
+        self.assertTrue(call.call_args.kwargs["body"]["run_dedupe"])
 
     def test_company_list_ids_require_only_the_directory_and_skip_people_lists(self):
-        with patch.object(self.apollo, "call", return_value=[
-            {"id": "outbound", "name": "Cold Outbound", "modality": "accounts"},
-            {"_id": "partners", "name": "Partnership", "modality": "accounts"},
-            {"id": "contacts", "name": "People", "modality": "contacts"},
-        ]) as call:
+        with patch.object(
+            self.apollo,
+            "call",
+            return_value=[
+                {"id": "outbound", "name": "Cold Outbound", "modality": "accounts"},
+                {"_id": "partners", "name": "Partnership", "modality": "accounts"},
+                {"id": "contacts", "name": "People", "modality": "contacts"},
+            ],
+        ) as call:
             self.assertEqual(self.apollo.company_lists(), {"outbound": "Cold Outbound", "partners": "Partnership"})
         call.assert_called_once_with("GET", "/labels")
 
-    def test_carryover_members_keep_the_account_identity_when_no_domain_exists(self):
-        with patch.object(self.apollo, "call", return_value={
-            "accounts": [{"id": "account", "name": "Saved customer", "organization_id": "organization"}],
-        }) as call:
-            label, member = next(self.apollo.list_members({"outbound": "Cold Outbound"}))
-        self.assertEqual(label, "Company lists")
-        self.assertEqual(member.identities, ("org:organization", "account:account"))
-        self.assertEqual(call.call_count, 1)
-
     def test_company_search_normalizes_periods_in_apollo_technology_uid(self):
         apollo = Apollo("fixture", {Offer.FIT: "Salesforce Sales Cloud", Offer.PREBUILT: "monday.com"})
-        self.assertEqual(apollo.search_request(Offer.FIT, [], 1)["currently_using_any_of_technology_uids[]"],
-                         ["salesforce_sales_cloud"])
-        self.assertEqual(apollo.search_request(Offer.PREBUILT, [], 1)["currently_using_any_of_technology_uids[]"],
-                         ["monday_com"])
+        self.assertEqual(
+            apollo.search_request(Offer.FIT, [], 1)["currently_using_any_of_technology_uids[]"],
+            ["salesforce_sales_cloud"],
+        )
+        self.assertEqual(
+            apollo.search_request(Offer.PREBUILT, [], 1)["currently_using_any_of_technology_uids[]"], ["monday_com"]
+        )
 
     def test_theirstack_batches_domains_and_isolates_ambiguous_provider_rows(self):
         adapter = TheirStack(("one", "two", "three", "four"), (9, 9, 9, 9))
-        data = {"data": [
-            {"domain": "alias.example", "possible_domains": ["company.example"],
-             "technologies_found": [{"slug": "salesforce", "confidence": "low"}]},
-            {"domain": "no-tech.example", "technologies_found": []},
-            {"domain": "unrelated.example", "technologies_found": []},
-        ]}
+        data = {
+            "data": [
+                {
+                    "domain": "alias.example",
+                    "possible_domains": ["company.example"],
+                    "technologies_found": [{"slug": "salesforce", "confidence": "low"}],
+                },
+                {"domain": "no-tech.example", "technologies_found": []},
+                {"domain": "unrelated.example", "technologies_found": []},
+            ]
+        }
         domains = ["company.example", "no-tech.example", "unresolved.example"]
         with patch("gtm.saas.providers.request", return_value=data) as transport:
             results = adapter.lookup_batch(2, domains)
-        self.assertEqual({key: value["status"] for key, value in results.items()},
-                         {"company.example": "found", "no-tech.example": "found",
-                          "unresolved.example": "uncertain"})
+        self.assertEqual(
+            {key: value["status"] for key, value in results.items()},
+            {"company.example": "found", "no-tech.example": "found", "unresolved.example": "uncertain"},
+        )
         self.assertEqual(results["company.example"]["signals"]["salesforce"]["status"], "detected")
         self.assertEqual(results["company.example"]["signals"]["monday"]["status"], "not_detected")
         self.assertEqual(results["no-tech.example"]["signals"]["salesforce"]["status"], "not_detected")
         self.assertEqual(results["unresolved.example"]["signals"]["monday"]["status"], "unknown")
         self.assertEqual(transport.call_args.args[2], {"Authorization": "Bearer two"})
-        self.assertEqual(transport.call_args.kwargs["body"],
-                         {"company_domain_or": domains, "expand_technology_slugs": ["salesforce", "monday"], "limit": 3})
+        self.assertEqual(
+            transport.call_args.kwargs["body"],
+            {
+                "company_domain_or": domains,
+                "company_technology_slug_or": ["salesforce", "monday"],
+                "expand_technology_slugs": ["salesforce", "monday"],
+                "limit": 3,
+            },
+        )
 
     @override_settings(
-        SAAS_MODE="live", SAAS_APOLLO_KEY="fixture", SAAS_APOLLO_TENANT="fixture",
-        SAAS_APOLLO_SALESFORCE_UID="salesforce_sales_cloud", SAAS_APOLLO_MONDAY_UID="monday.com",
-        SAAS_APOLLO_DAILY_PAGES=5, SAAS_THEIRSTACK_KEYS=("", " ", "", "only-key"),
+        SAAS_MODE="live",
+        SAAS_APOLLO_KEY="fixture",
+        SAAS_APOLLO_TENANT="fixture",
+        SAAS_APOLLO_SALESFORCE_UID="salesforce_sales_cloud",
+        SAAS_APOLLO_MONDAY_UID="monday.com",
+        SAAS_APOLLO_DAILY_PAGES=5,
+        SAAS_THEIRSTACK_KEYS=("", " ", "", "only-key"),
         SAAS_THEIRSTACK_CREDITS=(10, 0, 5, 0),
     )
     def test_live_provider_accepts_one_key_in_any_slot_without_a_budget(self):
         _, adapter = providers()
         self.assertEqual(adapter.credits, {4: None})
         with patch("gtm.saas.providers.request", return_value={"data": []}) as transport:
-            self.assertEqual(adapter.lookup_batch(4, ["company.example"])["company.example"]["status"], "missing_company")
+            self.assertEqual(adapter.lookup_batch(4, ["company.example"])["company.example"]["status"], "no_match")
         self.assertEqual(transport.call_args.args[2], {"Authorization": "Bearer only-key"})
 
     def test_theirstack_requires_at_least_one_key(self):
@@ -212,6 +295,8 @@ class ProviderContractTests(SimpleTestCase):
 class IntakeTests(TestCase):
     def setUp(self):
         offline(self)
+        for offer in (Offer.FIT, Offer.PREBUILT):
+            Campaign.objects.get_or_create(built_in_offer=offer, defaults={"name": offer.label})
         self.apollo = SimulatedApolloIntake()
         self.theirstack = SimulatedTheirStack()
 
@@ -220,6 +305,118 @@ class IntakeTests(TestCase):
             enqueue(AT, manual=True)
         drain(AT, adapters=(self.apollo, self.theirstack), clock=lambda: AT)
         return IntakeRun.objects.filter(day=run_day(AT)).latest("number")
+
+    def test_ambiguous_apollo_search_requires_receipt_before_another_paid_page(self):
+        run = enqueue(AT, manual=True)
+        RequestObserver(run)("apollo_search")
+        with patch.object(self.apollo, "search", side_effect=AssertionError("Paid page blindly retried")):
+            run = self.run_intake(manually=False)
+        self.assertIn("Unresolved paid Apollo search", run.problems["fit"])
+        self.assertEqual(run.state, "incomplete")
+
+    def test_sync_noop_is_not_confirmation(self):
+        fixture("noop", offers=(Offer.FIT,))
+        with patch.object(self.apollo, "change_memberships", return_value=None):
+            run = self.run_intake()
+        candidate = run.candidates.get()
+        self.assertEqual(candidate.sync_state, "verification_pending")
+        self.assertIsNone(candidate.synced_at)
+        later = AT + timedelta(minutes=6)
+        with patch.object(self.apollo, "search", side_effect=AssertionError("Unexpected discovery")):
+            drain(later, adapters=(self.apollo, self.theirstack), clock=lambda: later)
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.sync_state, "confirmed")
+
+    def test_history_tracks_missing_members_and_reconciliation(self):
+        from uuid import uuid4
+
+        self.client.force_login(get_user_model().objects.create_user(username="batch-reader"))
+        fixture("match", offers=(Offer.FIT,))
+        fixture("unmatched", offers=(Offer.FIT,), technology=[])
+        run = self.run_intake()
+        base = "/api/saas-intake/"
+        for section in (
+            "runs",
+            "discovery-batches",
+            "verification-batches",
+            "sync-batches",
+            "provider-requests",
+            "credits",
+            "companies",
+            "synchronization",
+        ):
+            rows = self.client.get(base + section + "/").json()["rows"]
+            self.assertTrue(rows)
+            self.assertEqual(self.client.get(f"{base}{section}/{rows[0]['id']}/").status_code, 200)
+        event = run.requests.get(kind="theirstack")
+        data = self.client.get(f"{base}verification-batches/{event.pk}/").json()
+        self.assertEqual([m["state"] for m in data["members"]], ["found", "no_match"])
+        missing = data["members"][1]
+        history = self.client.get(f"{base}companies/{missing['id']}/timeline/").json()
+        self.assertEqual(history["status"], "review")
+        self.assertEqual(history["attempts"][0]["request_id"], str(event.pk))
+        self.assertEqual(history["synchronization"][0]["outcome"], "confirmed")
+        self.assertEqual(event.estimated_credits, 3)
+        self.assertEqual(event.reserved, 6)
+        c = run.candidates.get(status="review")
+        path = f"{base}synchronization/{c.pk}/reconcile/"
+        data = {"version": 1, "key": str(uuid4())}
+        self.assertEqual(self.client.post(path, data, content_type="application/json").status_code, 202)
+        self.assertEqual(self.client.post(path, data, content_type="application/json").status_code, 200)
+        self.assertEqual(
+            self.client.post(path, {**data, "key": str(uuid4())}, content_type="application/json").status_code, 409
+        )
+        SimulatedCompany.objects.filter(name="unmatched").update(lists=["Untouched", LISTS["qualified"]])
+        with patch.object(self.apollo, "search", side_effect=AssertionError("Reconciliation started discovery")):
+            from django.utils.timezone import now
+
+            drain(now(), adapters=(self.apollo, self.theirstack))
+        self.assertEqual(set(SimulatedCompany.objects.get(name="unmatched").lists), {"Untouched", LISTS["review"]})
+
+    def test_unmatched_review_preserves_batch_and_prior_decision(self):
+        from uuid import uuid4
+
+        self.client.force_login(get_user_model().objects.create_user(username="technology-review"))
+        fixture("missing-tech", offers=(Offer.FIT,), technology=[])
+        run = self.run_intake()
+        c = run.candidates.get()
+        path = f"/api/saas-intake/decisions/{c.pk}/review/"
+        data = {
+            "key": str(uuid4()),
+            "version": 1,
+            "decision": "qualify",
+            "evidence": "Confirmed Salesforce in fixture evidence",
+        }
+        for _ in range(2):
+            self.assertEqual(self.client.post(path, data, content_type="application/json").status_code, 200)
+        c.refresh_from_db()
+        self.assertEqual(c.evidence["previous_decision"]["status"], "review")
+        self.assertEqual(c.status, "qualified")
+        self.assertEqual(Prospect.objects.count(), 1)
+        self.assertEqual(run.requests.get(kind="theirstack").members.get().outcome, "no_match")
+
+    def test_sales_filter_match_can_qualify_without_exact_sales_count(self):
+        fixture("sales-filter-match", offers=(Offer.FIT,))
+        row = self.apollo.row
+        with patch.object(self.apollo, "row", side_effect=lambda item: replace(row(item), payload={})):
+            run = self.run_intake()
+        self.assertEqual(run.requests.filter(kind="theirstack").count(), 1)
+        self.assertEqual(run.candidates.get().status, Candidate.Status.QUALIFIED)
+
+    def test_sales_count_below_filter_is_held_before_paid_verification(self):
+        fixture("sales-filter-contradiction", offers=(Offer.FIT,))
+        row = self.apollo.row
+        with patch.object(
+            self.apollo,
+            "row",
+            side_effect=lambda item: replace(
+                row(item),
+                payload={"departmental_head_count": {"sales": 49}},
+            ),
+        ):
+            run = self.run_intake()
+        self.assertFalse(run.requests.filter(kind="theirstack").exists())
+        self.assertIn("below", ApolloCompany.objects.get(state="held").reason)
 
     def test_search_applies_departments_and_all_employee_boundaries(self):
         cases = [(50, 50), (51, 49), (51, 50), (299, 50), (300, 50), (500, 50), (501, 50), (1000, 50), (1001, 50)]
@@ -239,7 +436,9 @@ class IntakeTests(TestCase):
         fixture("04-no-company", technology=None)
         fixture("05-no-tech", technology=[])
         Company.objects.create(identity_key="legacy", name="Legacy", domain="01-existing-free-fit.example")
-        Prospect.objects.create(unresolved_company_name="Manual", website="https://www.02-existing-prebuilt.example/path")
+        Prospect.objects.create(
+            unresolved_company_name="Manual", website="https://www.02-existing-prebuilt.example/path"
+        )
         Suppression.objects.create(scope="company", key="03-suppressed.example", reason="Opt-out")
         for number in range(23):
             fixture(f"overlap-{number:02}")
@@ -257,22 +456,44 @@ class IntakeTests(TestCase):
         self.assertEqual(OfferAssignment.objects.filter(offer=Offer.FIT).count(), 10)
         self.assertEqual(OfferAssignment.objects.filter(offer=Offer.PREBUILT).count(), 10)
         self.assertTrue(OfferAssignment.objects.filter(company__domain="overlap-00.example", offer=Offer.FIT).exists())
-        self.assertTrue(Prospect.objects.filter(company__domain="overlap-19.example", campaign_ref__built_in_offer=Offer.PREBUILT).exists())
-        self.assertFalse({domain for call in checks.call_args_list for domain in call.args[1]} & {
-            f"{slug}.example" for slug in ("00-on-list", "01-existing-free-fit", "02-existing-prebuilt", "03-suppressed")
-        })
+        self.assertTrue(
+            Prospect.objects.filter(
+                company__domain="overlap-19.example", campaign_ref__built_in_offer=Offer.PREBUILT
+            ).exists()
+        )
+        self.assertFalse(
+            {domain for call in checks.call_args_list for domain in call.args[1]}
+            & {
+                f"{slug}.example"
+                for slug in ("00-on-list", "01-existing-free-fit", "02-existing-prebuilt", "03-suppressed")
+            }
+        )
         self.assertTrue(Exclusion.objects.filter(reason="Existing CRM company").exists())
         self.assertTrue(Exclusion.objects.filter(reason="Existing Calibre company").exists())
         self.assertTrue(Exclusion.objects.filter(reason="Permanently suppressed").exists())
         self.assertFalse(ApolloCompany.objects.filter(company__domain="00-on-list.example").exists())
-        self.assertEqual(self.client.get(reverse("api-saas-screening")).json()["rows"], [
-            {"name": "05-no-tech", "reason": "Technology not found in TheirStack"},
-            {"name": "04-no-company", "reason": "Company not found in TheirStack"},
-        ])
-        self.assertTrue(all(set(row) == {"name", "reason"}
-                            for row in self.client.get(reverse("api-saas-exclusions")).json()["rows"]))
+        self.assertEqual(
+            self.client.get(reverse("api-saas-screening")).json()["rows"],
+            [
+                {
+                    "name": "05-no-tech",
+                    "reason": "No matching company confirmed under the combined TheirStack technology filter",
+                },
+                {
+                    "name": "04-no-company",
+                    "reason": "No matching company confirmed under the combined TheirStack technology filter",
+                },
+            ],
+        )
+        self.assertTrue(
+            all(
+                set(row) == {"name", "reason"} for row in self.client.get(reverse("api-saas-exclusions")).json()["rows"]
+            )
+        )
         self.assertEqual(run.candidates.filter(synced_at__isnull=True).count(), 0)
-        self.assertEqual(SimulatedCompany.objects.filter(lists__contains=[LISTS[Candidate.Status.QUALIFIED]]).count(), 20)
+        self.assertEqual(
+            SimulatedCompany.objects.filter(lists__contains=[LISTS[Candidate.Status.QUALIFIED]]).count(), 20
+        )
         self.assertFalse(Enrollment.objects.exists() or WorkItem.objects.exists() or OutboxAction.objects.exists())
         rescreen_existing()
         self.assertEqual(latest_screen(Company.objects.get(domain="overlap-00.example")).reason, "apollo_saas")
@@ -285,8 +506,10 @@ class IntakeTests(TestCase):
         missing = CompanyRow("Unresolved company")
         with patch.object(self.apollo, "search", return_value=([row, missing], False)):
             run = self.run_intake()
-            self.assertEqual(dict(run.candidates.values_list("name", "status")),
-                             {"outside-range": Candidate.Status.REJECTED, "Unresolved company": Candidate.Status.REVIEW})
+            self.assertEqual(
+                dict(run.candidates.values_list("name", "status")),
+                {"outside-range": Candidate.Status.REJECTED, "Unresolved company": Candidate.Status.REVIEW},
+            )
             self.assertFalse(Prospect.objects.exists())
             self.assertFalse(Company.objects.exists())
             self.run_intake()
@@ -343,48 +566,58 @@ class IntakeTests(TestCase):
         fixture("new-prebuilt", offers=(Offer.PREBUILT,))
         fixture("no-website-on-list", lists=["Cold Outbound"], domain="")
         fixture("partner", lists=["Partnership"])
-        with patch.object(self.apollo, "list_members", side_effect=AssertionError("Discovery expanded list members")):
+        with patch.object(
+            self.apollo, "list_members", create=True, side_effect=AssertionError("Discovery expanded list members")
+        ):
             run = self.run_intake()
         pages = run.discovery_pages.all()
         self.assertEqual(pages.count(), 2)
         for page in pages:
             self.assertEqual(page.filters["not_account_label_ids"], ["Cold Outbound", "Partnership"])
-        self.assertEqual(set(Prospect.objects.values_list("company__domain", flat=True)),
-                         {"new-fit.example", "new-prebuilt.example"})
+        self.assertEqual(
+            set(Prospect.objects.values_list("company__domain", flat=True)), {"new-fit.example", "new-prebuilt.example"}
+        )
 
-    def test_carryover_company_newly_on_list_is_excluded_without_its_domain(self):
+    def test_carryover_trusts_original_discovery_after_list_change(self):
         for number in range(12):
             fixture(f"carry-fit-{number:02}", offers=(Offer.FIT,))
             fixture(f"carry-prebuilt-{number:02}", offers=(Offer.PREBUILT,))
         self.run_intake()
         member = SimulatedCompany.objects.get(organization_id="carry-fit-10")
-        member.domain = ""
         member.lists = ["New company list"]
         member.save(update_fields=["lists", "domain"])
-        with patch.object(self.apollo, "list_members", wraps=self.apollo.list_members) as memberships:
+        with patch.object(self.apollo, "list_members", create=True) as memberships:
             second = self.run_intake()
-        memberships.assert_called_once()
-        self.assertTrue(second.exclusions.filter(reason="On Apollo list New company list").exists())
-        self.assertFalse(Prospect.objects.filter(company__domain="carry-fit-10.example").exists())
+        memberships.assert_not_called()
+        self.assertFalse(second.exclusions.filter(reason="On Apollo list New company list").exists())
+        self.assertTrue(Prospect.objects.filter(company__domain="carry-fit-10.example").exists())
         self.assertTrue(Prospect.objects.filter(company__domain="carry-fit-11.example").exists())
 
     def ledger(self, *names):
-        return [TechnologyCheck.objects.create(scope="simulation", organization_id=name,
-                                               domain=f"{name}.example", technology=DUAL_CHECK) for name in names]
+        return [
+            TechnologyCheck.objects.create(
+                scope="simulation", organization_id=name, domain=f"{name}.example", technology=DUAL_CHECK
+            )
+            for name in names
+        ]
 
     def test_theirstack_fails_over_on_rate_limit_and_quota_and_stays_on_active_account(self):
         run = enqueue(AT, manual=True)
         provider = Mock(credits=dict.fromkeys(range(1, 5), 3))
         provider.lookup_batch.side_effect = [
-            ProviderError("Rate limited", 429, timedelta(minutes=1)), ProviderError("No credits", 402),
-            {"alpha.example": {"status": "matched"}}, {"beta.example": {"status": "missing_company"}},
+            ProviderError("Rate limited", 429, timedelta(minutes=1)),
+            ProviderError("No credits", 402),
+            {"alpha.example": {"status": "matched"}},
+            {"beta.example": {"status": "missing_company"}},
             {"gamma.example": {"status": "missing_company"}},
         ]
         alpha, beta, gamma = self.ledger("alpha", "beta", "gamma")
         verification = Verification(run, provider, lambda: AT, RequestObserver(run))
         verification.submit([alpha, beta])
-        self.assertEqual([(call.args[0], call.args[1][0]) for call in provider.lookup_batch.call_args_list],
-                         [(1, "alpha.example"), (2, "alpha.example"), (3, "alpha.example"), (4, "beta.example")])
+        self.assertEqual(
+            [(call.args[0], call.args[1][0]) for call in provider.lookup_batch.call_args_list],
+            [(1, "alpha.example"), (2, "alpha.example"), (3, "alpha.example"), (4, "beta.example")],
+        )
         run.refresh_from_db()
         self.assertEqual(run.theirstack_slot, 4)
         Verification(run, provider, lambda: AT, RequestObserver(run)).submit([gamma])
@@ -395,9 +628,10 @@ class IntakeTests(TestCase):
     def test_theirstack_resumes_after_all_cooldowns(self):
         run = enqueue(AT, manual=True)
         provider = Mock(credits={1: 9, 3: None})
-        check, = self.ledger("one")
-        provider.lookup_batch.side_effect = [ProviderError("Rate limited", 429, timedelta(seconds=slot))
-                                             for slot in (1, 3)]
+        (check,) = self.ledger("one")
+        provider.lookup_batch.side_effect = [
+            ProviderError("Rate limited", 429, timedelta(seconds=slot)) for slot in (1, 3)
+        ]
         with self.assertRaises(ProviderError) as failed:
             Verification(run, provider, lambda: AT, RequestObserver(run)).submit([check])
         self.assertEqual(failed.exception.retry, timedelta(seconds=1))
@@ -414,13 +648,18 @@ class IntakeTests(TestCase):
         checks = self.ledger("first", "second", "third")
 
         def response(*args, **kwargs):
-            return {"data": [{"domain": domain, "technologies_found": [{"slug": "salesforce"}]}
-                             for domain in kwargs["body"]["company_domain_or"]]}
+            return {
+                "data": [
+                    {"domain": domain, "technologies_found": [{"slug": "salesforce"}]}
+                    for domain in kwargs["body"]["company_domain_or"]
+                ]
+            }
 
         with patch("gtm.saas.providers.request", side_effect=response) as transport:
             Verification(run, adapter, lambda: AT, RequestObserver(run)).submit(checks)
-        self.assertEqual([call.args[2]["Authorization"] for call in transport.call_args_list],
-                         ["Bearer one", "Bearer three"])
+        self.assertEqual(
+            [call.args[2]["Authorization"] for call in transport.call_args_list], ["Bearer one", "Bearer three"]
+        )
         self.assertEqual(dict(AccountUsage.objects.values_list("slot", "credits")), {1: 3, 3: 6})
 
     @override_settings(SAAS_SCHEDULE=True)
@@ -455,9 +694,17 @@ class IntakeTests(TestCase):
         item = fixture("cancel-apollo", offers=(Offer.FIT,))
         original = self.apollo.search
         first = enqueue(AT, manual=True)
-        with patch.object(self.apollo, "search", side_effect=lambda *args: (
-            original(*args), cancel(first.pk, first.generation, AT),
-        )[0]) as search, patch.object(self.theirstack, "lookup_batch") as lookup:
+        with (
+            patch.object(
+                self.apollo,
+                "search",
+                side_effect=lambda *args: (
+                    original(*args),
+                    cancel(first.pk, first.generation, AT),
+                )[0],
+            ) as search,
+            patch.object(self.theirstack, "lookup_batch") as lookup,
+        ):
             self.run_intake(manually=False)
         first.refresh_from_db()
         self.assertEqual(first.state, IntakeRun.State.INCOMPLETE)
@@ -524,34 +771,55 @@ class IntakeTests(TestCase):
         with patch.object(self.theirstack, "lookup_batch", wraps=self.theirstack.lookup_batch) as requests:
             run = self.run_intake()
         self.assertEqual(requests.call_count, 2)
-        self.assertEqual(dict(run.candidates.filter(status="qualified").values_list("name", "offer")), {
-            "fit-monday": Offer.PREBUILT, "prebuilt-salesforce": Offer.FIT,
-            "fit-both": Offer.FIT, "prebuilt-both": Offer.PREBUILT,
-        })
+        self.assertEqual(
+            dict(run.candidates.filter(status="qualified").values_list("name", "offer")),
+            {
+                "fit-monday": Offer.PREBUILT,
+                "prebuilt-salesforce": Offer.FIT,
+                "fit-both": Offer.FIT,
+                "prebuilt-both": Offer.PREBUILT,
+            },
+        )
         self.assertEqual(run.candidates.get(name="fit-neither").status, Candidate.Status.REVIEW)
         fit_monday = run.candidates.get(name="fit-monday")
         self.assertEqual(fit_monday.evidence["source_offer"], Offer.FIT)
         self.assertEqual(fit_monday.evidence["technology"]["signals"]["monday"]["status"], "detected")
         self.assertEqual(run.requests.filter(kind="theirstack").count(), 2)
-        self.assertEqual(sum(run.requests.filter(kind="theirstack").values_list("estimated_credits", flat=True)), 15)
+        self.assertEqual(sum(run.requests.filter(kind="theirstack").values_list("estimated_credits", flat=True)), 12)
 
     def test_company_lookup_records_both_signals_for_the_original_per_company_charge(self):
         run = enqueue(AT, manual=True)
         adapter = TheirStack(("one", "", "", ""), (0, 0, 0, 0))
         checks = self.ledger(*(f"company-{i}" for i in range(10)))
+
         def response(*args, **kwargs):
             kwargs["receipt"](30)
             domains = kwargs["body"]["company_domain_or"]
-            return {"data": [{"domain": domain, "technologies_found": [
-                {"technology": {"slug": "salesforce"}}, {"technology": {"slug": "monday"}},
-            ]} for domain in domains]}
+            return {
+                "data": [
+                    {
+                        "domain": domain,
+                        "technologies_found": [
+                            {"technology": {"slug": "salesforce"}},
+                            {"technology": {"slug": "monday"}},
+                        ],
+                    }
+                    for domain in domains
+                ]
+            }
+
         with patch("gtm.saas.providers.request", side_effect=response) as transport:
             Verification(run, adapter, lambda: AT, RequestObserver(run)).submit(checks)
         self.assertEqual(transport.call_count, 1)
-        self.assertEqual(transport.call_args.kwargs["body"], {
-            "company_domain_or": [check.domain for check in checks],
-            "expand_technology_slugs": ["salesforce", "monday"], "limit": 10,
-        })
+        self.assertEqual(
+            transport.call_args.kwargs["body"],
+            {
+                "company_domain_or": [check.domain for check in checks],
+                "company_technology_slug_or": ["salesforce", "monday"],
+                "expand_technology_slugs": ["salesforce", "monday"],
+                "limit": 10,
+            },
+        )
         self.assertEqual(AccountUsage.objects.get().credits, 30)
         self.assertEqual(run.requests.get(kind="theirstack").provider_credits, 30)
 
@@ -580,11 +848,20 @@ class IntakeTests(TestCase):
         self.assertEqual(queue[0]["source_offer"], Offer.PREBUILT)
         self.assertEqual(queue[0]["proposed_offer"], Offer.FIT)
         entries = {item["company_name"]: item for item in queue}
+
         def decide(name, decision):
-            return self.client.post(reverse("api-saas-manual-decision", args=[entries[name]["id"]]),
-                                    {"decision": decision}, content_type="application/json")
-        with patch("gtm.saas.api.now", return_value=AT), patch(
-            "gtm.saas.providers.request", side_effect=AssertionError("Manual review called a provider"),
+            return self.client.post(
+                reverse("api-saas-manual-decision", args=[entries[name]["id"]]),
+                {"decision": decision},
+                content_type="application/json",
+            )
+
+        with (
+            patch("gtm.saas.api.now", return_value=AT),
+            patch(
+                "gtm.saas.providers.request",
+                side_effect=AssertionError("Manual review called a provider"),
+            ),
         ):
             first = decide("manual-accept", "qualify")
             self.assertEqual(first.status_code, 200)
@@ -605,10 +882,16 @@ class IntakeTests(TestCase):
         fixture("too-big-for-fit", offers=(Offer.PREBUILT,), technology=("salesforce",), employees=501)
         fixture("too-few-in-sales", offers=(Offer.PREBUILT,), technology=("salesforce",), sales=49)
         run = self.run_intake()
-        self.assertEqual(dict(run.candidates.values_list("name", "status")), {
-            "too-small-for-prebuilt": "rejected", "minimum-prebuilt": "qualified",
-            "maximum-fit": "qualified", "too-big-for-fit": "rejected", "too-few-in-sales": "rejected",
-        })
+        self.assertEqual(
+            dict(run.candidates.values_list("name", "status")),
+            {
+                "too-small-for-prebuilt": "rejected",
+                "minimum-prebuilt": "qualified",
+                "maximum-fit": "qualified",
+                "too-big-for-fit": "rejected",
+                "too-few-in-sales": "rejected",
+            },
+        )
 
     def test_full_destination_preserves_crossover_for_next_run_without_another_lookup(self):
         for number in range(10):
@@ -626,9 +909,13 @@ class IntakeTests(TestCase):
 
     def test_legacy_detection_is_reused_without_charging_for_the_unknown_signal(self):
         item = fixture("legacy-company", offers=(Offer.FIT,), technology=("salesforce",))
-        TechnologyCheck.objects.create(scope="simulation", organization_id=item.organization_id,
-                                       domain=item.domain, technology="salesforce",
-                                       result={"status": "matched", "slug": "salesforce"})
+        TechnologyCheck.objects.create(
+            scope="simulation",
+            organization_id=item.organization_id,
+            domain=item.domain,
+            technology="salesforce",
+            result={"status": "matched", "slug": "salesforce"},
+        )
         with patch.object(self.theirstack, "lookup_batch", side_effect=AssertionError("Legacy result queried again")):
             run = self.run_intake()
         decision = run.candidates.get()
@@ -639,9 +926,15 @@ class IntakeTests(TestCase):
         self.client.force_login(get_user_model().objects.create_user(username="cancel-operator"))
         with patch("gtm.saas.api.now", return_value=AT):
             active = self.client.post(reverse("api-saas-intake"), {}, content_type="application/json").json()
-            result = self.client.post(reverse("api-saas-intake"), {
-                "action": "cancel", "run_id": active["run_id"], "generation": active["generation"],
-            }, content_type="application/json")
+            result = self.client.post(
+                reverse("api-saas-intake"),
+                {
+                    "action": "cancel",
+                    "run_id": active["run_id"],
+                    "generation": active["generation"],
+                },
+                content_type="application/json",
+            )
         self.assertEqual(result.json()["state"], "incomplete")
         self.assertTrue(result.json()["cancelled"])
         with patch.object(self.apollo, "company_lists", side_effect=AssertionError("Cancelled run dispatched")):
@@ -660,7 +953,9 @@ class IntakeTests(TestCase):
         with patch.object(self.theirstack, "lookup_batch", side_effect=provider) as requests:
             run = self.run_intake()
             self.run_intake()
-        self.assertEqual([call.args[1] for call in requests.call_args_list], [["uncertain-fit.example"], ["prebuilt-only.example"]])
+        self.assertEqual(
+            [call.args[1] for call in requests.call_args_list], [["uncertain-fit.example"], ["prebuilt-only.example"]]
+        )
         self.assertEqual(run.candidates.get(offer=Offer.FIT).status, Candidate.Status.REVIEW)
         self.assertEqual(run.candidates.get(offer=Offer.PREBUILT).status, Candidate.Status.QUALIFIED)
 
@@ -690,14 +985,20 @@ class IntakeTests(TestCase):
         run.refresh_from_db()
         self.assertEqual(run.state, IntakeRun.State.INCOMPLETE)
         self.assertEqual(run.candidates.filter(status=Candidate.Status.QUALIFIED).count(), 1)
-        self.assertEqual(ApolloCompany.objects.get(company__domain="old-buffer.example").state, ApolloCompany.State.HELD)
+        self.assertEqual(
+            ApolloCompany.objects.get(company__domain="old-buffer.example").state, ApolloCompany.State.HELD
+        )
         self.assertFalse(run.checkpoints)
 
     def test_apollo_partnership_leak_is_archived_but_never_verified(self):
         partner = fixture("red-pill-labs", lists=["Partnership"], technology=[])
-        with patch.object(self.apollo, "search", return_value=([self.apollo.row(partner)], False)) as search, patch.object(
-            self.theirstack, "lookup_batch",
-        ) as verify:
+        with (
+            patch.object(self.apollo, "search", return_value=([self.apollo.row(partner)], False)) as search,
+            patch.object(
+                self.theirstack,
+                "lookup_batch",
+            ) as verify,
+        ):
             run = self.run_intake()
         self.assertTrue(all("Partnership" in call.args[1] for call in search.call_args_list))
         verify.assert_not_called()
@@ -708,13 +1009,25 @@ class IntakeTests(TestCase):
     def test_apollo_wrong_technology_response_and_person_fields_remain_outside_screening(self):
         self.client.force_login(get_user_model().objects.create_user(username="archive-operator"))
         from .providers import company_row
-        row = company_row({
-            "id": "company-one", "name": "Other CRM", "primary_domain": "other.example",
-            "technology_uids": ["other-crm"], "contacts": [{"email": "hidden@example.test"}], "industry": "Software",
-        }, "organization")
-        with patch.object(self.apollo, "search", return_value=([row], False)), patch.object(
-            self.theirstack, "lookup_batch",
-        ) as verify:
+
+        row = company_row(
+            {
+                "id": "company-one",
+                "name": "Other CRM",
+                "primary_domain": "other.example",
+                "technology_uids": ["other-crm"],
+                "contacts": [{"email": "hidden@example.test"}],
+                "industry": "Software",
+            },
+            "organization",
+        )
+        with (
+            patch.object(self.apollo, "search", return_value=([row], False)),
+            patch.object(
+                self.theirstack,
+                "lookup_batch",
+            ) as verify,
+        ):
             self.run_intake()
         verify.assert_not_called()
         item = ApolloCompany.objects.filter(state="held").first()
@@ -828,13 +1141,13 @@ class IntakeConcurrencyTests(TransactionTestCase):
         offline(self)
         fixture("committed")
         apollo, tech = SimulatedApolloIntake(), SimulatedTheirStack()
-        from .services import record_decision
+        from .services import settle_batch
 
         def commit_and_crash(*args, **kwargs):
-            record_decision(*args, **kwargs)
+            settle_batch(*args, **kwargs)
             raise RuntimeError("Worker stopped after commit.")
 
-        with patch("gtm.saas.services.record_decision", side_effect=commit_and_crash):
+        with patch("gtm.saas.services.settle_batch", side_effect=commit_and_crash):
             with self.assertRaisesMessage(RuntimeError, "Worker stopped after commit"):
                 drain(AT, adapters=(apollo, tech), clock=lambda: AT)
         with patch.object(tech, "lookup_batch", side_effect=AssertionError("Lookup repeated after commit")):

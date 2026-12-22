@@ -1,3 +1,4 @@
+import { Ledger } from './Ledger'
 import { useQuery } from '@tanstack/react-query'
 import { messageFor } from '../../shared/http'
 import { capitalize, eventTime, LoadError, Loading } from '../../shared/ui'
@@ -8,8 +9,10 @@ export function Operations() {
   const operations = useQuery(operationsQuery)
   const data = operations.data
   return <>
-    <header className="page-head"><h1>Operations</h1><p>Apollo activity is simulated in this workspace.</p></header>
+    <header className="page-head"><h1>Operations</h1></header>
     <CompanyIntake/>
+    <Ledger/>
+    <h2>Outreach health</h2><p>Outreach activity is simulated.</p>
     {!data ? (operations.error ? <LoadError error={messageFor(operations.error, 'Could not load Operations.')} retry={() => void operations.refetch()}/> : <Loading/>) : <>
       {operations.error && <LoadError error="Showing the last loaded Operations data. Refresh failed." retry={() => void operations.refetch()}/>}
       <div className="detail-grid">

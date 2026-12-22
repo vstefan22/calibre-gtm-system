@@ -1,5 +1,26 @@
 # Implementation progress
 
+## Free Fit Check Sales evidence
+
+The operator confirmed that a match from Apollo's 50+ Sales filter is sufficient when the response omits the exact count. GTM still holds contradictory results before paid verification. A migration returns companies held solely for this missing count to the queue when their archived Free Fit Check search used the filter. Prebuilt crossover checks still require evidence for Sales. All 54 SaaS tests passed on PostgreSQL with simulated providers. The next preview upgrade step is to apply migration 0008 alongside any earlier pending SaaS migrations.
+
+## 2026-12-22 · SaaS acquisition and Operations
+
+Implemented local-first per-offer inventory, discovery-time list exclusion, indexed PostgreSQL matching, durable filtered dual-technology attempts with membership for unmatched domains, batch CRM writes, managed-list sync with readback, versioned reconciliation and linked Operations history. See [screening setup and recovery](saas-intake.md). Completed evidence has no automatic expiry. The combined negative result cannot distinguish a missing company from absent signals. Legacy verification membership is unknown.
+
+**Simulator benchmark** — 30 measured paired samples after warm-up on PostgreSQL with the original 25 companies per offer fixture, three misses, 20 qualifications per run and sync included. The original worker was loaded from the unchanged Git HEAD in memory for timing. Query and request baselines came from instrumentation of the original fixture. The new fixture counts SQL including transaction control and simulator queries. Timings exclude setup, waiting for the worker, UI refresh and live network latency.
+
+| Scenario | Original → new median | Original → new p95 | Simulated calls | SQL statements |
+|---|---|---|---|---|
+| Fresh | 1307 → 246 ms (81.2% lower) | 2710 → 348 ms | 100 → 12 | 1949 → 249 |
+| Saved | 1301 → 160 ms (87.7% lower) | 2461 → 262 ms | 85 → 7 | 1696 → 130 |
+
+The screening summary went from 13 statements to 2 using scoped aggregates. The new run estimated 60 TheirStack credits in each scenario and two Apollo search credits only on the fresh run. These are simulated estimates. The 80% results apply to these scenarios, not every inventory size or provider contract. Scheduled drift checks, large managed lists, ambiguous responses and cold-start list creation can add calls. A sync read may span multiple real HTTP pages. No live tenant calls were made.
+
+**Verification** — 178 Django tests passed on a fresh temporary PostgreSQL database. Frontend build, lint and six tests passed. Django detected no migration drift. Reproduce timing with `SAAS_SAMPLES=30 CALIBRE_SAAS_MODE=simulation .venv/bin/python manage.py test gtm.saas.test_performance --keepdb`.
+
+**Next step** — apply migrations 0004–0007 to the backed-up preview database with the worker stopped, then restart both processes in simulation and check the Operations ledger in the browser. Independently authorized tenant contract testing remains a live rollout dependency. Validate filter enforcement, account identity matching, managed readback completeness and actual charges before considering activation. No outreach or deployment is part of this change.
+
 ## Preview complete
 
 All five [implementation milestones](implementation-plan.md) are complete. The [README](../README.md) starts a fresh local PostgreSQL cluster, migrates it, loads the synthetic batch and boots Django on loopback. The app only instantiates the database-backed Apollo simulator.

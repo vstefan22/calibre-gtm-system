@@ -17,6 +17,7 @@ class IntakeRun(Record):
     scope = models.CharField(max_length=80)
     day = models.DateField()
     number = models.PositiveIntegerField(default=1)
+    start_key = models.UUIDField(null=True, unique=True)
     generation = models.UUIDField(default=uuid4, editable=False)
     state = models.CharField(max_length=12, choices=State, default=State.QUEUED)
     scheduled = models.BooleanField(default=False)
@@ -33,8 +34,9 @@ class IntakeRun(Record):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["scope", "day", "number"], name="saas_run_number_per_day"),
-            models.UniqueConstraint(fields=["scope"], condition=Q(state__in=["queued", "running"]),
-                                    name="saas_one_active_run_per_scope"),
+            models.UniqueConstraint(
+                fields=["scope"], condition=Q(state__in=["queued", "running"]), name="saas_one_active_run_per_scope"
+            ),
         ]
 
 
@@ -42,6 +44,7 @@ class ApolloPage(Record):
     run = models.ForeignKey(IntakeRun, models.PROTECT, related_name="discovery_pages")
     offer = models.CharField(max_length=12, choices=Offer)
     number = models.PositiveIntegerField()
+    request = models.OneToOneField("ProviderRequest", models.PROTECT, null=True, related_name="discovery")
     has_more = models.BooleanField(default=False)
     filters = models.JSONField(default=dict)
     problem = models.CharField(max_length=320, blank=True)
@@ -59,6 +62,8 @@ class ApolloCompany(Record):
         ROUTED = "routed", "Routed"
 
     page = models.ForeignKey(ApolloPage, models.PROTECT, related_name="companies")
+    processed_run = models.ForeignKey(IntakeRun, models.PROTECT, null=True)
+    decision = models.ForeignKey("Candidate", models.PROTECT, null=True)
     position = models.PositiveSmallIntegerField()
     company = models.JSONField()
     payload = models.JSONField()
@@ -66,11 +71,18 @@ class ApolloCompany(Record):
     reason = models.CharField(max_length=320, blank=True)
 
     class Meta:
+        indexes = [models.Index(fields=["page", "position"], condition=Q(state="waiting"), name="saas_waiting_rows")]
         constraints = [models.UniqueConstraint(fields=["page", "position"], name="saas_discovery_row_position")]
 
 
 class ProviderRequest(Record):
     run = models.ForeignKey(IntakeRun, models.PROTECT, related_name="requests")
+    sync_batch = models.ForeignKey("SyncBatch", models.PROTECT, null=True)
+    operation = models.CharField(max_length=120, blank=True)
+    outcome = models.CharField(max_length=24, default="legacy")
+    reserved = models.PositiveIntegerField(default=0)
+    slot = models.PositiveSmallIntegerField(null=True)
+    completed_at = models.DateTimeField(null=True)
     kind = models.CharField(max_length=20)
     retry = models.BooleanField(default=False)
     provider_credits = models.PositiveIntegerField(null=True)
@@ -111,6 +123,11 @@ class Candidate(Record):
     evidence = models.JSONField(default=dict)
     manual = models.BooleanField(default=False)
     company = models.OneToOneField(Company, models.PROTECT, null=True)
+    sync_state = models.CharField(max_length=24, default="pending", db_index=True)
+    sync_version = models.PositiveIntegerField(default=1)
+    reconcile_key = models.UUIDField(null=True, unique=True)
+    sync_attempts = models.PositiveIntegerField(default=0)
+    next_sync = models.DateTimeField(null=True)
     synced_at = models.DateTimeField(null=True)
     sync_error = models.CharField(max_length=240, blank=True)
 
@@ -162,6 +179,7 @@ class Exclusion(Record):
 
 class AccountUsage(models.Model):
     scope = models.CharField(max_length=80)
+    account_ref = models.CharField(max_length=80, blank=True)
     slot = models.PositiveSmallIntegerField()
     month = models.DateField()
     credits = models.PositiveIntegerField(default=0)
@@ -182,3 +200,35 @@ class SimulatedCompany(Record):
     apollo_technologies = models.JSONField(default=list)
     theirstack_technologies = models.JSONField(null=True)
     lists = models.JSONField(default=list)
+
+
+class VerificationMember(Record):
+    request = models.ForeignKey(ProviderRequest, models.PROTECT, related_name="members")
+    verification = models.ForeignKey(TechnologyCheck, models.PROTECT, related_name="attempts")
+    position = models.PositiveSmallIntegerField()
+    outcome = models.CharField(max_length=32, default="dispatching")
+    result = models.JSONField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["request", "verification"], name="saas_attempt_member"),
+            models.UniqueConstraint(fields=["request", "position"], name="saas_attempt_position"),
+        ]
+
+
+class SyncBatch(Record):
+    run = models.ForeignKey(IntakeRun, models.PROTECT)
+    completed_at = models.DateTimeField(null=True)
+
+
+class SyncMember(Record):
+    batch = models.ForeignKey(SyncBatch, models.PROTECT, related_name="members")
+    candidate = models.ForeignKey(Candidate, models.PROTECT, related_name="sync_history")
+    desired = models.CharField(max_length=20)
+    version = models.PositiveIntegerField()
+    outcome = models.CharField(max_length=24, default="dispatching")
+    reason = models.CharField(max_length=320, blank=True)
+    observed = models.JSONField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["batch", "candidate"], name="saas_sync_member")]
