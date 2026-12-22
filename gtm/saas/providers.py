@@ -1,9 +1,9 @@
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from django.conf import settings
@@ -16,6 +16,9 @@ from .models import Candidate, SimulatedCompany
 HQ = {"US": "United States", "GB": "United Kingdom", "CA": "Canada", "AU": "Australia"}
 RANGES = {Offer.FIT: (51, 500), Offer.PREBUILT: (300, 1000)}
 TECH = {Offer.FIT: ("Salesforce Sales Cloud", "salesforce"), Offer.PREBUILT: ("Monday.com", "monday")}
+TECH_SLUGS = tuple(technology for _, technology in TECH.values())
+DUAL_CHECK = "+".join(TECH_SLUGS)
+APOLLO_TECH = {Offer.FIT: "salesforce_sales_cloud", Offer.PREBUILT: "monday_com"}
 LISTS = {
     Candidate.Status.QUALIFIED: "Calibre · Qualified",
     Candidate.Status.REJECTED: "Calibre · Rejected",
@@ -38,7 +41,10 @@ class NoRedirects(HTTPRedirectHandler):
         return None
 
 
-def request(method, url, headers, *, query=None, body=None):
+def request(method, url, headers, *, query=None, body=None, receipt=None):
+    location = urlsplit(url)
+    provider = {"api.apollo.io": "Apollo", "api.theirstack.com": "TheirStack"}.get(location.hostname, "Provider")
+    operation = f"{provider} {method} {location.path}"
     if query:
         url += "?" + urlencode(query, doseq=True)
     content = json.dumps(body).encode() if body is not None else None
@@ -47,13 +53,16 @@ def request(method, url, headers, *, query=None, body=None):
     })
     try:
         with build_opener(NoRedirects()).open(req, timeout=20) as response:
+            reported = response.headers.get("X-Credits-Charged", "")
+            if receipt is not None and isinstance(reported, str) and reported.isdecimal():
+                receipt(int(reported))
             return json.load(response)
     except HTTPError as error:
         retry_header = error.headers.get("Retry-After", "")
         retry = timedelta(seconds=int(retry_header)) if retry_header.isdigit() else None
-        raise ProviderError(f"Provider returned HTTP {error.code}.", error.code, retry) from None
+        raise ProviderError(f"{operation} returned HTTP {error.code}.", error.code, retry) from None
     except (URLError, TimeoutError, ValueError, OSError):
-        raise ProviderError("Provider request failed or returned invalid data.") from None
+        raise ProviderError(f"{operation} failed or returned invalid data.") from None
 
 
 def safe_domain(value):
@@ -72,6 +81,7 @@ class CompanyRow:
     account_id: str = ""
     country: str = ""
     employees: int | None = None
+    payload: dict = field(default_factory=dict, compare=False)
 
     @property
     def identities(self):
@@ -80,35 +90,58 @@ class CompanyRow:
         ) if value)
 
 
+PERSON_KEYS = {
+    "people", "contacts", "person", "contact", "employees", "employment_history",
+    "founders", "owner", "creator", "owner_id", "creator_id", "contact_id", "person_id",
+    "contact_name", "contact_email", "contact_phone", "people_ids",
+    "org_chart_root_people_ids",
+}
+
+
+def company_payload(value):
+    if isinstance(value, dict):
+        return {key: company_payload(item) for key, item in value.items()
+                if key not in PERSON_KEYS or (key == "employees" and type(item) is int)}
+    if isinstance(value, list):
+        return [company_payload(item) for item in value]
+    return value
+
+
+def technology_uid(value):
+    return re.sub(r"[ .]+", "_", value.strip().lower())
+
+
 def company_row(row, kind):
     if not isinstance(row, dict):
         raise ProviderError("Apollo returned a malformed company row.")
     org = row.get("organization") or {}
     if not isinstance(org, dict):
         raise ProviderError("Apollo returned malformed organization details.")
-    if kind == "contact":
-        account = row.get("account") or {}
-        if not isinstance(account, dict):
-            raise ProviderError("Apollo returned malformed account details.")
-        employer = dict(account)
-        employer["organization"] = org or account.get("organization") or {}
-        employer["organization_id"] = row.get("organization_id") or account.get("organization_id")
-        employer["name"] = account.get("name") or org.get("name") or row.get("organization_name")
-        employer["id"] = row.get("account_id") or account.get("id")
-        return company_row(employer, "account")
 
     country = str(row.get("country") or org.get("country") or "").strip()
     country_names = {name.lower(): code for code, name in HQ.items()} | {"uk": "GB", "usa": "US"}
+    domain = next((host for record in (row, org)
+                   for key in ("primary_domain", "domain", "website_url", "website")
+                   if (host := safe_domain(record.get(key)))), "")
     return CompanyRow(
         name=str(row.get("name") or org.get("name") or "")[:240],
-        domain=safe_domain(row.get("primary_domain") or row.get("domain") or row.get("website_url")
-                           or org.get("primary_domain") or org.get("website_url")),
+        domain=domain,
         organization_id=str((row.get("id") if kind == "organization" else
                              row.get("organization_id") or org.get("id")) or "")[:120],
         account_id=str((row.get("id") if kind == "account" else row.get("account_id")) or "")[:120],
         country=country.upper() if country.upper() in HQ else country_names.get(country.lower(), ""),
-        employees=row.get("estimated_num_employees") or org.get("estimated_num_employees"),
+        employees=row.get("estimated_num_employees") if row.get("estimated_num_employees") is not None
+        else org.get("estimated_num_employees"),
+        payload=company_payload(row),
     )
+
+
+def account_labels(row):
+    labels = set()
+    for record in (row.payload, row.payload.get("account")):
+        if isinstance(record, dict) and isinstance(record.get("label_ids"), list):
+            labels.update(str(value) for value in record["label_ids"])
+    return labels
 
 
 def list_rows(payload, key):
@@ -121,7 +154,7 @@ def next_page(payload, page, size):
     info = payload.get("pagination") or {}
     total = info.get("total_pages")
     if type(total) is int and total >= 0:
-        if not size and page <= total:
+        if not size and (page < total or payload.get("pagination", {}).get("total_entries", 0)):
             raise ProviderError("Apollo pagination returned an empty page before the end.")
         return page < total
     if type(payload.get("total_entries")) is int:
@@ -129,13 +162,13 @@ def next_page(payload, page, size):
     return size >= PAGE_SIZE
 
 
-def search_query(offer, tech_uid, excluded_domains, page):
+def search_query(offer, tech_uid, excluded_list_ids, page):
     min_employees, max_employees = RANGES[offer]
     query = {
         "organization_locations[]": list(HQ.values()),
         "organization_num_employees_ranges[]": [f"{min_employees},{max_employees}"],
         "currently_using_any_of_technology_uids[]": [tech_uid],
-        "not_organization_websites_list[]": sorted(excluded_domains),
+        "not_account_label_ids": sorted(excluded_list_ids),
         "page": page,
         "per_page": PAGE_SIZE,
     }
@@ -149,22 +182,23 @@ def search_query(offer, tech_uid, excluded_domains, page):
 class Apollo:
     def __init__(self, key, technology_uids):
         self.key = key
-        self.technology_uids = technology_uids
+        self.technology_uids = {offer: technology_uid(uid) for offer, uid in technology_uids.items()}
+        self.observe = None
+        self.request_kind = ""
 
     def call(self, method, path, **kwargs):
+        event = self.observe(self.request_kind) if self.observe else None
+        if event:
+            kwargs["receipt"] = lambda credits: self.observe.credit(event, credits)
         return request(method, APOLLO + path, {"X-Api-Key": self.key}, **kwargs)
 
-    def search(self, offer, domains, page):
-        # A bounded query leaves room for encoded filters. The entire exclusion index
-        # is also applied to both response buckets before any TheirStack request.
-        query = search_query(offer, self.technology_uids[offer], (), page)
-        size = len(urlencode(query, doseq=True))
-        for domain in sorted(domains):
-            size += len(urlencode({"not_organization_websites_list[]": domain})) + 1
-            if size > 7000:
-                break
-            query["not_organization_websites_list[]"].append(domain)
-        payload = self.call("POST", "/mixed_companies/search", query=query)
+    def search_request(self, offer, list_ids, page):
+        return search_query(offer, self.technology_uids[offer], list_ids, page)
+
+    def search(self, offer, list_ids, page):
+        query = self.search_request(offer, list_ids, page)
+        body = {"not_account_label_ids": query.pop("not_account_label_ids")}
+        payload = self.call("POST", "/mixed_companies/search", query=query, body=body)
         if not isinstance(payload, dict) or not ({"organizations", "accounts"} & payload.keys()):
             raise ProviderError("Apollo company search did not return result buckets.")
         rows = [
@@ -181,19 +215,24 @@ class Apollo:
             raise ProviderError("Apollo returned a malformed list.")
         return labels
 
-    def all_list_members(self):
-        for label in self.labels():
-            modality = label.get("modality")
-            label_id = label.get("id") or label.get("_id")
-            name = label.get("name")
-            if not label_id or not name or modality not in {"accounts", "contacts"}:
-                raise ProviderError("Apollo returned a list with missing or unsupported metadata.")
-            kind = "account" if modality == "accounts" else "contact"
-            try:
-                for row in self.read_pages(modality, {f"{kind}_label_ids": [label_id]}):
-                    yield name, company_row(row, kind)
-            except ProviderError as error:
-                raise ProviderError(f"Could not read Apollo list {name}. {error}", error.status, error.retry) from error
+    def company_lists(self):
+        labels = self.labels()
+        if any(label.get("modality") not in {"accounts", "contacts"} for label in labels):
+            raise ProviderError("Apollo did not identify whether a list contains companies or contacts.", status=422)
+        names = {str(label.get("id") or label.get("_id") or ""): label.get("name")
+                 for label in labels if label["modality"] == "accounts"}
+        if "" in names or not all(names.values()):
+            raise ProviderError("Apollo returned a company list without an ID or name.")
+        return names
+
+    def list_members(self, company_lists):
+        if company_lists:
+            for row in self.read_pages("accounts", {"account_label_ids": list(company_lists)}):
+                item = company_row(row, "account")
+                memberships = [company_lists[label_id] for label_id in account_labels(item)
+                               if label_id in company_lists]
+                for name in memberships or ["Company lists"]:
+                    yield name, item
 
     def read_pages(self, resource, filters):
         for page in range(1, 501):
@@ -268,46 +307,113 @@ class Apollo:
     def change_memberships(self, account_id, names, add):
         endpoint = "add_entity_ids_to_label_names" if add else "remove_entity_ids_from_label_names"
         self.call("POST", f"/labels/{endpoint}", body={
-            "entity_ids": [account_id], "label_names": sorted(names),
+            "entity_ids": [account_id], "label_names": sorted(names), "modality": "accounts",
         })
 
 
 class TheirStack:
     def __init__(self, keys, credits):
-        self.keys = keys
-        self.credits = credits
+        self.keys = {slot: key.strip() for slot, key in enumerate(keys, start=1) if key.strip()}
+        if not self.keys:
+            raise ProviderError("Configure at least one TheirStack API key.")
+        if len(set(self.keys.values())) != len(self.keys):
+            raise ProviderError("Use distinct TheirStack API keys for configured accounts.")
+        self.credits = {slot: credits[slot - 1] or None for slot in self.keys}
+        if any(budget is not None and budget < 0 for budget in self.credits.values()):
+            raise ProviderError("TheirStack credit budgets must be positive or left blank.")
 
-    def lookup(self, slot, domain, technology):
-        headers = {"Authorization": f"Bearer {self.keys[slot - 1]}"}
-        if technology:
-            payload = request("POST", THEIRSTACK + "/companies/technologies", headers,
-                              body={"company_domain": domain, "keyword_slug_or": [technology], "limit": 1})
+    def lookup_batch(self, slot, domains, *, receipt=None):
+        payload = request("POST", THEIRSTACK + "/companies/search",
+                          {"Authorization": f"Bearer {self.keys[slot]}"},
+                          body={"company_domain_or": list(domains), "expand_technology_slugs": list(TECH_SLUGS),
+                                "limit": len(domains)}, receipt=receipt)
+        return technology_results(payload, domains)
+
+
+def signal_result(status, *, signals=None, reason=""):
+    return {"status": status, "signals": {
+        slug: (signals or {}).get(slug, {"status": "unknown"}) for slug in TECH_SLUGS
+    }, **({"reason": reason} if reason else {})}
+
+
+def technology_results(payload, domains):
+    rows = list_rows(payload, "data")
+    matches = {domain: [] for domain in domains}
+    ambiguous = set()
+    unresolved = False
+    for row in rows:
+        if not isinstance(row, dict):
+            unresolved = True
+            continue
+        primary = safe_domain(row.get("domain"))
+        aliases = row.get("possible_domains")
+        names = {primary, *(safe_domain(item) for item in aliases if isinstance(item, str))} if isinstance(aliases, list) else {primary}
+        returned_domains = names.intersection(matches)
+        if not returned_domains:
+            unresolved = True
+        if len(returned_domains) > 1:
+            ambiguous.update(returned_domains - {primary})
+            returned_domains &= {primary}
+        for domain in returned_domains:
+            matches[domain].append(row)
+    metadata = payload.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        raise ProviderError("TheirStack returned malformed pagination data.")
+    partial = bool(
+        metadata.get("truncated_companies") or metadata.get("truncated_results")
+        or metadata.get("next_cursor") or payload.get("next_cursor")
+    )
+    results = {}
+    for domain, found in matches.items():
+        if domain in ambiguous or len(found) > 1 or (not found and (partial or unresolved)):
+            results[domain] = signal_result("uncertain", reason="TheirStack company identity could not be confirmed")
+        elif not found:
+            results[domain] = signal_result("missing_company")
         else:
-            payload = request("POST", THEIRSTACK + "/companies/search", headers,
-                              body={"company_domain_or": [domain], "limit": 1})
-        rows = list_rows(payload, "data")
-        if not rows:
-            return None
-        record = rows[0]
-        if not isinstance(record, dict):
-            raise ProviderError("TheirStack returned a malformed company record.")
-        if not technology:
-            if safe_domain(record.get("domain")) != domain:
-                raise ProviderError("TheirStack returned a company outside the requested domain.")
-            return {"domain": domain}
-        details = record.get("technology") or {}
-        if not isinstance(details, dict) or details.get("slug") != technology:
-            raise ProviderError("TheirStack returned a technology outside the requested filter.")
-        return {"slug": details["slug"], "name": details.get("name", ""), "confidence": record.get("confidence")}
+            details = found[0].get("technologies_found")
+            if not isinstance(details, list):
+                results[domain] = signal_result("uncertain", reason="TheirStack did not return technology evidence")
+                continue
+            hits = {}
+            malformed = False
+            for entry in details:
+                details_by_slug = entry.get("technology") if isinstance(entry, dict) else None
+                slug = (entry.get("slug") or (details_by_slug or {}).get("slug")) if (
+                    isinstance(entry, dict) and (not details_by_slug or isinstance(details_by_slug, dict))
+                ) else None
+                if not isinstance(slug, str) or not slug:
+                    malformed = True
+                elif slug in TECH_SLUGS:
+                    hits[slug] = entry
+            absent = "unknown" if malformed or partial else "not_detected"
+            results[domain] = signal_result("found", signals={
+                slug: {"status": "detected", "source": hits[slug]} if slug in hits else {"status": absent}
+                for slug in TECH_SLUGS
+            })
+    return results
 
 
 class SimulatedApolloIntake:
-    def search(self, offer, domains, page):
+    technology_uids = APOLLO_TECH
+    observe = None
+    request_kind = ""
+
+    def track(self):
+        if self.observe and self.request_kind:
+            self.observe(self.request_kind)
+
+    def search_request(self, offer, list_ids, page):
+        return search_query(offer, self.technology_uids[offer], list_ids, page)
+
+    def search(self, offer, list_ids, page):
+        self.track()
         low, high = RANGES[offer]
-        rows = SimulatedCompany.objects.exclude(domain__in=domains).filter(
+        rows = SimulatedCompany.objects.filter(
             country__in=HQ, employees__range=(low, high),
             apollo_technologies__contains=[offer],
         ).order_by("organization_id")
+        for list_id in list_ids:
+            rows = rows.exclude(lists__contains=[list_id])
         if offer == Offer.FIT:
             rows = rows.filter(sales__gte=50)
         offset = (page - 1) * PAGE_SIZE
@@ -317,17 +423,26 @@ class SimulatedApolloIntake:
     @staticmethod
     def row(company):
         return CompanyRow(company.name, company.domain, company.organization_id, company.account_id or "",
-                          company.country, company.employees)
+                          company.country, company.employees, payload={"label_ids": company.lists,
+                          "departmental_head_count": {"sales": company.sales}})
 
-    def all_list_members(self):
+    def company_lists(self):
+        self.track()
+        return {name: name for names in SimulatedCompany.objects.values_list("lists", flat=True) for name in names}
+
+    def list_members(self, company_lists):
+        self.track()
         for item in SimulatedCompany.objects.exclude(lists=[]).iterator():
             for name in item.lists:
-                yield name, self.row(item)
+                if name in company_lists:
+                    yield name, self.row(item)
 
     def managed_lists(self):
+        self.track()
         return {name: name for name in LISTS.values()}
 
     def account_id(self, candidate):
+        self.track()
         item = SimulatedCompany.objects.get(organization_id=candidate.organization_id)
         if not item.account_id:
             item.account_id = f"account-{item.organization_id}"
@@ -335,9 +450,11 @@ class SimulatedApolloIntake:
         return item.account_id
 
     def memberships(self, account_id, lists):
+        self.track()
         return set(lists) & set(SimulatedCompany.objects.get(account_id=account_id).lists)
 
     def change_memberships(self, account_id, names, add):
+        self.track()
         item = SimulatedCompany.objects.get(account_id=account_id)
         current = set(item.lists)
         item.lists = sorted(current | names if add else current - names)
@@ -345,15 +462,16 @@ class SimulatedApolloIntake:
 
 
 class SimulatedTheirStack:
-    credits = (10000,) * 4
+    credits = dict.fromkeys(range(1, 5), 10000)
 
-    def lookup(self, slot, domain, technology):
-        values = SimulatedCompany.objects.get(domain=domain).theirstack_technologies
-        if values is None:
-            return None
-        if technology is None:
-            return {"domain": domain}
-        return {"slug": technology, "confidence": "low"} if technology in values else None
+    def lookup_batch(self, slot, domains, *, receipt=None):
+        values = dict(SimulatedCompany.objects.filter(domain__in=domains).values_list("domain", "theirstack_technologies"))
+        return {domain: (
+            signal_result("missing_company") if values.get(domain) is None else signal_result("found", signals={
+                slug: {"status": "detected", "confidence": "low"} if slug in values[domain]
+                else {"status": "not_detected"} for slug in TECH_SLUGS
+            })
+        ) for domain in domains}
 
 
 def scope():
@@ -367,13 +485,14 @@ def providers():
         return SimulatedApolloIntake(), SimulatedTheirStack()
     if settings.SAAS_MODE != "live":
         raise ProviderError("Unknown SaaS intake mode.")
-    uids = {Offer.FIT: settings.SAAS_APOLLO_SALESFORCE_UID, Offer.PREBUILT: settings.SAAS_APOLLO_MONDAY_UID}
+    uids = {Offer.FIT: technology_uid(settings.SAAS_APOLLO_SALESFORCE_UID),
+            Offer.PREBUILT: technology_uid(settings.SAAS_APOLLO_MONDAY_UID)}
     if not all([settings.SAAS_APOLLO_KEY, settings.SAAS_APOLLO_TENANT.strip(), *uids.values()]):
         raise ProviderError("Configure the Apollo tenant, API credential and both exact technology identifiers.")
-    if (len(settings.SAAS_APOLLO_TENANT) > 72 or len(set(uids.values())) != 2
-            or settings.SAAS_APOLLO_DAILY_PAGES < 1):
-        raise ProviderError("Configure a valid Apollo tenant, distinct technologies and a positive page budget.")
-    keys, credits = settings.SAAS_THEIRSTACK_KEYS, settings.SAAS_THEIRSTACK_CREDITS
-    if len(set(keys)) != 4 or not all(keys) or len(credits) != 4 or min(credits) < 3:
-        raise ProviderError("Configure four distinct TheirStack accounts and their approved credit budgets.")
-    return Apollo(settings.SAAS_APOLLO_KEY, uids), TheirStack(keys, credits)
+    if len(settings.SAAS_APOLLO_TENANT) > 72 or settings.SAAS_APOLLO_DAILY_PAGES < 1:
+        raise ProviderError("Configure a valid Apollo tenant and a positive page budget.")
+    if uids != APOLLO_TECH:
+        raise ProviderError("Configure the exact Apollo technology identifiers for Salesforce Sales Cloud and Monday.com.")
+    return Apollo(settings.SAAS_APOLLO_KEY, uids), TheirStack(
+        settings.SAAS_THEIRSTACK_KEYS, settings.SAAS_THEIRSTACK_CREDITS,
+    )

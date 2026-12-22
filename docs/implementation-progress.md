@@ -470,3 +470,157 @@ the web and worker environments, and start `runworker --saas --loop`. The
 Sales filter's REST behavior, the exact Apollo technology IDs for the
 workspace and real data yield remain to be confirmed during the first
 operator-initiated production run. See [company screening setup](saas-intake.md).
+
+### Optional TheirStack accounts and budgets
+
+Live intake accepts one to four authorized TheirStack keys and skips empty
+slots without renumbering stored usage. An omitted or zero per-account
+budget uses TheirStack's limits without an additional Calibre cap. A
+configured positive budget and immediate rate-limit failover still apply.
+
+All 20 SaaS tests passed on isolated PostgreSQL with provider network access
+disabled. Migration checks found no changes. Local configuration validation
+accepted the three configured slots without calling Apollo or TheirStack.
+The next operating step is to restart the intake worker with the existing
+live environment before manually starting a new run.
+
+### Local SaaS settings at startup
+
+Restarting Django or the SaaS worker from a shell that had not sourced
+`.env` caused the workspace to keep using simulation. Both management
+commands now load the local SaaS settings automatically. Explicit
+shell settings take precedence. The loader does not run for tests,
+migrations or other workers.
+
+All 21 SaaS tests passed on isolated PostgreSQL with external connections
+disabled. Restarted the local Django and SaaS worker processes and confirmed
+the server responded on port 8000. Verified live configuration with three
+TheirStack keys and scheduling off. The next step is to refresh Operations
+and manually start the first live screening run.
+
+### Cancellable Apollo intake and bulk TheirStack screening
+
+Operations now cancels a queued or active run by run ID and generation and
+marks it Incomplete. PostgreSQL saves fetched Apollo company pages and
+the unprocessed queue outside CRM and screening decisions. The new archive
+migration places old buffered rows in Held and preserves past decisions.
+An unfinished run resumes saved work. A manual run after completion can
+qualify another ten companies per offer on the same CET date.
+
+Both offers share one company-list snapshot. Each Apollo Company Search
+takes the full server-side exclusion filter and the exact offer technology
+filter. Oversized exclusion filters and contradictory Apollo responses
+stop the affected search. No People list reads or employer resolution
+remain in the SaaS worker. The Apollo budget is shared across manual and
+scheduled runs and remains configured by the operator.
+
+TheirStack receives up to ten eligible domains per request, with the
+batch size limited to the remaining qualification slots. Stored
+verification results survive cancellation and process failure. An
+ambiguous outcome goes to review without replay. Operations shows
+request counts and reported and estimated credits. Unresolved list
+updates stay pending until a subsequent run.
+
+All 33 focused SaaS tests and all 158 Django tests passed on the existing
+PostgreSQL instance using a separate test database and no external
+connections. The migration drift check found no changes. Frontend
+lint, six tests and the production build passed. The next operating
+step is to apply `saas.0002` to the work database before starting the
+updated server and worker. No running processes or ports were changed.
+
+### Resolve missing Apollo company-list domains
+
+Read the first usable company domain across the list row and its nested
+organization. If it has none, read the saved Apollo account by ID once
+per list refresh before searching for new companies. When the account
+still has no website, tell the operator which company and list need
+correction and keep the server-side exclusion requirement intact.
+
+All 36 SaaS tests passed on PostgreSQL with external connections
+disabled. No migration changes were detected. No service was started
+or restarted. The next operating step is to restart the SaaS worker
+and retry the affected screening run.
+
+### Live Apollo list-exclusion compatibility
+
+With operator approval, made two read-only Company Search requests on
+Apollo's public API using API-key authentication. Both pinned the same
+12 organization IDs using the documented query filter. The control
+returned eight members of the selected company list and four
+non-members. Sending the single-list `not_account_label_ids` array in
+the JSON body of the second request returned zero members and all four
+non-members. Both requests returned HTTP 200. Apollo did not return a
+credit charge header.
+
+This confirms the filter for one company list in the configured tenant.
+The SaaS worker still uses domain exclusions. The next executable step
+for a connector change is to verify a multi-list exclusion array and
+replace the domain expansion only after confirming that broader case.
+No company, list, CRM data, or service state changed during the test.
+
+### Use native Apollo company-list exclusions
+
+Company Search now sends the current company-list IDs in
+`not_account_label_ids` in the JSON body. Calibre reads the list
+directory once per run and omits people lists. Fresh discovery needs
+no list-member enumeration, domain expansion or saved-account readback.
+A company-only membership check still protects previously fetched
+candidates that may have joined a list since their search.
+
+A zero-credit Apollo directory read found three company lists with IDs
+and six people lists in the configured workspace. The previous live
+comparison verified one list. Multi-list request serialization and
+behavior were tested offline only. All 36 focused SaaS tests passed on
+PostgreSQL with external connections disabled and no migration drift.
+No additional paid searches or service changes were made. The next
+operating step is to restart the SaaS worker and run screening.
+
+### Apollo company-list sync validation
+
+The work database recorded HTTP 422 on two pending Apollo list updates.
+Both candidates already had saved account IDs. Added Apollo's required
+accounts modality to the add and remove list requests. Provider failures
+now surface the provider, HTTP method and endpoint path without query
+values or credentials.
+
+All 38 screening tests passed on PostgreSQL with external connections
+disabled. No migration changes were detected. No live writes or service
+restarts were made. The next operating step is to restart the worker and
+rerun screening so it retries the pending list updates.
+
+### Screen both technologies and review missing Apollo facts
+
+The existing TheirStack company batch expands Salesforce and Monday.com
+in a single request. A dual match stays with the source offer, including
+after cancellation and rediscovery. A sole alternate match can enter the
+other offer after checking its numeric Apollo requirements. A result with
+neither technology goes to Needs more info. A crossover missing required
+Apollo facts goes to the separate Manual review page.
+
+Manual approvals create the CRM record immediately and have their own
+count. Manual decisions call neither provider. The next normal screening
+run syncs queued decisions to Apollo. Each automatic offer keeps its own
+10-company quota and saves unused candidates for later runs.
+
+All 46 focused SaaS tests and all 171 Django tests passed on a separate
+PostgreSQL test database with external connections disabled. The migration
+drift check, frontend lint, six frontend tests and production build also
+passed. The next operating step is to apply `saas.0003` to the work
+database before starting the updated worker and server.
+
+### Live Prebuilt empty-search diagnosis
+
+On 2026-12-20, replayed the saved Prebuilt Company Search request with
+operator authorization. Both requests kept the four HQ countries, the
+300–1,000 employee range, all six company-list exclusions, and page 1
+at 100 results. Apollo returned HTTP 200 in both cases. The saved
+`monday_com` technology UID returned zero matches (request
+`e54a254e-c82c-4736-9cf7-5c8746e20e69`). Changing only the UID to
+`monday.com` returned 1,391 matches, with 98 organizations and two
+accounts on the first page (request `b271bfae-8b32-4e08-8554-fe78ea6a5e20`).
+
+Used two one-page requests within the three-credit authorization.
+Apollo did not report the charge in a response header. No live writes
+or service changes were made. The next connector change is to preserve
+the configured `monday.com` UID on the wire and regression-test the
+serialized request. The current normalizer converts periods to underscores.

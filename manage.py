@@ -13,5 +13,8 @@ if __name__ == "__main__":
 
     from django.core.management import execute_from_command_line
 
+    from calibre.local_env import load_saas_environment
+
+    load_saas_environment(sys.argv[1:])
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "calibre.settings")
     execute_from_command_line(sys.argv)
