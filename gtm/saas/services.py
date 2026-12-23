@@ -625,7 +625,7 @@ def fetch_page(run, offer, apollo, list_ids, cursor):
         )
     apollo.observe.discovery_event = None
     rows, more = apollo.search(offer, list_ids, cursor["page"])
-    expected = query["currently_using_any_of_technology_uids[]"][0]
+    expected = apollo.technology_uids[offer]
     problem = apollo_filter_error(rows, list_ids, expected, offer)
     fingerprint = digest([identity(row) for row in rows])
     if rows and more and cursor.get("fingerprint") == fingerprint and cursor["page"] > 1:
@@ -650,12 +650,19 @@ def collect_batch(run, offer, count, expected):
         flags = flags_for(run, items)
         for item in items:
             row = unpack(item)
-            technologies = item.page.filters.get("currently_using_any_of_technology_uids[]")
+            filters = item.page.filters
+            key = "currently_using_any_of_technology_uids"
+            technologies = filters.get(key, filters.get(key + "[]"))
             suspect, crm, unresolved, routed = flags[item.pk]
             existing = local_exclusion(run, row) if suspect else ""
             existing = existing or ("Existing CRM company" if crm else "")
             item.processed_run = run
-            if technologies != [expected]:
+            if not (
+                isinstance(technologies, list)
+                and len(technologies) == 1
+                and isinstance(technologies[0], str)
+                and technology_uid(technologies[0]) == expected
+            ):
                 item.state = ApolloCompany.State.HELD
                 item.reason = "Saved candidate was fetched with a different Apollo technology filter."
             elif existing:

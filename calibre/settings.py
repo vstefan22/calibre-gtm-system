@@ -142,7 +142,6 @@ RESCUE_HISTORY_SOURCES = frozenset(filter(None, os.getenv("CALIBRE_RESCUE_HISTOR
 
 # Live intake is opt-in and separate from outreach and every preview provider.
 SAAS_MODE = os.getenv("CALIBRE_SAAS_MODE", "simulation")
-SAAS_DISCOVERY_VALIDATED = os.getenv("CALIBRE_SAAS_DISCOVERY_VALIDATED") == "1"
 SAAS_SCHEDULE = os.getenv("CALIBRE_SAAS_SCHEDULE") == "1"
 SAAS_APOLLO_KEY = os.getenv("CALIBRE_SAAS_APOLLO_KEY", "")
 SAAS_APOLLO_TENANT = os.getenv("CALIBRE_SAAS_APOLLO_TENANT", "")

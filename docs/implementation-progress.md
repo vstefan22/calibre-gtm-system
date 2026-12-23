@@ -1,6 +1,12 @@
 # Implementation progress
 
+## Prebuilt Monday.com discovery
+
+Prebuilt now posts the dotted `monday.com` technology value, 300–1,000 employee range, four locations including UK, dynamic list exclusions and pagination in the Company Search JSON body. GTM requests the company fields needed for screening and keeps 100 records per page. Archived `monday_com` searches remain eligible for local reuse. All 54 SaaS tests passed on PostgreSQL with simulated providers, including the intercepted HTTP payload and legacy queue checks. Next, restart the worker and inspect the first authorized Prebuilt search for returned count, headquarters and employee coverage. Live yield remains unverified.
+
 ## Free Fit Check Sales evidence
+
+Removed the discovery validation switch after the operator tested the Apollo filters in their account. A mocked transport regression confirms the worker sends both filters with request tracking enabled. All 54 SaaS tests passed on PostgreSQL. The next step for an existing worker is to restart it with the updated code and start a new screening attempt.
 
 The operator confirmed that a match from Apollo's 50+ Sales filter is sufficient when the response omits the exact count. GTM still holds contradictory results before paid verification. A migration returns companies held solely for this missing count to the queue when their archived Free Fit Check search used the filter. Prebuilt crossover checks still require evidence for Sales. All 54 SaaS tests passed on PostgreSQL with simulated providers. The next preview upgrade step is to apply migration 0008 alongside any earlier pending SaaS migrations.
 

@@ -98,7 +98,7 @@ def offline(test):
 class ProviderContractTests(SimpleTestCase):
     def setUp(self):
         offline(self)
-        self.apollo = Apollo("synthetic-key", {Offer.FIT: "sales-cloud-fixture", Offer.PREBUILT: "monday-fixture"})
+        self.apollo = Apollo("synthetic-key", {Offer.FIT: "sales-cloud-fixture", Offer.PREBUILT: "monday.com"})
 
     def test_company_list_updates_send_required_accounts_modality(self):
         with patch.object(self.apollo, "call") as transport:
@@ -147,24 +147,28 @@ class ProviderContractTests(SimpleTestCase):
         calls = [args.args[0] for args in opener.open.call_args_list]
         self.assertEqual([call.get_method() for call in calls], ["POST", "POST"])
         self.assertEqual([urlsplit(call.full_url).path for call in calls], ["/api/v1/mixed_companies/search"] * 2)
-        fit, prebuilt = [parse_qs(urlsplit(call.full_url).query) for call in calls]
+        fit = parse_qs(urlsplit(calls[0].full_url).query)
+        self.assertEqual(urlsplit(calls[1].full_url).query, "")
+        prebuilt = json.loads(calls[1].data)
         department = "organization_department_or_subdepartment_counts[master_sales]"
         self.assertEqual(fit[department + "[min]"], ["50"])
         self.assertEqual(fit[department + "[max]"], ["500"])
         self.assertFalse(any("department" in key for key in prebuilt))
         self.assertEqual(fit["organization_num_employees_ranges[]"], ["51,500"])
-        self.assertEqual(prebuilt["organization_num_employees_ranges[]"], ["300,1000"])
+        self.assertEqual(prebuilt["organization_num_employees_ranges"], ["300,1000"])
         self.assertEqual(fit["currently_using_any_of_technology_uids[]"], ["sales-cloud-fixture"])
-        self.assertEqual(prebuilt["currently_using_any_of_technology_uids[]"], ["monday-fixture"])
-        self.assertEqual(prebuilt["page"], ["2"])
+        self.assertEqual(prebuilt["currently_using_any_of_technology_uids"], ["monday.com"])
+        self.assertEqual(prebuilt["page"], 2)
+        self.assertEqual(prebuilt["per_page"], 100)
+        self.assertEqual(prebuilt["not_account_label_ids"], ["outbound", "partners"])
+        self.assertEqual(prebuilt["organization_locations"], ["United States", "Australia", "UK", "Canada"])
+        self.assertIn("account.estimated_num_employees", prebuilt["fields"])
+        self.assertIn("account.country", prebuilt["fields"])
+        self.assertCountEqual(fit["organization_locations[]"], ["United States", "United Kingdom", "Canada", "Australia"])
         for query in [fit, prebuilt]:
-            self.assertCountEqual(
-                query["organization_locations[]"], ["United States", "United Kingdom", "Canada", "Australia"]
-            )
             self.assertNotIn("not_organization_websites_list[]", query)
             self.assertNotIn("not_account_label_ids[]", query)
-        for call in calls:
-            self.assertEqual(json.loads(call.data), {"not_account_label_ids": ["outbound", "partners"]})
+        self.assertEqual(json.loads(calls[0].data), {"not_account_label_ids": ["outbound", "partners"]})
         self.assertTrue(more)
         self.assertEqual(
             [(row.organization_id, row.account_id) for row in rows], [("org-one", ""), ("org-two", "account-two")]
@@ -185,12 +189,16 @@ class ProviderContractTests(SimpleTestCase):
             call.call_args_list[1].kwargs["body"], {"account_label_ids": ["q"], "page": 2, "per_page": 100}
         )
 
-    @override_settings(SAAS_DISCOVERY_VALIDATED=False)
-    def test_live_worker_requires_validated_filters(self):
+    def test_observed_company_search_dispatches_with_both_filters(self):
         self.apollo.observe = Mock()
-        with patch.object(self.apollo, "call", side_effect=AssertionError("Unverified discovery")):
-            with self.assertRaisesMessage(ProviderError, "tenant validation"):
-                self.apollo.search(Offer.FIT, [], 1)
+        with patch("gtm.saas.providers.request", return_value={"organizations": []}) as transport:
+            self.assertEqual(self.apollo.search(Offer.FIT, ["qualified"], 1), ([], False))
+        self.apollo.observe.assert_called_once()
+        self.assertEqual(transport.call_args.kwargs["body"], {"not_account_label_ids": ["qualified"]})
+        self.assertEqual(
+            transport.call_args.kwargs["query"]["organization_department_or_subdepartment_counts[master_sales][min]"],
+            50,
+        )
 
     def test_bulk_accounts_match_by_identity_and_reject_wrong_domain(self):
         candidates = [
@@ -224,14 +232,14 @@ class ProviderContractTests(SimpleTestCase):
             self.assertEqual(self.apollo.company_lists(), {"outbound": "Cold Outbound", "partners": "Partnership"})
         call.assert_called_once_with("GET", "/labels")
 
-    def test_company_search_normalizes_periods_in_apollo_technology_uid(self):
-        apollo = Apollo("fixture", {Offer.FIT: "Salesforce Sales Cloud", Offer.PREBUILT: "monday.com"})
+    def test_company_search_uses_dotted_monday_uid_even_with_legacy_configuration(self):
+        apollo = Apollo("fixture", {Offer.FIT: "Salesforce Sales Cloud", Offer.PREBUILT: "monday_com"})
         self.assertEqual(
             apollo.search_request(Offer.FIT, [], 1)["currently_using_any_of_technology_uids[]"],
             ["salesforce_sales_cloud"],
         )
         self.assertEqual(
-            apollo.search_request(Offer.PREBUILT, [], 1)["currently_using_any_of_technology_uids[]"], ["monday_com"]
+            apollo.search_request(Offer.PREBUILT, [], 1)["currently_using_any_of_technology_uids"], ["monday.com"]
         )
 
     def test_theirstack_batches_domains_and_isolates_ambiguous_provider_rows(self):
@@ -685,6 +693,10 @@ class IntakeTests(TestCase):
         self.assertEqual(first.state, IntakeRun.State.COMPLETE)
         self.assertEqual(first.apollo_pages, 2)
         self.assertEqual(ApolloCompany.objects.filter(state="waiting").count(), 27)
+        page = first.discovery_pages.get(offer=Offer.PREBUILT)
+        self.assertEqual(page.filters.pop("currently_using_any_of_technology_uids"), ["monday.com"])
+        page.filters["currently_using_any_of_technology_uids[]"] = ["monday_com"]
+        page.save(update_fields=["filters"])
         with patch.object(self.apollo, "search", side_effect=AssertionError("Saved queue must be used first")):
             second = self.run_intake()
         self.assertEqual((second.number, second.state, second.apollo_pages), (2, IntakeRun.State.COMPLETE, 0))
