@@ -27,7 +27,6 @@ class Verification:
 
     def submit(self, checks):
         pending = list(checks)
-        retry = False
         while pending:
             at = self.clock()
             month = at.date().replace(day=1)
@@ -66,7 +65,7 @@ class Verification:
                     continue
                 batch = pending[:size]
                 with transaction.atomic():
-                    event = self.observe("theirstack", retry=retry, slot=slot, reserved=LOOKUP_COST * size)
+                    event = self.observe("theirstack", slot=slot, reserved=LOOKUP_COST * size)
                     members = VerificationMember.objects.bulk_create(
                         [
                             VerificationMember(request=event, verification=check, position=i)
@@ -98,9 +97,7 @@ class Verification:
                             ProviderRequest.objects.filter(pk=event.pk).update(
                                 estimated_credits=0, outcome="declined", completed_at=now()
                             )
-                        retry_dates.append(usage.cooldown_until)
-                        retry = True
-                        continue
+                        raise
                     if error.status in {400, 401, 403, 422}:
                         with transaction.atomic():
                             usage.credits -= reserve
@@ -133,8 +130,9 @@ class Verification:
                             pk=self.run.pk, generation=self.run.generation, cancelled_at=None
                         ).update(theirstack_slot=slot)
                     self.run.theirstack_slot = slot
+                if uncertain:
+                    raise ProviderError("TheirStack returned an uncertain verification result. Check the batch receipt.", 422)
                 pending = pending[size:]
-                retry = False
                 break
             else:
                 raise ProviderError(

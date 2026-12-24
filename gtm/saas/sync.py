@@ -50,6 +50,7 @@ def apply_batch(run, apollo, lists, candidates, at):
     initial = {}
     observed = {}
     failure = None
+    ids = {}
     try:
         ids = apollo.resolve_accounts(candidates)
         counts = Counter(ids.values())
@@ -72,23 +73,29 @@ def apply_batch(run, apollo, lists, candidates, at):
         with transaction.atomic():
             CandidateIdentity.objects.bulk_create(claims)
             update_rows(resolved, ["account_id"])
-        keys = [c.account_id for c in resolved]
+        ids = {c.pk: c.account_id for c in resolved}
+        keys = list(ids.values())
         observed = apollo.read_memberships(keys, lists) if keys else {}
         initial = observed
         for remove in (False, True):
             updates = groups(resolved, observed, remove)
+            if not updates:
+                continue
+            # A lost write response invalidates any pre-write observation.
+            observed = {}
             for names, accounts in updates.items():
                 apollo.change_memberships(accounts, set(names), add=not remove)
-            if updates:
-                observed = apollo.read_memberships(keys, lists)
+            observed = apollo.read_memberships(keys, lists)
     except ProviderError as error:
         failure = error
     with transaction.atomic():
         locked = Candidate.objects.select_for_update().in_bulk([c.pk for c in candidates])
         for member in members:
             c = locked[member.candidate_id]
-            remote = observed.get(c.account_id)
+            remote = observed.get(ids.get(c.pk))
             member.observed = {
+                "account_id": c.account_id,
+                "target_list_id": lists[LISTS[member.desired]],
                 "before": sorted(initial.get(c.account_id, [])) if c.account_id in initial else None,
                 "after": sorted(remote) if remote is not None else None,
             }
@@ -103,10 +110,15 @@ def apply_batch(run, apollo, lists, candidates, at):
                 c.sync_error = "Account identity or membership could not be confirmed uniquely."
             elif remote != {LISTS[c.status]}:
                 c.sync_state = "verification_pending"
-                c.sync_error = "Managed memberships differ from the decision."
+                target = LISTS[c.status]
+                c.sync_error = (
+                    f"Account missing from {target} in Apollo list search."
+                    if target not in remote
+                    else f"Account also appears in {', '.join(sorted(remote - {target}))}."
+                )
             else:
                 c.sync_state = "confirmed"
-                c.synced_at = at
+                c.synced_at = now()
                 c.sync_error = ""
             if c.sync_state != "confirmed":
                 c.synced_at = None
@@ -138,24 +150,6 @@ def synchronize(run, apollo, at, recovery=False):
         pending = pending.filter(Q(next_sync__lte=at) | Q(sync_state__in=["pending", "dispatching"]))
     lists = None
     candidates = []
-    if run.scheduled and not recovery:
-        # Rotate through the oldest confirmations without rereading the entire account directory.
-        candidates = list(
-            Candidate.objects.filter(scope=run.scope, synced_at__isnull=False, sync_state="confirmed")
-            .exclude(account_id="")
-            .order_by("synced_at", "pk")[:100]
-        )
-        if candidates:
-            pending = pending.exclude(pk__in=[c.pk for c in candidates])
-            lists = apollo.managed_lists((run.list_snapshot or {}).get("company_lists") or apollo.company_lists())
-            # Only resolve individual identities for accounts whose managed status changed.
-            seen = apollo.read_memberships([c.account_id for c in candidates], lists)
-            unchanged = [c.pk for c in candidates if seen.get(c.account_id) == {LISTS[c.status]}]
-            Candidate.objects.filter(pk__in=unchanged, sync_state="confirmed").update(synced_at=at)
-            drift = [c for c in candidates if c.pk not in unchanged]
-            if drift:
-                apply_batch(run, apollo, lists, drift, at)
-            candidates = []
     for c in pending.iterator(chunk_size=100):
         if lists is None:
             directory = (run.list_snapshot or {}).get("company_lists")
@@ -168,3 +162,22 @@ def synchronize(run, apollo, at, recovery=False):
             candidates = []
     if candidates:
         apply_batch(run, apollo, lists, candidates, at)
+
+    # New decisions take priority over periodic checks of older confirmations.
+    if recovery:
+        return
+    older = list(
+        Candidate.objects.filter(scope=run.scope, synced_at__lte=at - timedelta(days=1), sync_state="confirmed")
+        .exclude(account_id="")
+        .order_by("synced_at", "pk")[:100]
+    )
+    if not older:
+        return
+    if lists is None:
+        lists = apollo.managed_lists((run.list_snapshot or {}).get("company_lists") or apollo.company_lists())
+    seen = apollo.read_memberships([c.account_id for c in older], lists)
+    unchanged = {c.pk for c in older if seen.get(c.account_id) == {LISTS[c.status]}}
+    Candidate.objects.filter(pk__in=unchanged, sync_state="confirmed").update(synced_at=now())
+    drift = [c for c in older if c.pk not in unchanged]
+    if drift:
+        apply_batch(run, apollo, lists, drift, at)

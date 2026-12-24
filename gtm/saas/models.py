@@ -29,7 +29,12 @@ class IntakeRun(Record):
     problems = models.JSONField(default=dict)
     retry_at = models.DateTimeField(null=True)
     apollo_pages = models.PositiveIntegerField(default=0)
+    scheduled_pages_at_takeover = models.PositiveIntegerField(null=True)
     theirstack_slot = models.PositiveSmallIntegerField(default=1)
+
+    @property
+    def uses_daily_budget(self):
+        return self.scheduled and self.scheduled_pages_at_takeover is None
 
     class Meta:
         constraints = [

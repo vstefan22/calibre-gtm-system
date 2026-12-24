@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { OfferReview } from '../screening/OfferReview'
 import { TableCell, TableRow } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -14,6 +16,7 @@ type Entry = {
   id:string; decision_id?:string; name?:string; domain?:string; day?:string; number?:number; offer?:string; at?:string; created_at:string
   request_id?:string; sync_batch?:string; run?:string; run_id?:string; discovery?:string; position?:number; state?:string; status?:string; outcome?:string
   reason?:string; sync?:string; sync_state?:string; sync_version?:number; sync_error?:string; problem?:string; kind?:string; operation?:string
+  next_sync?:string; synced_at?:string; sync_attempts?:number
   provider_credits?:number; estimated_credits?:number; reserved?:number; size?:number; members?:Entry[]
   attempts?:{request_id:string;position:number;outcome:string;created_at:string}[]
   synchronization?:{batch_id:string;outcome:string;created_at:string}[]
@@ -33,13 +36,7 @@ function outcome(row:Entry) {
 }
 function Detail({row,section}:{row:Entry;section:string}) {
   const client=useQueryClient()
-  const review=useMutation({
-    mutationFn:({decision,evidence}:{decision:string;evidence:string})=>request<{status:string},object>(
-      '/api/saas-intake/decisions/'+row.decision_id+'/review/',{
-        method:'POST',data:{version:row.sync_version,key:crypto.randomUUID(),decision,evidence},
-      }),
-    onSuccess:()=>void client.invalidateQueries({queryKey:['company-intake']}),
-  })
+  const [notice,setNotice]=useState('')
   const reconcile=useMutation({
     mutationFn:()=>request<{state:string},object>('/api/saas-intake/synchronization/'+row.id+'/reconcile/',{
       method:'POST',data:{version:row.sync_version,key:crypto.randomUUID()},
@@ -59,26 +56,16 @@ function Detail({row,section}:{row:Entry;section:string}) {
     {row.pages?.map(id=><p key={id}>Apollo batch {refLink('discovery-batches',id)}</p>)}
     {row.batches?.map(id=><p key={id}>TheirStack batch {refLink('verification-batches',id)}</p>)}
     {section==='synchronization' && row.sync_state!=='not_applicable' && <>
+      {row.next_sync && <p>Next membership check: {eventTime(row.next_sync)}</p>}
+      {row.synced_at && <p>Last confirmed: {eventTime(row.synced_at)}</p>}
+      {row.sync_state==='blocked' && <p role="alert">Automatic retries stopped. Review the list before reconciling.</p>}
       <button type="button" disabled={reconcile.isPending || row.sync_state==='dispatching'} onClick={()=>reconcile.mutate()}>Reconcile Apollo membership</button>
       {reconcile.isSuccess && <p role="status">Membership check queued.</p>}
       {reconcile.error && <p role="alert">{messageFor(reconcile.error,'Reconciliation failed.')}</p>}
     </>}
-    {section==='companies' && row.status==='review' && row.sync!=='not_applicable' && <form onSubmit={event=>{
-      event.preventDefault()
-      const form=new FormData(event.currentTarget)
-      review.mutate({decision:String(form.get('decision')),evidence:String(form.get('evidence'))})
-    }}>
-      <label>Technology evidence and source for {offer(row.offer)}<br/>
-        <textarea name="evidence" required minLength={12} maxLength={1000} rows={3} style={{width:'100%'}}/>
-      </label>
-      <select aria-label="Manual decision" name="decision" defaultValue="" required>
-        <option value="" disabled>Choose a decision</option>
-        <option value="qualify">I verified the required technology. Add to CRM</option>
-        <option value="disqualify">Disqualify</option>
-      </select>
-      <button type="submit" disabled={review.isPending}>Save review</button>
-      {review.error && <p role="alert">{messageFor(review.error,'Could not save the review.')}</p>}
-    </form>}
+    {notice && <p role="status">{notice}</p>}
+    {section==='companies' && row.status==='review' && row.sync!=='not_applicable' && row.decision_id && !notice &&
+      <OfferReview name={title(row)} decisionId={row.decision_id} version={row.sync_version} onSaved={setNotice}/>}
     {row.sources?.map(id=><p key={id}>Company {refLink('companies',id)}</p>)}
     {row.attempts?.length===0 && row.status && <p>No linked verification batch. Earlier records may predate batch tracking.</p>}
     {row.attempts?.map(a=><p key={a.request_id}>{eventTime(a.created_at)} · TheirStack {refLink('verification-batches',a.request_id)} · member {a.position} · {display(a.outcome)}</p>)}
@@ -106,6 +93,7 @@ export function Ledger() {
   const query=useQuery({
     queryKey:['company-intake','ledger',params.toString()],
     enabled:valid,
+    refetchInterval:section==='synchronization'?30000:false,
     queryFn:({signal})=>request<Entry | {rows:Entry[];page:Page}>('/api/saas-intake/'+section+'/'+(id?id+'/':'?'+params.toString()),{signal}),
   })
   const data=query.data
@@ -126,7 +114,7 @@ export function Ledger() {
         <select aria-label="Decision" name="status" defaultValue={params.get('status') || ''}><option value="">All decisions</option><option value="qualified">Qualified</option><option value="rejected">Rejected</option><option value="review">Needs more info</option></select>
       </>}
       <select aria-label="Processing state" name="state" defaultValue={params.get('state') || ''}><option value="">All states</option>
-        {(section==='companies'?['waiting','verification_pending','verified_pending_decision','screened','routed','held','excluded']:['pending','dispatching','confirmed','blocked','verification_pending','uncertain']).map(s=><option key={s} value={s}>{display(s)}</option>)}</select>
+        {(section==='companies'?['waiting','verification_pending','verified_pending_decision','screened','routed','held','excluded']:['pending','dispatching','confirmed','blocked','unverified','verification_pending','uncertain']).map(s=><option key={s} value={s}>{display(s)}</option>)}</select>
       <button type="submit">Filter</button><Link to={'?ledger='+section}>Clear filters</Link>
     </form>}
     {valid && (query.error ? <LoadError error={messageFor(query.error,'Could not load screening history.')} retry={()=>void query.refetch()}/> :

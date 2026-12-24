@@ -1,6 +1,7 @@
 import { TableCell, TableRow } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
+import { OfferReview, offerNames } from './OfferReview'
 import { Link, useSearchParams } from 'react-router-dom'
 import { messageFor, request } from '../../shared/http'
 import type { Page } from '../../shared/types'
@@ -22,8 +23,11 @@ type Intake = {
   uncertain_credits: number
   retries: number
   credits: Record<string, { reported: number | null; estimated: number | null }>
+  screening_stopped: boolean
   provider_problem: string
   sync_pending: number
+  sync_blocked: number
+  sync_unverified: number
   sync_error: string
 }
 
@@ -64,15 +68,15 @@ export function CompanyIntake() {
       <button type="button" disabled={start.isPending}
         onClick={() => start.mutate(active ? {
           action: 'cancel', run_id: data.run_id, generation: data.generation,
-        } : {key:crypto.randomUUID()})}>{active ? 'Cancel screening' : 'Run screening now'}</button>
+        } : {key:crypto.randomUUID()})}>{active ? 'Cancel screening' : data.screening_stopped ? 'Resume screening' : 'Run screening now'}</button>
       {data.uncertain_credits>0 && <p role="alert">{data.uncertain_credits} credits reserved for unresolved requests.</p>}
       {data.cancelled && <p>Screening cancelled. Saved results are available for the next run.</p>}
       <p aria-live="polite">{data.day} · {{
-        idle: 'Ready', queued: 'Queued', running: 'Running', incomplete: 'Incomplete', complete: data.sync_pending ? 'Screening complete, sync pending' : 'Complete',
+        idle: 'Ready', queued: 'Queued', running: 'Running', incomplete: data.screening_stopped ? 'Stopped · manual resume required' : 'Incomplete', complete: data.sync_pending ? 'Screening complete, sync pending' : 'Complete',
       }[data.state]}{data.phase && phases[data.phase] ? ' · ' + phases[data.phase] : ''}</p>
       <dl className="facts">{data.offers.map(offer => <div key={offer.id}>
-        <dt>{offer.name}</dt><dd>{offer.qualified}/{offer.target} qualified · {offer.saved} saved for screening
-          <div>{offer.saved_crossovers} routed and waiting · {offer.manual_qualified} manually qualified today</div>
+        <dt>{offer.name}</dt><dd>{offer.qualified}/{offer.target} qualified{offer.manual_qualified > 0 && `, including ${offer.manual_qualified} manual`}
+          <div>{offer.saved} saved for screening · {offer.saved_crossovers} routed and waiting</div>
           {offer.problem && <p>{offer.problem}</p>}</dd>
       </div>)}</dl>
       {data.run_id && <dl className="facts">
@@ -86,6 +90,14 @@ export function CompanyIntake() {
         })}
       </dl>}
       {data.sync_pending > 0 && <p>Apollo list updates pending: {data.sync_pending}</p>}
+      {data.sync_blocked > 0 && <p role="alert">
+        <Link to="?ledger=synchronization&state=blocked">{data.sync_blocked} blocked Apollo updates</Link>
+        {' · '}Review required. Automatic retries stopped.
+      </p>}
+      {data.sync_unverified > 0 && <p role="alert">
+        <Link to="?ledger=synchronization&state=unverified">{data.sync_unverified} unverified Apollo updates</Link>
+        {' · '}Waiting for another membership check.
+      </p>}
       {data.provider_problem && <p role="alert">{data.provider_problem}</p>}
       {data.sync_error && <p role="alert">{data.sync_error}</p>}
     </> : !status.error && <Loading/>}
@@ -97,6 +109,9 @@ export function CompanyIntake() {
 
 type ManualReview = {
   id: string
+  decision_id: string | null
+  sync_version: number | null
+  reason: string
   company_name: string
   domain: string
   source_offer: string
@@ -106,37 +121,40 @@ type ManualReview = {
   apollo: { company: unknown; filters: unknown; fetched_at: string }
 }
 
-const offerNames: Record<string, string> = { fit: 'Free Fit Check', prebuilt: 'Prebuilt' }
 const signalStates: Record<string, string> = { detected: 'Detected', not_detected: 'Not detected', unknown: 'Unknown' }
 
 export function ManualCompanyReview() {
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
+  const search = params.get('q') || ''
+  const [editing, setEditing] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
-  const client = useQueryClient()
   const page = params.get('page') || '1'
   const review = useQuery({
-    queryKey: [...intakeKey, 'manual-review', page],
+    queryKey: [...intakeKey, 'manual-review', page, search],
     queryFn: ({ signal }) => request<{ rows: ManualReview[]; page: Page }>(
-      intakePath + 'manual-review/?' + new URLSearchParams({ page }), { signal },
+      intakePath + 'manual-review/?' + new URLSearchParams({ page, q: search }), { signal },
     ),
-  })
-  const decide = useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: 'qualify' | 'disqualify' }) =>
-      request<{ status: string }, { decision: string }>(intakePath + 'manual-review/' + id + '/decision/',
-        { method: 'POST', data: { decision } }),
-    onSuccess: ({ status }) => setNotice(status === 'qualified' ? 'Company qualified and added to CRM.' : 'Company disqualified.'),
-    onSettled: () => void client.invalidateQueries({ queryKey: intakeKey }),
   })
   return <>
     <header className="page-head"><h1>Manual company review</h1></header>
     <p><Link to="/operations/">Company screening</Link></p>
-    <p>Review the missing facts before choosing Qualify. Your decision is recorded separately from the automated run.</p>
+    <p>Confirm the missing facts to add a company to CRM. Manual approvals count toward the selected offer’s target.</p>
+    <form className="filters" key={search} onSubmit={event => {
+      event.preventDefault()
+      const q = String(new FormData(event.currentTarget).get('q') || '').trim()
+      setParams(q ? { q } : {})
+      setEditing(null)
+      setNotice('')
+    }}>
+      <input name="q" aria-label="Company or domain" placeholder="Company or domain" defaultValue={search}/>
+      <button type="submit">Search</button>
+      {search && <Link to="/screening/manual-review/">Show all reviews</Link>}
+    </form>
     {notice && <p role="status">{notice}</p>}
-    {decide.error && <p role="alert">{messageFor(decide.error, 'Could not save the manual decision.')}</p>}
     {review.error ? <LoadError error={messageFor(review.error, 'Could not load companies for review.')}
       retry={() => void review.refetch()} /> : !review.data ? <Loading /> : <>
       <DataTable columns={['Company', 'Offer', 'Technology evidence', 'Missing facts', 'Decision']}>
-        {review.data.rows.length ? review.data.rows.map(row => <TableRow key={row.id}>
+        {review.data.rows.length ? review.data.rows.map(row => <Fragment key={row.id}><TableRow>
           <TableCell>{row.company_name}<div>{row.domain}</div>
             <details>
               <summary>Apollo evidence</summary>
@@ -148,15 +166,20 @@ export function ManualCompanyReview() {
           <TableCell>Salesforce · {signalStates[row.signals.salesforce?.status] || 'Unknown'}
             <div>Monday.com · {signalStates[row.signals.monday?.status] || 'Unknown'}</div>
           </TableCell>
-          <TableCell>{row.missing_facts.map(fact => <div key={fact}>{fact}</div>)}</TableCell>
+          <TableCell>{row.reason || row.missing_facts.map(fact => <div key={fact}>{fact}</div>)}</TableCell>
           <TableCell>
-            <button type="button" disabled={decide.isPending}
-              onClick={() => decide.mutate({ id: row.id, decision: 'qualify' })}>Qualify</button>
-            {' '}
-            <button type="button" disabled={decide.isPending}
-              onClick={() => decide.mutate({ id: row.id, decision: 'disqualify' })}>Disqualify</button>
+            <button type="button" aria-expanded={editing === row.id}
+              onClick={() => { setNotice(''); setEditing(editing === row.id ? null : row.id) }}>
+              {row.decision_id ? 'Review technology' : 'Review offers'}
+            </button>
           </TableCell>
-        </TableRow>) : <EmptyRow columns={5}>No companies awaiting manual review.</EmptyRow>}
+        </TableRow>
+        {editing === row.id && <TableRow><TableCell colSpan={5}>
+          <OfferReview name={row.company_name} decisionId={row.decision_id} routeId={row.id}
+            version={row.sync_version} proposedOffer={row.proposed_offer}
+            onSaved={message => { setEditing(null); setNotice(message) }} onCancel={() => setEditing(null)}/>
+        </TableCell></TableRow>}
+        </Fragment>) : <EmptyRow columns={5}>{search ? 'No matching companies awaiting review.' : 'No companies awaiting manual review.'}</EmptyRow>}
       </DataTable>
       {review.data.page.pages > 1 && <Pagination page={review.data.page}/>}
     </>}
@@ -217,7 +240,7 @@ export function ApolloCandidates() {
 }
 
 type LogPage = {
-  rows: { name: string; reason: string }[]
+  rows: { name: string; reason: string; domain?: string; offer?: string; reviewable?: boolean }[]
   page: Page
 }
 
@@ -233,11 +256,19 @@ export function ScreeningLog({ excluded = false }: { excluded?: boolean }) {
     <header className="page-head"><h1>{excluded ? 'Excluded companies' : 'Screening results'}</h1></header>
     <p><Link to="/operations/">Company screening</Link> · {excluded ?
       <Link to="/screening/results/">Screening results</Link> : <Link to="/screening/excluded/">Excluded companies</Link>}</p>
+    {!excluded && <p><Link to="/screening/manual-review/">Manual company review</Link></p>}
     {log.error ? <LoadError error={messageFor(log.error, 'Could not load companies.')} retry={() => void log.refetch()}/> :
       !log.data ? <Loading/> : <>
         <DataTable columns={['Company name', 'Reason']}>
           {log.data.rows.length ? log.data.rows.map((row, i) =>
-            <TableRow key={i}><TableCell>{row.name}</TableCell><TableCell>{row.reason}</TableCell></TableRow>
+            <TableRow key={i}><TableCell>{row.name}{row.domain && <div>{row.domain}</div>}</TableCell>
+              <TableCell>{row.reason}
+                {row.reviewable && row.domain && row.offer && <div>
+                  <Link to={'/screening/manual-review/?q=' + encodeURIComponent(row.domain)}>
+                    Review both offers
+                  </Link>
+                </div>}
+              </TableCell></TableRow>
           ) : <EmptyRow columns={2}>No companies to show.</EmptyRow>}
         </DataTable>
         {log.data.page.pages > 1 && <Pagination page={log.data.page}/>}

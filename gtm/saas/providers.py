@@ -262,7 +262,6 @@ class Apollo:
             uid) for offer, uid in technology_uids.items()}
         self.observe = None
         self.request_kind = ""
-        self._known_labels = {}
 
     def call(self, method, path, **kwargs):
         event = self.observe(self.request_kind) if self.observe else None
@@ -377,15 +376,12 @@ class Apollo:
 
     def resolve_accounts(self, candidates):
         ids = {}
-        self._known_labels = {}
         fresh = []
         for c in candidates:
             if c.account_id:
                 row = company_row(self.account(c.account_id), "account")
                 if matches(c, row):
                     ids[c.pk] = c.account_id
-                    if isinstance(row.payload.get("label_ids"), list):
-                        self._known_labels[c.account_id] = account_labels(row)
             elif c.sync_state in {"uncertain", "dispatching", "blocked"}:
                 rows = [company_row(r, "account") for r in self.read_pages(
                     "accounts", {"q_organization_name": c.name})]
@@ -420,46 +416,49 @@ class Apollo:
         return ids
 
     def read_memberships(self, ids, lists):
-        cached, self._known_labels = self._known_labels, {}
-        known = {i: {name for name, k in lists.items(
-        ) if k in cached[i]} for i in ids if i in cached}
-        ids = [i for i in ids if i not in known]
-        if len(ids) <= 3:
-            return {**known, **{i: self.memberships(i, lists) for i in ids}}
-        # A complete union read proves absences. Missing labels require individual confirmation.
-        result = {i: set() for i in ids}
-        unknown = set()
-        names = {v: k for k, v in lists.items()}
-        for index, row in enumerate(self.read_pages("accounts", {"account_label_ids": list(names)})):
-            if index >= (len(ids) - 1) * PAGE_SIZE:
-                return {**known, **{i: self.memberships(i, lists) for i in ids}}
-            if not isinstance(row, dict):
-                raise ProviderError("Malformed managed list member.")
-            key = str(row.get("id") or "")
-            if not key:
-                raise ProviderError("Incomplete managed-list readback.")
-            if key in result:
-                labels = row.get("label_ids")
-                if not isinstance(labels, list) or not set(labels).intersection(names):
-                    unknown.add(key)
-                else:
-                    result[key].update(names[v] for v in labels if v in names)
-        for key in unknown:
-            result[key] = self.memberships(key, lists)
-        return {**known, **result}
-
-    def memberships(self, account_id, lists):
-        account = self.account(account_id)
-        ids = account.get("label_ids")
-        if isinstance(ids, list):
-            return {name for name, label_id in lists.items() if label_id in ids}
-        result = set()
-        for name, label_id in lists.items():
-            filters = {"account_label_ids": [label_id]}
-            if account.get("name"):
-                filters["q_organization_name"] = account["name"]
-            if any(str(row.get("id")) == account_id for row in self.read_pages("accounts", filters)):
-                result.add(name)
+        # A saved account can report a label even when absent from that list.
+        # Check each list independently, including for a one-account retry.
+        result = {key: set() for key in ids}
+        if not result:
+            return result
+        for name, label in lists.items():
+            seen = set()
+            expected = None
+            for page in range(1, 501):
+                payload = self.call(
+                    "POST", "/accounts/search",
+                    body={"account_label_ids": [label], "page": page, "per_page": PAGE_SIZE},
+                )
+                rows = list_rows(payload, "accounts")
+                info = payload.get("pagination")
+                if not isinstance(info, dict):
+                    raise ProviderError(f"Missing Apollo pagination for {name}.")
+                total = info.get("total_entries")
+                if (
+                    type(total) is not int or total < 0
+                    or info.get("page") != page
+                    or info.get("per_page", PAGE_SIZE) != PAGE_SIZE
+                    or info.get("total_pages", (total + PAGE_SIZE - 1) // PAGE_SIZE)
+                    != (total + PAGE_SIZE - 1) // PAGE_SIZE
+                    or (expected is not None and total != expected)
+                    or len(rows) != min(PAGE_SIZE, total - len(seen))
+                ):
+                    raise ProviderError(f"Incomplete or changing Apollo list: {name}.")
+                expected = total
+                for row in rows:
+                    key = row.get("id") if isinstance(row, dict) else None
+                    if not isinstance(key, str) or not key or key in seen:
+                        raise ProviderError(f"Invalid or repeated account in {name}.")
+                    seen.add(key)
+                    labels = row.get("label_ids")
+                    if not isinstance(labels, list) or label not in labels:
+                        raise ProviderError(f"Apollo returned conflicting membership for {name}.")
+                    if key in result:
+                        result[key].add(name)
+                if len(seen) == total:
+                    break
+            else:
+                raise ProviderError(f"Apollo list exceeds the verification limit for {name}.", 422)
         return result
 
     def change_memberships(self, account_id, names, add):
@@ -732,9 +731,8 @@ def providers():
     if not all([settings.SAAS_APOLLO_KEY, settings.SAAS_APOLLO_TENANT.strip(), *uids.values()]):
         raise ProviderError(
             "Configure the Apollo tenant, API credential and both exact technology identifiers.")
-    if len(settings.SAAS_APOLLO_TENANT) > 72 or settings.SAAS_APOLLO_DAILY_PAGES < 1:
-        raise ProviderError(
-            "Configure a valid Apollo tenant and a positive page budget.")
+    if len(settings.SAAS_APOLLO_TENANT) > 72:
+        raise ProviderError("Configure a valid Apollo tenant.")
     if uids != APOLLO_TECH:
         raise ProviderError(
             "Configure the exact Apollo technology identifiers for Salesforce Sales Cloud and Monday.com."

@@ -651,3 +651,175 @@ Apollo did not report the charge in a response header. No live writes
 or service changes were made. The next connector change is to preserve
 the configured `monday.com` UID on the wire and regression-test the
 serialized request. The current normalizer converts periods to underscores.
+
+### Trust Apollo search filters for the original offer
+
+SaaS screening version 5 accepts Apollo search results even when the returned
+HQ, employee count, Sales headcount or technology list is missing or conflicts
+with the query. This also applies when an operator resolves a technology review.
+The search filters, identity checks, exclusions, suppression and independent
+TheirStack verification remain in place. A switch to another offer still
+requires that offer's headcount criteria because the original query did not
+apply them. Existing screening decisions and held rows remain unchanged.
+
+All 54 SaaS tests passed on a separate PostgreSQL database with simulated
+providers, including missing and contradictory responses, manual approval
+and crossover cases. No migration is required. The next step is to restart
+the screening worker and server with the updated code before the next run.
+
+### Limit Apollo search pages only for scheduled screening
+
+Manual starts and manual resumes bypass the daily page allowance. The first
+manual resume of an incomplete scheduled run records its scheduled page count
+and preserves its schedule identity, checkpoints and total page history.
+Scheduled retries still share the original allowance until manual takeover.
+The ten-company target per offer and provider safeguards remain in place.
+
+All 56 SaaS tests passed on isolated PostgreSQL with simulated providers,
+including budget isolation, a zero allowance, Prebuilt reservation and repeated
+manual resumes. Django found no SaaS migration drift. Migration 0009 was applied
+locally. Restart the server and screening worker with the updated code before
+the next screening run. No live screening or outbound actions were performed.
+
+### Exclude individual Apollo list matches
+
+Discovery compares each returned company's labels against the list IDs saved
+with the search. Matches are recorded as exclusions before TheirStack checks.
+Other rows remain available for screening. Repeated-page errors still hold
+the whole page.
+
+On 2026-12-23 the original exclusion error held all 100 rows of Fit Check
+page c95e5a44. Reclassified the saved response in one local transaction,
+cleared the resolved page and Fit Check errors and marked the search request
+complete. Verified four excluded and 96 waiting. The run remains incomplete
+and the separate Prebuilt search exhaustion is unchanged. No provider calls
+or screening runs were started.
+
+All 57 SaaS tests passed on isolated PostgreSQL with simulated providers,
+including a mixed 100-row page and a fully excluded response. No migration
+is needed for this change. Restart the screening worker with this code before
+the next authorized run. It will use waiting rows before fetching new pages.
+
+### Verify Apollo sync against saved account lists
+
+The [December 23 audit](apollo-exclusion-investigation-2026-12-23.md)
+confirmed a discrepancy between four individual account labels and the
+saved Qualified list. Verified the new reader on all 29 previously confirmed
+accounts using three read-only saved-list requests. Sixteen Qualified and
+nine Needs more info matched. Recorded the four missing accounts locally
+as blocked with their prior timestamps and a receipt. Read-only checks of
+the Operations summary and ledger returned exactly those four blocked
+companies, with no automatic retry scheduled.
+
+Every batch size now requires independent saved-list searches, complete
+pagination and exact account membership. Operations links to unverified
+and blocked results. Manual and scheduled screening recheck up to 100
+older confirmations after new decisions. The added reads use zero-credit
+Accounts Search and can extend worker runtime as the lists grow.
+
+All 188 Django tests passed on isolated PostgreSQL. Regression coverage
+includes partial writes, retry exhaustion, delayed membership, malformed
+pages, stale confirmations and interrupted readback before removal.
+Frontend lint, six tests, type checking, production build and git diff
+checks passed. No schema migration is needed for this change.
+
+Next, restart the application and screening worker with these changes
+before authorizing reconciliation for the four accounts. Verify actual
+list membership afterwards. No live repair, outbound action or deployment
+was performed. The underlying Apollo inconsistency remains unresolved.
+
+### Recover Prebuilt companies from the former HQ and headcount rule
+
+On 2026-12-23, run `53457ef2-74eb-48ef-8e6b-ee2e02a51950` had 1,324
+distinct Prebuilt companies across pages 1–14 held solely for “Missing or
+invalid headquarters or headcount evidence”. Verified the original Monday.com,
+location, employee range and six-list filters. No affected row had an excluded
+list match in the saved response, decision, technology check or offer route.
+
+With the worker idle, restored those rows to waiting in one local PostgreSQL
+transaction. Verified exact ID equality against the worker's discovery queue
+and confirmed 1,324 waiting across 14 pages after commit. Preserved all 67
+identity reviews, the original search evidence and the incomplete run history.
+No provider requests or screening jobs were started. Next, use the updated
+worker on the next authorized screening run so the old hold is not reapplied.
+The worker reads saved rows before requesting another Prebuilt search page.
+
+### Clean local CRM for a new screening test
+
+On 2026-12-23, reset the active local work database in one PostgreSQL
+transaction. Preserved the sole admin login, framework metadata and five
+built-in offer definitions. There were no suppression records or active runs.
+Required historical screening evidence was copied and row counts verified in
+the separate schema `calibre_screening_archive_20261223`, outside the active
+application tables. Cleared sessions, active application records, logs, queues
+and usage counters. No provider calls or remote changes were made.
+
+Verified all 108 reset tables empty and the password hash unchanged. The work
+scope reports idle, both offers at 0/10, zero saved rows, no requests, pending
+syncs or usage. External lists and provider quotas still apply. Sign in again
+with the existing account before the next test. No screening was started.
+
+### Reload the SaaS worker and stop failed screening runs
+
+On 2026-12-23 an older worker loaded before the screening changes processed
+run 39704ec5. It held the first Fit Check page and fetched 14 Prebuilt
+pages. The receipts show 15 Apollo searches and no TheirStack calls.
+Stopped the old process. Preserved the original failure reasons, receipts
+and the 67 identity reviews. Returned 96 Fit Check and 1,326 Prebuilt rows
+to waiting and excluded four list matches. No paid searches were replayed.
+
+The SaaS loop now launches a fresh process each cycle. A mid-run source
+change blocks the next discovery or verification request. Failed provider
+requests, uncertain verification and wholly unusable nonempty pages stop
+both offers and persist a manual-resume requirement across scheduled days.
+Normal final empty searches and individual exclusions remain distinct from
+batch failure. Operations exposes the reason and Resume screening action.
+
+All 195 Django tests passed on isolated PostgreSQL, including a failed later
+page, fully held or excluded pages, worker reload and scheduled restart
+prevention. Frontend lint, six tests, type checking, production build and
+git diff checks passed. The replacement loop ran multiple idle cycles with
+the same provider counts and the work run still paused. No migration is
+required. Next, refresh Operations and use Resume screening only when ready
+to spend credits. Saved inventory takes priority for each offer.
+
+### Second local reset for screening guard tests
+
+Archived the required evidence from run 39704ec5 in the separate schema
+`calibre_screening_archive_20261223_39704ec5` and reset the active work
+database in one transaction. Verified 108 empty tables, unchanged admin
+credentials, five built-in offers and no suppressions. Stopped the duplicate
+supervisor. One fresh-process SaaS loop remains. The work scope is idle with
+scheduling disabled, zero runs, requests, local usage or pending syncs, and
+both offers at 0/10 with no saved inventory. No provider call was started.
+Next, sign in again and manually start the test when ready for live usage.
+
+### Manual technology qualification from screening results
+
+Screening results now link eligible technology reviews to a searchable
+Manual company review queue. The queue includes unresolved technology checks
+alongside crossover reviews. Evidence, actor, decision time, original result
+and assigned technology are retained. Identity conflicts and suppression
+still prevent qualification. Operator approvals count separately.
+
+Verified the requested local Free Fit Check decision for avigilon.com,
+including CRM campaign, original no-match evidence, removal from the review
+queue and counts of eight automatic and one manual approval. Screening stayed
+paused. Apollo sync remains pending until the worker resumes. No live API
+calls were made. All 71 SaaS tests passed on PostgreSQL. Frontend lint,
+six tests, type checking and production build passed. No migration required.
+Next, refresh Operations to review other unresolved technology results.
+
+### Choose the opening offer in manual review
+
+Manual review and the Operations ledger now share explicit Free Fit Check
+and Prebuilt buttons. The selected offer determines the assignment, CRM
+campaign, software, route and manual count. Prior evidence and the source
+search remain intact. Known conflicting size criteria block a switch.
+Existing assignments are unchanged. No migration or live provider call
+was needed.
+
+All 73 SaaS tests passed on PostgreSQL, including both switching directions,
+duplicate submissions and conflicting headcounts. All eight frontend tests,
+lint, type checking, production build and diff checks passed. Refresh the
+review page and select a pending company to see both buttons.

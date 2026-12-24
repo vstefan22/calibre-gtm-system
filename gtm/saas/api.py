@@ -30,11 +30,12 @@ def run_status(at):
     current_scope = scope()
     runs = IntakeRun.objects.filter(scope=current_scope)
     run = (
-        runs.filter(Q(state__in=["queued", "running"]) | Q(day=day))
-        .annotate(active=Q(state__in=["queued", "running"]))
-        .order_by("-active", "-number")
+        runs.annotate(active=Q(state__in=["queued", "running"]))
+        .order_by("-active", "-day", "-number")
         .first()
     )
+    if run and not run.active and run.day != day and not run.problems.get("screening_stopped"):
+        run = None
     # Aggregate separately to avoid multiplying counts across unrelated one-to-many joins.
     with connection.cursor() as cursor:
         cursor.execute(
@@ -42,15 +43,17 @@ def run_status(at):
             SELECT 'saved', p.offer, count(*), NULL::bigint, NULL::bigint, NULL::text
             FROM saas_apollocompany a JOIN saas_apollopage p ON p.id=a.page_id
             JOIN saas_intakerun r ON r.id=p.run_id WHERE r.scope=%s AND a.state='waiting' GROUP BY p.offer
-            UNION ALL SELECT 'qualified',offer,count(*),NULL,NULL,NULL FROM saas_candidate
-            WHERE run_id=%s AND status='qualified' AND NOT manual GROUP BY offer
-            UNION ALL SELECT 'manual',c.offer,count(*),NULL,NULL,NULL FROM saas_candidate c
-            JOIN saas_offerroute o ON o.candidate_id=c.id WHERE c.scope=%s AND c.manual AND c.status='qualified'
-            AND (o.decided_at AT TIME ZONE 'Etc/GMT-1')::date=%s GROUP BY c.offer
+            UNION ALL SELECT 'qualified',offer,count(*),count(*) FILTER (WHERE manual),NULL,NULL
+            FROM saas_candidate WHERE run_id=%s AND status='qualified' GROUP BY offer
             UNION ALL SELECT o.state,o.destination,count(*),NULL,NULL,NULL FROM saas_offerroute o
             JOIN saas_technologycheck t ON t.id=o.verification_id WHERE t.scope=%s AND o.state!='closed'
             GROUP BY o.state,o.destination
-            UNION ALL SELECT 'sync','',count(*),NULL,NULL,max(sync_error) FROM saas_candidate
+            UNION ALL SELECT 'technology_review','',count(*),NULL,NULL,NULL FROM saas_candidate c
+            JOIN saas_offerroute o ON o.candidate_id=c.id
+            WHERE c.scope=%s AND c.status='review' AND c.company_id IS NULL
+            AND c.sync_state NOT IN ('not_applicable','dispatching')
+            UNION ALL SELECT 'sync','',count(*),count(*) FILTER (WHERE sync_state='blocked'),
+                count(*) FILTER (WHERE sync_state IN ('verification_pending','uncertain')),max(sync_error) FROM saas_candidate
             WHERE scope=%s AND synced_at IS NULL AND organization_id<>'' AND domain<>''
             AND reason NOT IN ('Company identity could not be verified','Company may match an existing CRM entry')
             UNION ALL SELECT 'requests',kind,count(*),sum(provider_credits),sum(estimated_credits),
@@ -62,7 +65,6 @@ def run_status(at):
                 current_scope,
                 run and run.pk,
                 current_scope,
-                day,
                 current_scope,
                 current_scope,
                 run and run.pk,
@@ -71,9 +73,10 @@ def run_status(at):
         )
         rows = cursor.fetchall()
     metrics = {(kind, key): n for kind, key, n, *_ in rows}
+    manual = {offer: count for kind, offer, _, count, *_ in rows if kind == "qualified"}
     requests = {k: n for kind, k, n, *_ in rows if kind == "requests"}
     credits = {k: dict(reported=a, estimated=b) for kind, k, _, a, b, _ in rows if kind == "requests"}
-    pending_error = next(err for kind, *_, err in rows if kind == "sync")
+    blocked, unverified, pending_error = next(row[3:] for row in rows if row[0] == "sync")
     return {
         "uncertain_credits": next(a or 0 for kind, _, _, a, *_ in rows if kind == "uncertain"),
         "day": run.day if run else day,
@@ -84,7 +87,7 @@ def run_status(at):
         "phase": run.phase if run else "",
         "scheduled": settings.SAAS_SCHEDULE,
         "cancelled": bool(run and run.cancelled_at),
-        "manual_review_pending": sum(metrics.get(("review", o), 0) for o in OFFERS),
+        "manual_review_pending": metrics["technology_review", ""] + sum(metrics.get(("review", o), 0) for o in OFFERS),
         "offers": [
             {
                 "id": offer,
@@ -93,7 +96,7 @@ def run_status(at):
                 "saved": metrics.get(("saved", offer), 0),
                 "target": target(run, offer) if run else TARGET,
                 "saved_crossovers": metrics.get(("ready", offer), 0),
-                "manual_qualified": metrics.get(("manual", offer), 0),
+                "manual_qualified": manual.get(offer, 0),
                 "problem": run.problems.get(offer, "") if run else "",
             }
             for offer in OFFERS
@@ -101,7 +104,10 @@ def run_status(at):
         "requests": requests,
         "retries": sum(int(err) for kind, *_, err in rows if kind == "requests"),
         "credits": credits,
+        "screening_stopped": bool(run and run.problems.get("screening_stopped")),
         "provider_problem": run.problems.get("provider", "") if run else "",
+        "sync_blocked": blocked,
+        "sync_unverified": unverified,
         "sync_pending": metrics["sync", ""],
         "sync_error": (run.problems.get("sync", "") if run else "") or pending_error or "",
     }
@@ -162,16 +168,25 @@ class ApolloCandidatesAPI(WorkspaceAPI):
         )
 
 
+def technology_reviews():
+    return Candidate.objects.filter(
+        scope=scope(), status=Candidate.Status.REVIEW, company_id=None, offerroute__isnull=False,
+    ).exclude(sync_state__in=["not_applicable", "dispatching"])
+
+
 class ManualReviewAPI(WorkspaceAPI):
     def get(self, request):
         items = (
             OfferRoute.objects.filter(
+                Q(state=OfferRoute.State.REVIEW) | Q(candidate__in=technology_reviews()),
                 verification__scope=scope(),
-                state=OfferRoute.State.REVIEW,
             )
-            .select_related("source__page")
+            .select_related("source__page", "candidate")
             .order_by("created_at", "pk")
         )
+        query = request.query_params.get("q", "").strip()[:253]
+        if query:
+            items = items.filter(Q(source__company__domain__icontains=query) | Q(source__company__name__icontains=query))
         page = Paginator(items, 50).get_page(request.query_params.get("page"))
         return Response(
             {
@@ -179,12 +194,15 @@ class ManualReviewAPI(WorkspaceAPI):
                 "rows": [
                     {
                         "id": item.pk,
+                        "decision_id": item.candidate_id,
+                        "sync_version": item.candidate.sync_version if item.candidate_id else None,
+                        "reason": item.candidate.reason if item.candidate_id else "",
                         "company_name": item.source.company["name"],
                         "domain": item.source.company["domain"],
                         "source_offer": item.source.page.offer,
                         "proposed_offer": item.destination,
                         "missing_facts": item.missing_facts,
-                        "signals": item.evidence["signals"],
+                        "signals": item.evidence.get("signals", {}),
                         "apollo": {
                             "company": item.source.payload,
                             "filters": item.source.page.filters,
@@ -199,6 +217,13 @@ class ManualReviewAPI(WorkspaceAPI):
 
 class ReviewRequest(serializers.Serializer):
     decision = serializers.ChoiceField(choices=["qualify", "disqualify"])
+    offer = serializers.ChoiceField(choices=OFFERS, required=False)
+    evidence = serializers.CharField(min_length=12, max_length=1000, required=False)
+
+    def validate(self, attrs):
+        if attrs["decision"] == "disqualify" and "offer" in attrs:
+            raise serializers.ValidationError("Only a qualification can select an offer.")
+        return attrs
 
 
 class ManualReviewDecisionAPI(WorkspaceAPI):
@@ -206,7 +231,7 @@ class ManualReviewDecisionAPI(WorkspaceAPI):
         form = ReviewRequest(data=request.data)
         form.is_valid(raise_exception=True)
         try:
-            route = decide_route(scope(), route_id, form.validated_data["decision"], request.user, now())
+            route = decide_route(scope(), route_id, actor=request.user, at=now(), **form.validated_data)
         except ReviewConflict as error:
             return Response({"detail": str(error)}, status=409)
         except OfferRoute.DoesNotExist:
@@ -231,7 +256,13 @@ class ScreeningLogAPI(WorkspaceAPI):
             rows = Candidate.objects.filter(
                 scope=scope(), status__in=[Candidate.Status.REVIEW, Candidate.Status.REJECTED]
             )
-        page = Paginator(rows.order_by("-created_at", "pk").values("name", "reason"), 50).get_page(
+        if self.excluded:
+            rows = rows.values("name", "reason")
+        else:
+            rows = rows.annotate(
+                reviewable=Exists(technology_reviews().filter(pk=OuterRef("pk")))
+            ).values("name", "reason", "domain", "offer", "reviewable")
+        page = Paginator(rows.order_by("-created_at", "pk"), 50).get_page(
             request.query_params.get("page"),
         )
         return Response({"page": page_data(page), "rows": list(page)})
@@ -249,7 +280,8 @@ def company_entry(item):
         id=item.pk,
         name=item.company.get("name") or item.company.get("domain") or "Unknown company",
         domain=item.company.get("domain"),
-        offer=item.page.offer,
+        offer=candidate.offer if candidate else item.page.offer,
+        source_offer=item.page.offer,
         discovery=item.page_id,
         run=item.processed_run_id or item.page.run_id,
         state=state,
@@ -282,8 +314,7 @@ class ReconcileRequest(serializers.Serializer):
     key = serializers.UUIDField()
 
 
-class EvidenceDecision(ReconcileRequest):
-    decision = serializers.ChoiceField(choices=["qualify", "disqualify"])
+class EvidenceDecision(ReviewRequest, ReconcileRequest):
     evidence = serializers.CharField(min_length=12, max_length=1000)
 
 
@@ -297,7 +328,7 @@ class EvidenceAPI(WorkspaceAPI):
             return Response({"detail": str(error)}, status=409)
         except Candidate.DoesNotExist:
             return Response(status=404)
-        return Response({"status": result.status})
+        return Response({"status": result.status, "assigned_offer": result.offer if result.company_id else None})
 
 
 class ReconcileAPI(WorkspaceAPI):
@@ -383,7 +414,9 @@ class LedgerAPI(WorkspaceAPI):
             rows = Candidate.objects.filter(scope=workspace)
             if query:
                 rows = rows.filter(Q(name__icontains=query) | Q(domain__icontains=query))
-            if params.get("state"):
+            if params.get("state") == "unverified":
+                rows = rows.filter(sync_state__in=["verification_pending", "uncertain"])
+            elif params.get("state"):
                 rows = rows.filter(sync_state=params["state"])
             rows = rows.values(
                 "id",
@@ -396,6 +429,8 @@ class LedgerAPI(WorkspaceAPI):
                 "sync_state",
                 "sync_version",
                 "sync_error",
+                "sync_attempts",
+                "synced_at",
                 "next_sync",
             )
         elif section == "sync-batches":

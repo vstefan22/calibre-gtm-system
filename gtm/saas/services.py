@@ -7,11 +7,12 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.db import connection, transaction
-from django.db.models import Q, Sum
+from django.db.models import Q
 from django.utils.timezone import now
 
+from calibre.saas_loop import source_version
 from .matching import matches
-from .qualification import RESULT_REASONS, crossover_facts, destination_offer, review_reason, sales_team_size
+from .qualification import RESULT_REASONS, crossover_facts, destination_offer, review_reason
 from .verification import RETRY, Verification, batch_checks, mark_item, unpack
 from gtm.crm.models import Campaign, Prospect
 from gtm.intake import digest, serialize_intake
@@ -29,8 +30,6 @@ from .models import (
     ProviderRequest,
 )
 from .providers import (
-    RANGES,
-    SALES_DEPARTMENT_FILTER,
     TECH,
     ProviderError,
     account_labels,
@@ -44,7 +43,9 @@ OFFERS = (Offer.FIT, Offer.PREBUILT)
 TARGET = 10
 
 MAX_PAGES = 500
-SCREEN_VERSION = "apollo-saas-4"
+SCREEN_VERSION = "apollo-saas-5"
+WORKER_VERSION = source_version()
+STOP_KEY = "screening_stopped"
 
 
 def run_day(at):
@@ -73,19 +74,27 @@ def enqueue(at, *, manual=False, start_key=None):
         return active
     today = runs.filter(day=local.date()).order_by("-number")
     last = today.first()
+    previous = last or runs.order_by("-day", "-number").first()
+    if not manual and previous and previous.problems.get(STOP_KEY):
+        return previous
     if manual and last and last.state == IntakeRun.State.INCOMPLETE:
+        if last.uses_daily_budget:
+            last.scheduled_pages_at_takeover = last.apollo_pages
         last.generation = uuid4()
         last.state = IntakeRun.State.QUEUED
         last.retry_at = None
         last.cancelled_at = None
         last.list_snapshot = None
+        stopped = last.problems.get(STOP_KEY)
         last.problems = {}
         for checkpoint in last.checkpoints.values():
-            if checkpoint.get("exhausted"):
+            checkpoint.pop("guard_page", None)
+            if checkpoint.get("exhausted") and not stopped:
                 checkpoint.update(page=1, exhausted=False, restart=True)
         last.save(
             update_fields=[
                 "generation",
+                "scheduled_pages_at_takeover",
                 "state",
                 "retry_at",
                 "cancelled_at",
@@ -100,11 +109,10 @@ def enqueue(at, *, manual=False, start_key=None):
     if not manual:
         if (last and last.cancelled_at) or today.filter(scheduled=True).exists():
             return last
-        qualified = Candidate.objects.filter(run__in=today, status=Candidate.Status.QUALIFIED, manual=False)
+        qualified = Candidate.objects.filter(run__in=today, status=Candidate.Status.QUALIFIED)
         targets = {offer: max(0, TARGET - qualified.filter(offer=offer).count()) for offer in OFFERS}
         if not any(targets.values()):
             return last
-    previous = last or runs.order_by("-day", "-number").first()
     return IntakeRun.objects.create(
         scope=current_scope,
         start_key=start_key,
@@ -172,6 +180,8 @@ class RequestObserver:
         self.run = run
 
     def __call__(self, kind, *, retry=False, outcome="dispatching", reserved=0, slot=None):
+        if kind in {"apollo_lists", "apollo_search", "theirstack"} and source_version() != WORKER_VERSION:
+            raise ProviderError("Worker files changed during screening. Resume with the updated worker.", 422)
         # One atomic statement fences cancellation and debits a page before network I/O.
         event = ProviderRequest(
             run=self.run,
@@ -227,7 +237,7 @@ class RequestObserver:
 
 def totals(run):
     counts = dict(
-        run.candidates.filter(status=Candidate.Status.QUALIFIED, manual=False)
+        run.candidates.filter(status=Candidate.Status.QUALIFIED)
         .values_list("offer")
         .annotate(n=Count("pk"))
     )
@@ -342,7 +352,7 @@ def flags_for(run, items):
     return matches(run.scope, entries)
 
 
-def screening_problem(run, row, offer, unresolved):
+def screening_problem(run, row, unresolved):
     if (
         not row.organization_id
         or not row.domain
@@ -352,9 +362,6 @@ def screening_problem(run, row, offer, unresolved):
         return Candidate.Status.REVIEW, "Company identity could not be verified"
     if unresolved:
         return Candidate.Status.REVIEW, "Company may match an existing CRM entry"
-    minimum, maximum = RANGES[offer]
-    if type(row.employees) is int and not minimum <= row.employees <= maximum:
-        return Candidate.Status.REJECTED, "Company headcount is outside the offer range"
     return None
 
 
@@ -447,7 +454,9 @@ def stage_decision(
         )
         checks = {
             "apollo": "Company was sourced by Apollo",
-            "offer_criteria": "The operator verified the missing criteria"
+            "offer_criteria": "Apollo applied the original offer filters"
+            if source_offer == offer
+            else "The operator verified the missing criteria"
             if manual_review
             else "Destination offer criteria verified",
             "technology": "Operator verified the target technology"
@@ -543,6 +552,21 @@ def discovered(run, offer):
     )
 
 
+def apply_list_exclusions(page, entries):
+    excluded_ids = set(page.filters["not_account_label_ids"])
+    exclusions = []
+    for item in entries:
+        row = unpack(item)
+        if account_labels(row).isdisjoint(excluded_ids):
+            continue
+        item.state = ApolloCompany.State.EXCLUDED
+        item.processed_run = page.run
+        item.reason = "Company belongs to an excluded Apollo list."
+        exclusions.append(exclusion(page.run, row, item.reason))
+    if exclusions:
+        Exclusion.objects.bulk_create(exclusions, ignore_conflicts=True)
+
+
 def save_discovery(run, offer, cursor, filters, rows, more, problem, event=None):
     with transaction.atomic():
         if event:
@@ -567,35 +591,14 @@ def save_discovery(run, offer, cursor, filters, rows, more, problem, event=None)
                     reason=problem,
                 )
             )
+        if not problem:
+            apply_list_exclusions(page, entries)
         ApolloCompany.objects.bulk_create(entries)
+        if entries:
+            cursor["guard_page"] = str(page.pk)
         cursor["page"] += 1
         cursor["exhausted"] = not more
         IntakeRun.objects.filter(pk=run.pk, generation=run.generation).update(checkpoints=run.checkpoints)
-
-
-def apollo_filter_error(rows, excluded_list_ids, expected, offer):
-    if any(account_labels(row).intersection(excluded_list_ids) for row in rows):
-        return "Apollo returned a company covered by the server-side exclusion filter."
-    for row in rows:
-        payload = row.payload
-        org = payload.get("organization") or {}
-        reported = {**org, **payload}
-        listed = reported.get("technology_uids", reported.get("current_technologies", reported.get("technology_names")))
-        uids = (
-            [item.get("uid") or item.get("name") if isinstance(item, dict) else item for item in listed]
-            if isinstance(listed, list)
-            else None
-        )
-        if (
-            uids is not None
-            and all(isinstance(uid, str) for uid in uids)
-            and expected not in {technology_uid(uid) for uid in uids}
-        ):
-            return "Apollo returned a company whose technology data contradicts the search filter."
-        sales = sales_team_size(row)
-        if offer == Offer.FIT and sales is not None and sales < 50:
-            return "Apollo returned a company below the requested Sales department headcount."
-    return ""
 
 
 def fetch_page(run, offer, apollo, list_ids, cursor):
@@ -625,8 +628,7 @@ def fetch_page(run, offer, apollo, list_ids, cursor):
         )
     apollo.observe.discovery_event = None
     rows, more = apollo.search(offer, list_ids, cursor["page"])
-    expected = apollo.technology_uids[offer]
-    problem = apollo_filter_error(rows, list_ids, expected, offer)
+    problem = "Apollo returned an empty page with more pages pending." if more and not rows else ""
     fingerprint = digest([identity(row) for row in rows])
     if rows and more and cursor.get("fingerprint") == fingerprint and cursor["page"] > 1:
         problem = "Apollo repeated the prior page without new identities."
@@ -635,6 +637,17 @@ def fetch_page(run, offer, apollo, list_ids, cursor):
     if problem:
         raise ProviderError(problem, status=422)
     guard(run)
+
+
+def check_page_progress(page_id):
+    # The first paid search must prove that a company reached technology
+    # screening before we can buy another page or switch offers.
+    rows = ApolloCompany.objects.filter(page_id=page_id)
+    if rows.filter(offer_route__isnull=False).exists():
+        return
+    reasons = rows.values("reason").annotate(n=Count("pk")).order_by("-n")
+    detail = ", ".join(f"{r['n']} {r['reason'] or 'unprocessed'}" for r in reasons[:3])
+    raise ProviderError(f"Apollo batch {str(page_id)[:8]} sent no companies to screening. {detail}", 422)
 
 
 def collect_batch(run, offer, count, expected):
@@ -649,6 +662,8 @@ def collect_batch(run, offer, count, expected):
         guard(run)
         flags = flags_for(run, items)
         for item in items:
+            if item.page_id != items[0].page_id:
+                break
             row = unpack(item)
             filters = item.page.filters
             key = "currently_using_any_of_technology_uids"
@@ -672,17 +687,10 @@ def collect_batch(run, offer, count, expected):
             elif routed:
                 item.state = ApolloCompany.State.EXCLUDED
                 item.reason = "Company already has a saved offer route."
-            elif problem := screening_problem(run, row, offer, unresolved):
+            elif problem := screening_problem(run, row, unresolved):
                 item.decision = record_decision(run, row, offer, *problem)
                 item.state = ApolloCompany.State.SCREENED
                 item.reason = problem[1]
-            elif row.country not in {"US", "GB", "CA", "AU"} or type(row.employees) is not int:
-                item.state, item.reason = (
-                    ApolloCompany.State.HELD,
-                    "Missing or invalid headquarters or headcount evidence",
-                )
-            elif offer == Offer.FIT and (sales_problem := fit_sales_problem(row, item.page.filters)):
-                item.state, item.reason = ApolloCompany.State.HELD, sales_problem
             elif identities.isdisjoint(row.identities):
                 batch.append(item)
                 identities.update(row.identities)
@@ -697,17 +705,9 @@ def collect_batch(run, offer, count, expected):
                 guard(run, lock=True)
                 Exclusion.objects.bulk_create(excluded, ignore_conflicts=True)
                 update_rows(changed, ["state", "reason", "processed_run", "decision"])
+        if not batch and changed and not discovered(run, offer).filter(page_id=items[0].page_id).exists():
+            check_page_progress(items[0].page_id)
     return batch
-
-
-def fit_sales_problem(row, filters):
-    sales = sales_team_size(row)
-    if sales is not None:
-        return "Sales department headcount is below 50" if sales < 50 else ""
-    minimum = filters.get(SALES_DEPARTMENT_FILTER + "[min]")
-    if type(minimum) is int and minimum >= 50:
-        return ""
-    return "Missing Sales department headcount evidence"
 
 
 @transaction.atomic
@@ -813,31 +813,38 @@ class ReviewConflict(Exception):
 
 
 @transaction.atomic
-def decide_route(current_scope, route_id, decision, actor, at):
+def decide_route(current_scope, route_id, decision, actor, at, offer=None, evidence=""):
     serialize_intake()
     route = (
         OfferRoute.objects.select_for_update(of=("self",))
-        .select_related("source__page__run", "candidate")
+        .select_related("source__page__run", "source__processed_run", "candidate")
         .get(
             pk=route_id,
             verification__scope=current_scope,
         )
     )
     status = Candidate.Status.QUALIFIED if decision == "qualify" else Candidate.Status.REJECTED
-    if route.decided_at and route.candidate and route.candidate.status == status:
+    destination = offer or route.destination
+    if route.decided_at and route.candidate and route.candidate.status == status and route.destination == destination:
         return route
     if route.state != OfferRoute.State.REVIEW:
         raise ReviewConflict("This company is no longer pending manual review.")
     item = route.source
     row = unpack(item)
-    run = item.page.run
+    # Saved Apollo rows may have been screened in a later run than discovery.
+    run = item.processed_run or item.page.run
     if reason := local_exclusion(run, row):
         raise ReviewConflict(reason)
+    if destination != route.destination and not evidence:
+        raise ReviewConflict("Record the technology evidence before switching offers.")
+    facts, rejected = crossover_facts(row, item.page.offer, destination)
+    if status == Candidate.Status.QUALIFIED and rejected:
+        raise ReviewConflict(rejected)
     reason = "Qualified by manual company review" if decision == "qualify" else "Disqualified by manual company review"
     route.candidate = record_decision(
         run,
         row,
-        route.destination,
+        destination,
         status,
         reason,
         route.evidence,
@@ -846,13 +853,17 @@ def decide_route(current_scope, route_id, decision, actor, at):
             "decision": decision,
             "actor_id": str(actor.pk),
             "decided_at": at.isoformat(),
-            "facts": route.missing_facts,
+            "facts": facts,
+            "proposed_offer": route.destination,
+            "technology": TECH[destination][0],
+            "technology_evidence": evidence,
         },
     )
     route.state = OfferRoute.State.CLOSED
+    route.destination = destination
     route.decided_at = at
     route.decided_by = actor
-    route.save(update_fields=["candidate", "state", "decided_at", "decided_by"])
+    route.save(update_fields=["candidate", "state", "destination", "decided_at", "decided_by"])
     item.decision = route.candidate
     item.save(update_fields=["decision"])
     mark_item(item, ApolloCompany.State.SCREENED, reason)
@@ -860,17 +871,20 @@ def decide_route(current_scope, route_id, decision, actor, at):
 
 
 @transaction.atomic
-def review_unmatched(workspace, pk, actor, at, decision, evidence, version, key):
+def review_unmatched(workspace, pk, actor, at, decision, evidence, version, key, offer=None):
     serialize_intake()
     candidate = Candidate.objects.select_for_update().select_related("run").get(pk=pk, scope=workspace)
     desired = Candidate.Status.QUALIFIED if decision == "qualify" else Candidate.Status.REJECTED
     manual = candidate.evidence.get("manual_review", {})
+    destination = offer or candidate.offer
     if manual.get("key") == str(key) and candidate.status == desired:
+        if destination != candidate.offer or manual.get("technology_evidence") != evidence:
+            raise ReviewConflict("This review was already saved with a different decision.")
         return candidate
     if (
         candidate.sync_version != version
         or candidate.status != Candidate.Status.REVIEW
-        or candidate.sync_state == "dispatching"
+        or candidate.sync_state in {"dispatching", "not_applicable"}
         or candidate.company_id
     ):
         raise ReviewConflict("This decision changed or is synchronizing. Refresh before reviewing.")
@@ -883,23 +897,19 @@ def review_unmatched(workspace, pk, actor, at, decision, evidence, version, key)
         raise ReviewConflict(reason)
     if Prospect.objects.filter(company__isnull=True, unresolved_company_name__iexact=row.name, website="").exists():
         raise ReviewConflict("Possible CRM identity conflict.")
+    missing = []
     if desired == Candidate.Status.QUALIFIED:
-        other = Offer.FIT if candidate.offer == Offer.PREBUILT else Offer.PREBUILT
-        missing, rejected = crossover_facts(row, other, candidate.offer)
-        if (
-            missing
-            or rejected
-            or not row.domain
-            or not row.organization_id
-            or row.country not in {"US", "GB", "CA", "AU"}
-        ):
-            raise ReviewConflict("Required company evidence missing or inconsistent.")
+        missing, rejected = crossover_facts(row, item.page.offer, destination)
+        if rejected:
+            raise ReviewConflict(rejected)
+        if not row.domain or not row.organization_id:
+            raise ReviewConflict("Company identity is missing.")
     records = Decisions()
     stage_decision(
         records,
         candidate.run,
         row,
-        candidate.offer,
+        destination,
         desired,
         "Operator reviewed technology evidence",
         route.evidence,
@@ -908,16 +918,21 @@ def review_unmatched(workspace, pk, actor, at, decision, evidence, version, key)
             "decision": decision,
             "key": str(key),
             "technology_evidence": evidence,
+            "technology": TECH[destination][0],
+            "facts": missing,
+            "proposed_offer": candidate.offer,
             "actor_id": str(actor.pk),
             "decided_at": at.isoformat(),
         },
         prior=candidate,
     )
     records.flush()
+    candidate.offer = destination
     candidate.save()
+    route.destination = destination
     route.decided_at = at
     route.decided_by = actor
-    route.save(update_fields=["decided_at", "decided_by"])
+    route.save(update_fields=["destination", "decided_at", "decided_by"])
     item.reason = candidate.reason
     item.save(update_fields=["reason"])
     return candidate
@@ -925,7 +940,8 @@ def review_unmatched(workspace, pk, actor, at, decision, evidence, version, key)
 
 def page_allowance(run, offer):
     budget = settings.SAAS_APOLLO_DAILY_PAGES if run.scope != "simulation" else MAX_PAGES
-    spent = IntakeRun.objects.filter(scope=run.scope, day=run.day).aggregate(sum=Sum("apollo_pages"))["sum"] or 0
+    # enqueue allows one scheduled run per scope and day, including its retries.
+    spent = run.apollo_pages
     if offer != Offer.FIT:
         return budget - spent
     prebuilt_ready = OfferRoute.objects.filter(
@@ -953,23 +969,31 @@ def process_offer(run, offer, apollo, verification):
     remaining = target(run, offer) - totals(run)[offer]
     while remaining > 0:
         batch = collect_batch(run, offer, min(10, remaining), expected)
+        # A reviewer may have filled the last slots while we gathered candidates.
+        remaining = target(run, offer) - totals(run)[offer]
+        if remaining <= 0:
+            break
         if not batch:
+            if cursor.get("guard_page"):
+                check_page_progress(cursor.pop("guard_page"))
             if cursor["exhausted"]:
                 return "Apollo search exhausted before reaching the qualification target."
-            if cursor["page"] > MAX_PAGES or page_allowance(run, offer) <= 0:
+            if cursor["page"] > MAX_PAGES:
+                return "Apollo search reached the per-offer page limit."
+            if run.uses_daily_budget and page_allowance(run, offer) <= 0:
                 return "No Apollo search pages are available within this offer’s daily budget."
-            try:
-                directory = company_list_snapshot(run, apollo)["company_lists"]
-            except ProviderError as error:
-                run.problems["provider"] = str(error)
-                raise
+            directory = company_list_snapshot(run, apollo)["company_lists"]
             fetch_page(run, offer, apollo, tuple(directory), cursor)
             continue
         phase(run, "theirstack")
-        work = batch_checks(run, batch)
+        work = batch_checks(run, batch[:remaining])
+        if not work:
+            raise ProviderError("Every company in the verification batch has a conflicting identity.", 422)
         pending = list({check.pk: check for _, check in work if check.result is None}.values())
         provider_error = None
-        if pending:
+        if any(c.result and c.result.get("status") == "uncertain" for _, c in work):
+            provider_error = ProviderError("A prior TheirStack verification has an uncertain outcome.", 422)
+        elif pending:
             try:
                 verification.submit(pending)
             except ProviderError as error:
@@ -994,12 +1018,20 @@ def syncable_candidates(run_scope):
     )
 
 
+def stop_screening(run, reason):
+    current(run).update(
+        state=IntakeRun.State.INCOMPLETE,
+        phase="",
+        retry_at=None,
+        problems={**run.problems, STOP_KEY: True, "provider": f"Screening stopped. {reason} Review before resuming."},
+    )
+
+
 def execute(run, apollo, theirstack, clock, observe):
     if not current(run).update(state=IntakeRun.State.RUNNING, retry_at=None, problems={}):
         raise RunStopped
     run.problems = {}
     verification = Verification(run, theirstack, clock, observe)
-    retries = []
     for offer in OFFERS:
         guard(run)
         if totals(run)[offer] >= target(run, offer):
@@ -1007,11 +1039,9 @@ def execute(run, apollo, theirstack, clock, observe):
         try:
             problem = process_offer(run, offer, apollo, verification)
         except ProviderError as error:
-            problem = str(error)
-            if error.status not in {400, 401, 403, 422}:
-                retries.append(clock() + (error.retry or RETRY))
-            if "provider" in run.problems:
-                break
+            run.problems[offer] = str(error)
+            stop_screening(run, str(error))
+            return
         if problem:
             run.problems[offer] = problem
             current(run).update(problems=run.problems)
@@ -1029,11 +1059,10 @@ def execute(run, apollo, theirstack, clock, observe):
             synchronize(run, apollo, clock())
         except ProviderError as error:
             run.problems["sync"] = str(error)
-    restart = min(retries, default=None)
     complete = all(count >= target(run, offer) for offer, count in final_counts.items())
     if not current(run).update(
         state=IntakeRun.State.COMPLETE if complete else IntakeRun.State.INCOMPLETE,
-        retry_at=restart if restart and run_day(restart) == run.day else None,
+        retry_at=None,
         problems=run.problems,
         phase="",
     ):
@@ -1055,7 +1084,7 @@ def drain(at=None, *, adapters=None, clock=now):
         sync_only = False
         if not run:
             latest = runs.filter(day=run_day(at)).order_by("-number").first()
-            if latest and latest.cancelled_at:
+            if latest and (latest.cancelled_at or latest.problems.get(STOP_KEY)):
                 return
             if latest and latest.retry_at and latest.retry_at <= at:
                 run = latest
@@ -1063,6 +1092,7 @@ def drain(at=None, *, adapters=None, clock=now):
                 run = runs.filter(cancelled_at=None).order_by("-day", "-number").first()
                 if (
                     not run
+                    or run.problems.get(STOP_KEY)
                     or not syncable_candidates(current_scope)
                     .filter(Q(next_sync__lte=at) | Q(sync_state__in=["pending", "dispatching"]))
                     .exists()
@@ -1071,6 +1101,11 @@ def drain(at=None, *, adapters=None, clock=now):
                 sync_only = True
         observe = RequestObserver(run)
         try:
+            if (
+                not sync_only and run.uses_daily_budget
+                and run.scope != "simulation" and settings.SAAS_APOLLO_DAILY_PAGES < 1
+            ):
+                raise ProviderError("Configure a positive Apollo page budget for scheduled screening.")
             apollo, theirstack = adapters or providers()
             apollo.observe = observe
             if sync_only:
@@ -1093,14 +1128,13 @@ def drain(at=None, *, adapters=None, clock=now):
                 )
                 current(run).update(problems={**run.problems, "sync": str(error)})
                 return
-            current(run).update(
-                state=IntakeRun.State.INCOMPLETE,
-                phase="",
-                retry_at=None,
-                problems={**run.problems, "provider": str(error)},
-            )
+            stop_screening(run, str(error))
         except RunStopped:
             pass
+        except Exception:
+            if not sync_only:
+                stop_screening(run, "Unexpected worker error. Check the worker log.")
+            raise
     finally:
         with connection.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_unlock(%s)", [lock])
