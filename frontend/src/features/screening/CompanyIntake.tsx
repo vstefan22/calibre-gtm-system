@@ -18,6 +18,7 @@ type Intake = {
   cancelled: boolean
   offers: { id: string; name: string; qualified: number; target: number; saved: number; problem: string;
     saved_crossovers: number; manual_qualified: number }[]
+  ownership?: {mode: string; pending: number}
   manual_review_pending: number
   requests: Record<string, number>
   uncertain_credits: number
@@ -61,7 +62,7 @@ export function CompanyIntake() {
   const active = data && ['queued', 'running'].includes(data.state)
   return <section aria-labelledby="company-intake-title">
     <h2 id="company-intake-title">Company screening</h2>
-    <p><Link to="/screening/manual-review/">Manual company review{data ? ` (${data.manual_review_pending})` : ''}</Link>
+    <p><Link to="/screening/ownership/">Ownership verification {data?.ownership && (data.ownership.mode === 'disabled' ? '(off)' : '(' + data.ownership.pending + ' pending)')}</Link>{' · '}<Link to="/screening/manual-review/">Manual company review{data ? ` (${data.manual_review_pending})` : ''}</Link>
       {' · '}<Link to="/screening/apollo-candidates/">Apollo candidates</Link> · <Link to="/screening/results/">Screening results</Link> · <Link to="/screening/excluded/">Excluded companies</Link></p>
     {data ? <>
       <p>{data.mode === 'simulation' ? 'Simulation. ' : 'Live company screening. '}{data.scheduled ? 'Weekdays at 10:00 CET.' : 'Manual runs.'}</p>
@@ -75,7 +76,7 @@ export function CompanyIntake() {
         idle: 'Ready', queued: 'Queued', running: 'Running', incomplete: data.screening_stopped ? 'Stopped · manual resume required' : 'Incomplete', complete: data.sync_pending ? 'Screening complete, sync pending' : 'Complete',
       }[data.state]}{data.phase && phases[data.phase] ? ' · ' + phases[data.phase] : ''}</p>
       <dl className="facts">{data.offers.map(offer => <div key={offer.id}>
-        <dt>{offer.name}</dt><dd>{offer.qualified}/{offer.target} qualified{offer.manual_qualified > 0 && `, including ${offer.manual_qualified} manual`}
+        <dt>{offer.name}</dt><dd>{offer.qualified}/{offer.target} qualified{offer.manual_qualified > 0 && `, including ${offer.manual_qualified} manual approval${offer.manual_qualified === 1 ? '' : 's'}`}
           <div>{offer.saved} saved for screening · {offer.saved_crossovers} routed and waiting</div>
           {offer.problem && <p>{offer.problem}</p>}</dd>
       </div>)}</dl>

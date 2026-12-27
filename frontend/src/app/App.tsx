@@ -9,6 +9,7 @@ import { useWorkUi } from '../features/today/workUi'
 import { messageFor } from '../shared/http'
 import { LoadError, Loading } from '../shared/ui'
 
+const Ownership = lazy(() => import('../features/screening/Ownership'))
 const Screening = lazy(() => import('../features/screening/Screening').then(module => ({ default: module.Screening })))
 const ScreeningLog = lazy(() => import('../features/screening/CompanyIntake').then(module => ({ default: module.ScreeningLog })))
 const ApolloCandidates = lazy(() => import('../features/screening/CompanyIntake').then(module => ({ default: module.ApolloCandidates })))
@@ -40,7 +41,7 @@ export function App() {
     const name = path === '/' ? 'Today' : path === '/login/' ? 'Sign in' : path.startsWith('/crm') ? 'CRM' :
       path === '/screening/results/' ? 'Screening results' : path === '/screening/excluded/' ? 'Excluded companies' :
       path === '/screening/apollo-candidates/' ? 'Apollo candidates' :
-      path === '/screening/manual-review/' ? 'Manual company review' :
+      path === '/screening/ownership/' ? 'Ownership verification' : path === '/screening/manual-review/' ? 'Manual company review' :
       path === '/screening/' ? 'Screening' : path === '/linkedin/' ? 'LinkedIn Content' : path.startsWith('/blog/') ? 'Blog' : path === '/networking/' ? 'Networking' : path === '/operations/' ? 'Operations' : path === '/settings/' ? 'Settings' : 'Company'
     document.title = name + ' | Calibre GTM'
   }, [location.pathname])
@@ -83,6 +84,7 @@ export function App() {
        <Suspense fallback={<Loading/>}><Routes>
          <Route path="/login/" element={<Login authenticated={session.data.authenticated}/>} />
          <Route path="/" element={protectedScreen(<Today />)} />
+         <Route path="/screening/ownership/" element={protectedScreen(<Ownership />)} />
          <Route path="/screening/results/" element={protectedScreen(<ScreeningLog />)} />
          <Route path="/screening/excluded/" element={protectedScreen(<ScreeningLog excluded />)} />
          <Route path="/screening/apollo-candidates/" element={protectedScreen(<ApolloCandidates />)} />

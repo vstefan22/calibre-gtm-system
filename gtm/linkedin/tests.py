@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from gtm.models import SimulatedApolloWrite
 
 from .fixtures import handoff_png, seed_material
-from .jobs import advance, drain, queue_week
+from .jobs import advance, drain, queue_week, writer_input
 from .models import Batch, Feedback, Material, Revision, Run, ScheduleConfirmation, Slot
 from .providers import ANECDOTE, Draft, FixtureProvider
 from .services import AMSTERDAM, cutoff_for, next_monday
@@ -43,6 +43,14 @@ class EditorialTests(TestCase):
 
     def week(self, day=MONDAY):
         return self.client.get(API + f"week/?monday={day}").json()
+
+    def test_default_writing_preferences_reach_writer_only_for_default_voice(self):
+        run = queue_week(self.owner, MONDAY)
+        advance(run.batch_id, SATURDAY)
+        instructions = " ".join(writer_input(run, run.batch.briefs.get(position=0)).preferences)
+        for phrase in ("buyer's dilemma", "evidence-led opinion", "compact sequence"):
+            self.assertIn(phrase, instructions)
+            self.assertNotIn(phrase, " ".join(self.alternate.versions.get().preferences))
 
     def test_current_and_upcoming_week_are_available_before_opening(self):
         response = self.client.get(API + "week/").json()

@@ -823,3 +823,68 @@ All 73 SaaS tests passed on PostgreSQL, including both switching directions,
 duplicate submissions and conflicting headcounts. All eight frontend tests,
 lint, type checking, production build and diff checks passed. Refresh the
 review page and select a pending company to see both buttons.
+
+### Shared offer quota for manual and automatic qualifications
+
+Both approval paths now count toward the same offer and screening run.
+Operations displays manual approvals within the total. The worker rechecks
+remaining slots after gathering candidates, and scheduled targets include
+manual qualifications. Resuming a stopped run after midnight retains its
+original quota and inventory.
+
+Verified the December 23 paused run on December 24 using read-only PostgreSQL
+queries. Free Fit Check showed 9/10 including one manual approval and 83
+saved rows. The simulator reproduced the overnight resume with exactly one
+domain sent, then stopped Fit Check at 10/10. All 74 SaaS tests, eight
+frontend tests, lint, type checking, production build and diff checks passed.
+No migration or live provider request was needed. The loop is running and
+screening remains stopped. Review the uncertain receipt before manual resume.
+
+## TheirStack response capture
+
+Applied SaaS migration 0010 locally. Live batch attempts now retain the submitted filters, HTTP status and bounded response bytes before parsing. The authenticated batch detail links to the saved body without a provider replay. Existing screening rules, billing and historical decisions are unchanged.
+
+PostgreSQL SaaS suite passed 77 tests, including unexpected domains, malformed JSON, HTTP decline, credential redaction, truncation and workspace isolation. Frontend typecheck, 8 tests, Ledger ESLint, targeted Ruff and migration checks passed. No live requests made. At the next normally scheduled screening, compare any uncertain results with the captured domains, aliases, pagination and technology slugs before changing matching rules.
+
+## TheirStack diagnostic replay
+
+On 2026-12-24 the requested three-domain production query (receipt 9c75b290) returned one company with both technologies. The two-domain control (f28402c3) removed the technology filter and kept expansion. Both omitted companies returned with is_recruiting_agency=true and zero indexed technologies, consistent with [TheirStack's agency exclusion](https://theirstack.com/en/product-updates/2026-02-13-exclude-recruiting-agencies-technology-signals). Both HTTP 200 bodies were saved and read back. Provider charges were 3 and 6 credits. Original decisions and check results were preserved. The free catalog confirmed both slugs and distinguished Salesforce from Sales Cloud. Next step is to evaluate independent evidence for these coverage gaps before any qualification change.
+
+## Internal corporate ownership exclusion
+
+Added a local ownership check to both offers and the shared qualification path. PostgreSQL SaaS suite passed 81 tests with simulated providers, including mixed and wholly owned batches, duplicate identity handling, parked reviews and crossovers. Targeted Ruff and git diff checks passed.
+
+Applied the pending inventory rule locally while the run remained paused. 59 observations mapped to 58 unique automatic rejections. All were excluded without CRM creation, with 56 decisions pending normal sync and two missing domains. A repeat pass changed zero rows. Historical approvals and manual rejections remain intact. No live API calls were made for this change. Next step is to review the four previously qualified companies with parent evidence separately before any retrospective CRM changes.
+
+## Retrospective ownership review
+
+At the operator's request, disqualified all four previously qualified subsidiaries through local CRM status actions and recorded failing ownership screens. Original assignments, evidence and prior decisions remain available. Added ownership reasons to two existing list exclusions. A fresh PostgreSQL read verified zero active prospects with recorded parent ownership, four disqualified prospects with no next action, Free Fit Check 8/10 and Prebuilt 5/10. Screening remains paused. The four updated decisions await the normal Apollo sync. Verify rejected-list membership after screening is resumed.
+
+### Editorial voice defaults · 27 December 2026
+
+New Blog voices use editable guidance for decision stories, explainers and
+business cases. The references are [Joel on leadership](https://www.joelonsoftware.com/2019/03/28/the-next-ceo-of-stack-overflow/),
+[Joel on rewrites](https://www.joelonsoftware.com/2000/04/06/things-you-should-never-do-part-i/), [Wait But Why](https://waitbutwhy.com/2024/02/vision-pro.html)
+and [Collaborative Fund](https://collabfund.com/blog/why-were-investing-in-dr-maxs/).
+
+New default LinkedIn voices choose among buyer positioning, evidence-led
+opinion and practical instructions. Activity feeds were restricted, so the
+references were [April Dunford on competition](https://www.aprildunford.com/post/positioning-and-competition),
+[Rand Fishkin's public LinkedIn writing](https://www.linkedin.com/in/randfishkin)
+and [Justin Welsh on LinkedIn](https://justinwelsh.me/essays/optimize-your-linkedin-for-2024).
+The preview seed carries the preferences forward. No reference text is stored
+as author evidence. Existing voices and prior revisions stay unchanged.
+The configured local database had no saved voices in either channel.
+
+All 35 PostgreSQL tests passed with `.venv/bin/python manage.py test gtm.blog gtm.linkedin --keepdb`.
+The tests cover Blog revision history and LinkedIn writer inputs. No migration
+is required. Next, with a connected writing provider and cleared material,
+review one unpublished draft per channel for tone. Fixture copy is scripted.
+
+### 2026-12-27 · Independent ownership comparison
+
+Applied PostgreSQL migration 0011. Added scoped checks, evidence and request history, a public-source worker, reviewer controls, a manual release gate and an isolated HTML comparison command. Enforced mode remains off. Regular intake retains the previous parent rejection policy. No keys added, no deployment and no live screening or sync calls during the audit.
+
+The ownership-2 report covers 67 prior audit rows. Of 65 ownership claims, Avigilon was confirmed from its About and Privacy pages and Motorola Solutions operating evidence. 60 require review and four await retry (Brightmine, HydraFacial, Lionsgate and RecruitMilitary). Two technology-only cases were outside scope. Automatic coverage is 1.5%. Rules were refined against cached data from this sample, so this is not a blind accuracy test. SEC and Companies House were skipped without configuration. The comparison used zero paid credits. Read-only PostgreSQL checks found unchanged candidate totals of 65 rejected, 21 qualified and five in review, with the same sync breakdown and no new Apollo sync batch.
+
+Checks passed with 96 PostgreSQL SaaS tests, eight frontend tests, frontend build, targeted ESLint and Ruff, migration drift check and git diff whitespace check. Next run the isolated comparison command after cooldowns expire, inspect unresolved cases and validate rules against a fresh labeled sample before considering enforcement. Do not apply the comparison to historical CRM or Apollo records.

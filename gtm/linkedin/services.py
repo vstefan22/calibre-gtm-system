@@ -16,6 +16,16 @@ from .providers import Evidence, Finding, ReviewerInput, Verdict, dated, provide
 
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 DEFAULT_CUTOFF = time(9)
+DEFAULT_PREFERENCES = (
+    "Write for one busy practitioner. Make one point in plain language. Vary paragraph length and use white "
+    "space to separate ideas. Choose the approach below that best fits the brief.",
+    "For positioning, open with a buyer's dilemma. Name what they would actually do instead, even if that "
+    "means keeping a spreadsheet. Show the specific circumstance that makes the choice different.",
+    "For an evidence-led opinion, question a familiar assumption. Show one telling observation from cleared "
+    "material, explain your reasoning and say what the evidence leaves open.",
+    "For a how-to, lead with a concrete snag. Give a compact sequence of actions and one example the reader "
+    "can adapt. Finish with a useful test they can run today. Skip requests for likes or comments.",
+)
 FORMATS = ("text", "image", "document")
 
 
@@ -49,7 +59,7 @@ def default_voice(owner):
     voice = Voice.objects.filter(owner=owner, default=True).first()
     if voice is None:
         voice = Voice.objects.create(owner=owner, label="Stefan", default=True)
-        VoiceVersion.objects.create(voice=voice, number=1)
+        VoiceVersion.objects.create(voice=voice, number=1, preferences=list(DEFAULT_PREFERENCES))
     return voice
 
 

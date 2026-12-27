@@ -6,10 +6,13 @@ from pathlib import Path
 SAAS_SETTING = re.compile(r"^\s*(?:export\s+)?(CALIBRE_SAAS_[A-Z0-9_]+)=(.*)$")
 
 
-def load_saas_environment(args, path=None):
+def load_saas_environment(args, path=None, *, only=None, target=None):
     """Load local SaaS settings for the web server and dedicated worker."""
-    if not args or (args[0] != "runserver" and not (args[0] == "runworker" and "--saas" in args[1:])):
+    if not args or (
+        args[0] not in {"runserver", "ownership_audit"} and not (args[0] == "runworker" and "--saas" in args[1:])
+    ):
         return
+    target = os.environ if target is None else target
     path = path if path is not None else Path(__file__).resolve().parent.parent / ".env"
     try:
         lines = path.read_text().splitlines()
@@ -20,7 +23,7 @@ def load_saas_environment(args, path=None):
         if not match:
             continue
         key, raw = match.groups()
-        if key in os.environ:
+        if key in target or (only and key != only):
             continue
         try:
             parts = shlex.split(raw, comments=True)
@@ -28,4 +31,4 @@ def load_saas_environment(args, path=None):
             raise SystemExit(f"Invalid quoting for {key} in .env on line {number}.") from None
         if len(parts) > 1:
             raise SystemExit(f"Quote values containing spaces for {key} in .env on line {number}.")
-        os.environ[key] = parts[0] if parts else ""
+        target[key] = parts[0] if parts else ""

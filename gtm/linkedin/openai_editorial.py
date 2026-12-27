@@ -75,7 +75,8 @@ Return {"copy":"complete publishable copy","format":"text|image|document",
 "asset_ids":["supplied asset id"],"claim_candidates":["verbatim material claim"]}.
 Open with a concrete tension, offer a useful practitioner takeaway, and use readable paragraphs.
 Avoid inflated certainty, generic hooks, clichés, invented anecdotes, and filler calls to action.
-Use samples and previously approved copy for style only. Attribute experience, credentials and personal
+Apply voice_preferences to the writing. Use original wording. Use samples and previously approved
+copy for style only. Attribute experience, credentials and personal
 opinions only if confirmed by the author in the cleared material or explicit voice preferences.
 Use cleared evidence for material claims. Where evidence is missing, narrow the claim or use a
 clearly labeled hypothetical or practical suggestion. Use real supplied assets or choose text."""

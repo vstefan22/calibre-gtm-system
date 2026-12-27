@@ -14,6 +14,28 @@ RESULT_REASONS = {
 }
 
 
+def ownership_rejection(row):
+    """Use explicit corporate ownership only, never CRM account ownership."""
+    def text(value):
+        return value.strip() if isinstance(value, str) else ""
+
+    for data in (row.payload, row.payload.get("organization")):
+        if not isinstance(data, dict):
+            continue
+        parent = data.get("owned_by_organization")
+        parent = parent if isinstance(parent, dict) else {}
+        name = text(parent.get("name"))
+        chain = data.get("owned_by_chain")
+        ids = [data.get("owned_by_organization_id"), parent.get("id")]
+        if isinstance(chain, list):
+            ids.extend(chain)
+        owner = next((text(i) for i in ids if text(i) and text(i) != row.organization_id), "")
+        if owner or (name and name.casefold() != row.name.strip().casefold() and not any(map(text, ids))):
+            label = name if name and name.casefold() != row.name.strip().casefold() else f"organization {owner}"
+            return f"Disqualified — owned by another company ({label})"[:320]
+    return ""
+
+
 def destination_offer(source, result):
     signals = result.get("signals", {})
     other = Offer.PREBUILT if source == Offer.FIT else Offer.FIT

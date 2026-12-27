@@ -41,7 +41,7 @@ Calibre manages three status lists, **Calibre · Qualified**, **Calibre · Rejec
 
 Each TheirStack request covers up to ten companies, bounded by the source offer’s remaining qualification slots. The request filters for Salesforce OR Monday.com and expands both. A company omitted from a complete result is marked Needs more info. This cannot distinguish a company absent from TheirStack from one lacking a detected signal. Neither outcome is proof of non-use. Partial evidence is marked uncertain. Completed results do not expire. A company using both stays with the offer that sourced it. A company detected using just one can qualify for the corresponding offer if the recorded Apollo facts meet its criteria. Calibre reuses the stored signals when switching offers or resuming a run. Operations shows provider requests and reported or estimated credits.
 
-**Operations → Manual company review** shows crossover companies with missing headcount evidence. Open **Review offers** and check the listed facts before selecting an offer or disqualifying. Qualify adds the company to CRM immediately and counts separately from the automated quota. Disqualify records the rejected decision outside the CRM. The review action makes no provider calls. The worker can sync the decision independently of discovery.
+**Operations → Manual company review** shows crossover companies with missing headcount evidence. Open **Review offers** and check the listed facts before selecting an offer or disqualifying. A manual qualification adds the company to CRM immediately and fills a slot in the selected offer’s screening run. Disqualify records the rejected decision outside the CRM. The review action makes no provider calls. The worker can sync the decision independently of discovery.
 
 ## Operations and recovery
 
@@ -72,5 +72,38 @@ record the evidence and its source, and choose **Qualify for Free Fit Check**,
 of the original search. Verify the chosen technology and any missing destination
 headcount facts. Known conflicting headcounts block a switch. Once qualified,
 the opening offer is fixed. The CRM records approvals immediately and retains the original
-TheirStack result. Manual approvals are separate from automatic targets.
+TheirStack result. Manual approvals are included in the qualified total and shown as a subset. With eight automatic and one manual qualification, a target of ten leaves one domain for the next TheirStack batch. A stopped run keeps its quota and saved inventory when resumed on a later day.
 While screening is stopped, Apollo list updates wait for manual resume.
+
+## Reviewing TheirStack responses
+
+Open Screening history → TheirStack batches → a batch. Expand Submitted TheirStack filters to see the domains, technology slugs and limit. View raw TheirStack response opens the saved body as plain text in a new tab. Compare returned domains, aliases, technologies and pagination to the member decisions. Reviewing a batch makes no provider calls.
+
+Migration 0010 stores one response per live HTTP attempt alongside the existing receipt. The worker saves readable success and HTTP error bodies before JSON parsing, up to the existing 16 MiB limit. The batch flags truncation and redaction of an echoed bearer key. Transport headers are excluded. Treat bodies as private provider data. The authenticated workspace can retrieve them on demand while the receipt is retained. Older attempts, simulated checks and failures without a readable response have no capture. Never replay a paid request to fill this gap automatically.
+
+## Parent ownership
+
+For both SaaS offers, Calibre checks saved company and nested organization fields before TheirStack. A distinct owned_by_organization_id, parent organization ID or name, or a distinct ID in owned_by_chain causes local exclusion and automatic rejection. The reason identifies the parent when available. An account owner, a CRM parent account, empty fields or a self-reference alone do not establish corporate ownership. Missing ownership evidence cannot establish independence.
+
+The worker checks existing pending inventory on screening start and new pages after saving discovery. A final check prevents manual qualification or crossover qualification. Exclusions are visible in Excluded companies and rejections in Screening results. The normal rejected-list sync applies to eligible identities. Existing suppression, CRM conflicts, previous decisions and list exclusions remain protected. A page with no candidates reaching verification still triggers the spending safeguard.
+
+### Ownership verification
+
+Open **Operations → Ownership verification** at `/screening/ownership/`. Inspect the claim, source links, excerpts, failures, retry status and operator history. An unavailable page is inconclusive. The checks only investigate flagged companies.
+
+Set `CALIBRE_SAAS_OWNERSHIP_MODE` consistently for web and worker processes. Apply migration 0011 first. Restart the supervisor when installing this change.
+
+- `disabled` is the default. Regular intake retains the existing Apollo parent rejection. The ownership screen displays stored comparisons read-only.
+- `comparison` collects independent evidence alongside the existing policy. Normal intake still runs the prior rejection rule. Use the isolated command below for historical comparison without executing intake.
+- `enforced` holds flagged inventory before technology screening. The SaaS loop starts a separate research process. Confirmed operating control leads to rejection. An unresolved company remains blocked. Reviewers may keep it held, request another check, correct the parent, disqualify or release with an explanation. Release permits ordinary screening for up to 90 days, subject to existing safeguards. It does not qualify the company. Resume a paused run separately. When unresolved inventory blocks progress, intake stops before requesting another discovery page.
+
+Use the local private reports directory and the prior audit if available. The reference file is read only at report generation. Omit both `--queue` and `--research` for a database-only report. Repeat with `--research` after retries become due. The disabled supervisor will not process retries. Use `--replay-cache` for offline re-evaluation of completed first-cycle comparison jobs.
+
+```sh
+CALIBRE_SAAS_OWNERSHIP_MODE=comparison .venv/bin/python manage.py ownership_audit \
+  --queue --research \
+  --reference .private-media/reports/disqualification-review-2026-12-26.html \
+  --report .private-media/reports/ownership-comparison-2026-12-27.html
+```
+
+Research uses company and parent websites, GLEIF and Wikidata. SEC access requires `CALIBRE_SAAS_OWNERSHIP_CONTACT` and Companies House requires `CALIBRE_SAAS_COMPANIES_HOUSE_KEY`. Both are optional and skipped visibly when absent. Public requests use a per-cycle budget of 24, cached pages for seven days and robots policies for one day. Transient failures on unverified claims can retry after five and thirty minutes, subject to provider cooldowns and remaining request budget. Inspect the request log before interpreting gaps. Keep the generated HTML private.

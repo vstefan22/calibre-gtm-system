@@ -25,6 +25,8 @@ PROMPTS = {
     "write": (
         "Write the complete long-form Calibre article. Answer the buyer's question early. Include an applicable worksheet "
         "or worked example, decision criteria, important exceptions and a realistic way to verify the result. "
+        "Apply voice.guidance to the prose. Use voice.samples for rhythm and structure only. "
+        "Use original wording and never borrow personal experiences or facts from style samples. "
         "Label examples and calculations with assumptions. Add exactly one appropriate CTA using the supplied offer stage. "
         "Prebuilt is interest-only. Give recommended internal destination keys separately. "
         "Leave byline and reviewer blank unless an existing revision supplies an actual credit. Only use supplied asset IDs. "

@@ -61,6 +61,7 @@ class ApolloPage(Record):
 class ApolloCompany(Record):
     class State(models.TextChoices):
         WAITING = "waiting", "Waiting"
+        OWNERSHIP = "ownership", "Ownership review"
         SCREENED = "screened", "Screened"
         EXCLUDED = "excluded", "Excluded"
         HELD = "held", "Held"
@@ -92,6 +93,16 @@ class ProviderRequest(Record):
     retry = models.BooleanField(default=False)
     provider_credits = models.PositiveIntegerField(null=True)
     estimated_credits = models.PositiveIntegerField(null=True)
+
+
+class TheirStackResponse(models.Model):
+    request = models.OneToOneField(ProviderRequest, models.CASCADE, primary_key=True, related_name="theirstack_response")
+    captured_at = models.DateTimeField(auto_now_add=True)
+    filters = models.JSONField()
+    status = models.PositiveSmallIntegerField()
+    body = models.BinaryField()
+    truncated = models.BooleanField()
+    redacted = models.BooleanField()
 
 
 class TechnologyCheck(Record):
@@ -237,3 +248,74 @@ class SyncMember(Record):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["batch", "candidate"], name="saas_sync_member")]
+
+
+class OwnershipCheck(Record):
+    scope = models.CharField(max_length=80)
+    mode = models.CharField(max_length=16)
+    identity = models.CharField(max_length=64)
+    claim = models.JSONField()
+    rule = models.CharField(max_length=32)
+    state = models.CharField(max_length=32, default="queued", db_index=True)
+    version = models.PositiveIntegerField(default=1)
+    cycle = models.PositiveIntegerField(default=1)
+    relationship = models.CharField(max_length=48, blank=True)
+    finding = models.CharField(max_length=32, blank=True)
+    reason = models.TextField(blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    lease = models.UUIDField(null=True)
+    due = models.DateTimeField(null=True)
+    expires = models.DateTimeField(null=True)
+    candidate = models.ForeignKey(Candidate, models.PROTECT, null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["scope", "mode", "identity", "rule"], name="ownership_identity")]
+
+
+class OwnershipObservation(Record):
+    investigation = models.ForeignKey(OwnershipCheck, models.PROTECT, related_name="observations")
+    source = models.ForeignKey(ApolloCompany, models.PROTECT, related_name="ownership")
+    original_state = models.CharField(max_length=20)
+    original_reason = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["investigation","source"], name="ownership_source")]
+
+
+class OwnershipRequest(Record):
+    investigation = models.ForeignKey(OwnershipCheck, models.PROTECT, related_name="requests")
+    cycle = models.PositiveIntegerField()
+    source = models.CharField(max_length=24)
+    url = models.TextField()
+    status = models.PositiveSmallIntegerField(null=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    digest = models.CharField(max_length=64, blank=True)
+    cached = models.BooleanField(default=False)
+    error = models.TextField(blank=True)
+
+
+class OwnershipEvidence(Record):
+    investigation = models.ForeignKey(OwnershipCheck, models.PROTECT, related_name="evidence")
+    cycle = models.PositiveIntegerField()
+    source = models.CharField(max_length=24)
+    url = models.TextField()
+    excerpt = models.TextField()
+    kind = models.CharField(max_length=48)
+    effective = models.CharField(max_length=64, blank=True)
+
+
+class OwnershipReview(Record):
+    investigation = models.ForeignKey(OwnershipCheck, models.PROTECT, related_name="reviews")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, models.PROTECT)
+    key = models.UUIDField(unique=True)
+    action = models.CharField(max_length=24)
+    note = models.TextField()
+    previous = models.JSONField()
+    parent = models.CharField(max_length=240, blank=True)
+    domain = models.CharField(max_length=253, blank=True)
+
+
+class OwnershipSourceCache(models.Model):
+    key = models.CharField(primary_key=True,max_length=64)
+    expires = models.DateTimeField(db_index=True)
+    body = models.BinaryField()

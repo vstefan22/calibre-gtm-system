@@ -25,6 +25,8 @@ urlpatterns = [
     path("api/session/", api.SessionAPI.as_view(), name="api-session"),
     path("api/rescue/", rescue_api.QueueAPI.as_view(), name="api-rescue"),
     path("api/rescue/<uuid:candidate_id>/", rescue_api.EvidenceAPI.as_view(), name="api-rescue-evidence"),
+    path("api/saas-intake/ownership/", include("gtm.saas.ownership.api")),
+    path("screening/ownership/", workspace_shell, name="ownership-review"),
     path("api/saas-intake/", saas_api.IntakeAPI.as_view(), name="api-saas-intake"),
     path("api/saas-intake/manual-review/", saas_api.ManualReviewAPI.as_view(), name="api-saas-manual-review"),
     path("api/saas-intake/manual-review/<uuid:route_id>/decision/", saas_api.ManualReviewDecisionAPI.as_view(),

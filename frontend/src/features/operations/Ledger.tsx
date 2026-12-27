@@ -18,6 +18,7 @@ type Entry = {
   reason?:string; sync?:string; sync_state?:string; sync_version?:number; sync_error?:string; problem?:string; kind?:string; operation?:string
   next_sync?:string; synced_at?:string; sync_attempts?:number
   provider_credits?:number; estimated_credits?:number; reserved?:number; size?:number; members?:Entry[]
+  capture?:{status:number; captured_at:string; filters:unknown; truncated:boolean; redacted:boolean} | null
   attempts?:{request_id:string;position:number;outcome:string;created_at:string}[]
   synchronization?:{batch_id:string;outcome:string;created_at:string}[]
   batches?:string[]; pages?:string[]; sources?:string[]; completed_at?:string; cancelled_at?:string
@@ -43,7 +44,7 @@ function Detail({row,section}:{row:Entry;section:string}) {
     }),
     onSuccess:()=>void client.invalidateQueries({queryKey:['company-intake']}),
   })
-  const {members,...metadata}=row
+  const {members,capture,...metadata}=row
   return <>
     <p><Link to={'?ledger='+section}>All {tabs[section].toLowerCase()}</Link></p>
     <h3>{title(row)} · {outcome(row)}</h3>
@@ -72,6 +73,18 @@ function Detail({row,section}:{row:Entry;section:string}) {
     {row.synchronization?.map(a=><p key={a.batch_id}>{eventTime(a.created_at)} · Apollo sync {refLink('sync-batches',a.batch_id)} · {display(a.outcome)}</p>)}
     {row.status && <p>Decision: {display(row.status)} · Apollo: {display(row.sync || row.sync_state)}</p>}
     {section==='verification-batches' && <p>{members?.length || 0} submitted · {members?.filter(m=>m.state==='no_match').length || 0} unmatched · {row.provider_credits ?? row.estimated_credits ?? 'Unknown'} {row.provider_credits == null ? 'estimated' : 'reported'} credits</p>}
+    {section==='verification-batches' && (capture ? <>
+      <p>HTTP {capture.status} · {eventTime(capture.captured_at)} ·{' '}
+        <a href={'/api/saas-intake/verification-batches/'+row.id+'/?raw=1'} target="_blank" rel="noopener noreferrer">
+          View raw TheirStack response
+        </a>
+        {capture.truncated && <strong> · Truncated at 16 MiB</strong>}
+        {capture.redacted && <strong> · API key redacted</strong>}
+      </p>
+      <details><summary>Submitted TheirStack filters</summary>
+        <pre style={{overflow:'auto'}}>{JSON.stringify(capture.filters,null,2)}</pre>
+      </details>
+    </> : <p>No raw TheirStack response saved for this batch.</p>)}
     {members && <DataTable columns={['Company','Apollo batch','Salesforce','Monday.com','Result','Decision']}>
       {members.length ? members.map((m,i)=><TableRow key={m.id || i}>
         <TableCell>{m.position || i+1}. {m.id ? refLink('companies',m.id,m.name) : m.name}</TableCell>

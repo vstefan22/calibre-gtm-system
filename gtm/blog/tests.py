@@ -235,6 +235,17 @@ class BlogTests(TestCase):
         self.assertEqual(linkedin.status, "approved")
         self.assertEqual(article.brief.sources.count(), 0)
 
+    def test_blog_guidance_is_editable_and_frozen_per_draft(self):
+        article = self.draft()
+        guidance = article.current.inputs["voice"]["guidance"]
+        for phrase in ("decision story", "familiar analogy", "state the bet"):
+            self.assertIn(phrase, guidance)
+        self.settings(guidance="Use a technical walkthrough.")
+        second = self.draft(index=2)
+        self.assertEqual(second.current.inputs["voice"]["guidance"], "Use a technical walkthrough.")
+        article.refresh_from_db()
+        self.assertEqual(article.current.voice.guidance, guidance)
+
     def test_feedback_and_measurement(self):
         article = self.draft(approve=True)
         self.action(article, "feedback", {"kind": "voice", "text": "End with an acceptance criterion."}, 201)

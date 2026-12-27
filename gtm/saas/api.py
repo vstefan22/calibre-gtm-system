@@ -2,6 +2,7 @@ from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import connection, transaction
 from django.db.models import Q, Count, Exists, OuterRef
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils.timezone import now
 from rest_framework import serializers
@@ -19,10 +20,12 @@ from .models import (
     OfferRoute,
     ProviderRequest,
     SyncBatch,
+    TheirStackResponse,
     VerificationMember,
 )
 from .providers import scope
-from .services import OFFERS, TARGET, ReviewConflict, cancel, decide_route, review_unmatched, enqueue, run_day, target
+from .ownership.services import summary as ownership_summary
+from .services import OFFERS, TARGET, ReviewConflict, cancel, decide_route, review_unmatched, enqueue, run_day, target, visible_run
 
 
 def run_status(at):
@@ -34,7 +37,7 @@ def run_status(at):
         .order_by("-active", "-day", "-number")
         .first()
     )
-    if run and not run.active and run.day != day and not run.problems.get("screening_stopped"):
+    if run and not run.active and not visible_run(run, day):
         run = None
     # Aggregate separately to avoid multiplying counts across unrelated one-to-many joins.
     with connection.cursor() as cursor:
@@ -46,15 +49,15 @@ def run_status(at):
             UNION ALL SELECT 'qualified',offer,count(*),count(*) FILTER (WHERE manual),NULL,NULL
             FROM saas_candidate WHERE run_id=%s AND status='qualified' GROUP BY offer
             UNION ALL SELECT o.state,o.destination,count(*),NULL,NULL,NULL FROM saas_offerroute o
-            JOIN saas_technologycheck t ON t.id=o.verification_id WHERE t.scope=%s AND o.state!='closed'
+            JOIN saas_technologycheck t ON t.id=o.verification_id JOIN saas_apollocompany a ON a.id=o.source_id WHERE t.scope=%s AND a.state!='ownership' AND o.state!='closed'
             GROUP BY o.state,o.destination
             UNION ALL SELECT 'technology_review','',count(*),NULL,NULL,NULL FROM saas_candidate c
             JOIN saas_offerroute o ON o.candidate_id=c.id
-            WHERE c.scope=%s AND c.status='review' AND c.company_id IS NULL
+            JOIN saas_apollocompany a ON a.id=o.source_id WHERE a.state!='ownership' AND o.state='closed' AND c.scope=%s AND c.status='review' AND c.company_id IS NULL
             AND c.sync_state NOT IN ('not_applicable','dispatching')
             UNION ALL SELECT 'sync','',count(*),count(*) FILTER (WHERE sync_state='blocked'),
                 count(*) FILTER (WHERE sync_state IN ('verification_pending','uncertain')),max(sync_error) FROM saas_candidate
-            WHERE scope=%s AND synced_at IS NULL AND organization_id<>'' AND domain<>''
+            WHERE scope=%s AND synced_at IS NULL AND sync_state!='not_applicable' AND organization_id<>'' AND domain<>''
             AND reason NOT IN ('Company identity could not be verified','Company may match an existing CRM entry')
             UNION ALL SELECT 'requests',kind,count(*),sum(provider_credits),sum(estimated_credits),
                 count(*) FILTER (WHERE retry)::text FROM saas_providerrequest WHERE run_id=%s GROUP BY kind
@@ -108,6 +111,7 @@ def run_status(at):
         "provider_problem": run.problems.get("provider", "") if run else "",
         "sync_blocked": blocked,
         "sync_unverified": unverified,
+        "ownership": ownership_summary(dashboard=True),
         "sync_pending": metrics["sync", ""],
         "sync_error": (run.problems.get("sync", "") if run else "") or pending_error or "",
     }
@@ -170,8 +174,8 @@ class ApolloCandidatesAPI(WorkspaceAPI):
 
 def technology_reviews():
     return Candidate.objects.filter(
-        scope=scope(), status=Candidate.Status.REVIEW, company_id=None, offerroute__isnull=False,
-    ).exclude(sync_state__in=["not_applicable", "dispatching"])
+        scope=scope(), status=Candidate.Status.REVIEW, company_id=None, offerroute__state="closed",
+    ).exclude(offerroute__source__state="ownership").exclude(sync_state__in=["not_applicable", "dispatching"])
 
 
 class ManualReviewAPI(WorkspaceAPI):
@@ -181,6 +185,7 @@ class ManualReviewAPI(WorkspaceAPI):
                 Q(state=OfferRoute.State.REVIEW) | Q(candidate__in=technology_reviews()),
                 verification__scope=scope(),
             )
+            .exclude(source__state="ownership")
             .select_related("source__page", "candidate")
             .order_by("created_at", "pk")
         )
@@ -472,6 +477,20 @@ class LedgerAPI(WorkspaceAPI):
                 entry["request_id"] = page.request_id
                 entry["members"] = [company_entry(i) for i in inventory().filter(page_id=entry_id).order_by("position")]
             if section == "verification-batches":
+                captures = TheirStackResponse.objects.filter(request_id=entry_id)
+                if params.get("raw") == "1":
+                    saved = get_object_or_404(captures)
+                    return HttpResponse(
+                        bytes(saved.body),
+                        content_type="text/plain; charset=utf-8",
+                        headers={
+                            "Cache-Control": "private, no-store",
+                            "X-Content-Type-Options": "nosniff",
+                            "Content-Security-Policy": "default-src 'none'",
+                            "Content-Disposition": f'inline; filename="theirstack-{entry_id}.txt"',
+                        },
+                    )
+                entry["capture"] = captures.values("status", "filters", "captured_at", "truncated", "redacted").first()
                 entry["members"] = [
                     dict(
                         id=m.verification.source_id,

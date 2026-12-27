@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from importlib import import_module
+from io import BytesIO
 from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -1013,6 +1014,73 @@ class IntakeTests(TestCase):
         self.assertEqual(run.requests.filter(kind="theirstack").count(), 2)
         self.assertEqual(sum(run.requests.filter(kind="theirstack").values_list("estimated_credits", flat=True)), 12)
 
+    def test_theirstack_preserves_unmatched_rows_and_limits_raw_access_to_batch_workspace(self):
+        run = enqueue(AT, manual=True)
+        adapter = TheirStack(("synthetic-key",), (0,))
+        body = b'{ "data": [{"domain":"unexpected.example","extra":123}], "metadata":{"next_cursor":"more"} }'
+        with patch("gtm.saas.providers.build_opener") as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.status = 200
+            response.headers = {"X-Credits-Charged": "3"}
+            response.read.return_value = body
+            with self.assertRaisesRegex(ProviderError, "uncertain"):
+                Verification(run, adapter, lambda: AT, RequestObserver(run)).submit(self.ledger("requested"))
+            opener.return_value.open.assert_called_once()
+        event = run.requests.get(kind="theirstack")
+        self.assertEqual(event.provider_credits, 3)
+        url = f"/api/saas-intake/verification-batches/{event.pk}/"
+        self.assertIn(self.client.get(url + "?raw=1").status_code, (401, 403))
+        self.client.force_login(get_user_model().objects.create_user(username="reader"))
+        detail = self.client.get(url).json()
+        self.assertEqual(detail["capture"]["filters"]["company_domain_or"], ["requested.example"])
+        self.assertNotIn("unexpected.example", json.dumps(detail))
+        self.assertNotIn("synthetic-key", json.dumps(detail))
+        raw = self.client.get(url + "?raw=1")
+        self.assertEqual(raw.content, body)
+        self.assertIn("no-store", raw["Cache-Control"])
+        self.assertTrue(raw["Content-Type"].startswith("text/plain"))
+        IntakeRun.objects.filter(pk=run.pk).update(scope="other")
+        self.assertEqual(self.client.get(url + "?raw=1").status_code, 404)
+
+    @patch("gtm.saas.providers.RESPONSE_LIMIT", 8)
+    def test_oversized_theirstack_body_is_flagged_and_never_accepted_as_complete(self):
+        run = enqueue(AT, manual=True)
+        adapter = TheirStack(("synthetic-key",), (0,))
+        with patch("gtm.saas.providers.build_opener") as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.status, response.headers = 200, {}
+            response.read.return_value = b'{"data":[]}'
+            with self.assertRaisesRegex(ProviderError, "uncertain"):
+                Verification(run, adapter, lambda: AT, RequestObserver(run)).submit(self.ledger("large"))
+            response.read.assert_called_once_with(9)
+        event = run.requests.get(kind="theirstack")
+        self.assertEqual(event.outcome, "uncertain")
+        self.assertTrue(event.theirstack_response.truncated)
+        self.assertEqual(bytes(event.theirstack_response.body), b'{"data":')
+
+    def test_theirstack_captures_malformed_and_declined_responses_before_processing(self):
+        run = enqueue(AT, manual=True)
+        adapter = TheirStack(("synthetic-key",), (0,))
+        verify = Verification(run, adapter, lambda: AT, RequestObserver(run))
+        with patch("gtm.saas.providers.build_opener") as opener:
+            transport = opener.return_value.open
+            response = transport.return_value.__enter__.return_value
+            response.status, response.headers = 200, {}
+            response.read.return_value = b"invalid JSON"
+            with self.assertRaises(ProviderError):
+                verify.submit(self.ledger("invalid"))
+            first = run.requests.get(kind="theirstack")
+            self.assertEqual(bytes(first.theirstack_response.body), b"invalid JSON")
+            transport.side_effect = HTTPError("https://api.theirstack.com", 429, "limited", {},
+                                              BytesIO(b"error synthetic-key"))
+            with self.assertRaisesRegex(ProviderError, "HTTP 429"):
+                verify.submit(self.ledger("limited"))
+            saved = run.requests.get(outcome="declined").theirstack_response
+            self.assertEqual(saved.status, 429)
+            self.assertTrue(saved.redacted)
+            self.assertEqual(bytes(saved.body), b"error [REDACTED]")
+            self.assertEqual(transport.call_count, 2)
+
     def test_company_lookup_records_both_signals_for_the_original_per_company_charge(self):
         run = enqueue(AT, manual=True)
         adapter = TheirStack(("one", "", "", ""), (0, 0, 0, 0))
@@ -1080,12 +1148,15 @@ class IntakeTests(TestCase):
         fit, prebuilt = run_status(AT)["offers"]
         self.assertEqual((fit["qualified"], fit["manual_qualified"], fit["target"]), (9, 1, 10))
         self.assertEqual(prebuilt["qualified"], 0)
+        tomorrow = AT + timedelta(days=1)
+        self.assertEqual(run_status(tomorrow)["offers"][0]["qualified"], 9)
         with patch.object(self.theirstack, "lookup_batch", wraps=lookup) as calls:
-            resumed = self.run_intake()
+            resumed = enqueue(tomorrow, manual=True)
+            drain(tomorrow, adapters=(self.apollo, self.theirstack), clock=lambda: tomorrow)
         self.assertEqual(resumed.pk, run.pk)
         calls.assert_called_once()
         self.assertEqual(calls.call_args.args[1], ["quota-10.example"])
-        fit = run_status(AT)["offers"][0]
+        fit = run_status(tomorrow)["offers"][0]
         self.assertEqual((fit["qualified"], fit["manual_qualified"], fit["saved"]), (10, 1, 1))
         with override_settings(SAAS_SCHEDULE=True):
             self.assertEqual(enqueue(AT).targets[Offer.FIT], 0)
@@ -1356,6 +1427,97 @@ class IntakeTests(TestCase):
         self.assertEqual(run.exclusions.count(), 1)
         self.assertEqual(search.call_count, 1)
         self.assertIn("no companies", run.problems[Offer.FIT])
+
+    def test_ownership_blocks_both_offers_before_verification_and_preserves_quota(self):
+        original = self.apollo.row
+        for offer in (Offer.FIT, Offer.PREBUILT):
+            fixture(f"{offer}-child", offers=(offer,))
+            for i in range(10):
+                fixture(f"{offer}-direct-{i}", offers=(offer,))
+            fixture(f"{offer}-tail", offers=(offer,))
+
+        def ownership(company):
+            row = original(company)
+            if company.name.endswith("child"):
+                return replace(row, payload={"owned_by_organization_id": "parent",
+                                             "owned_by_organization": {"id": "parent", "name": "Example Parent"}})
+            if company.name.endswith("tail"):
+                return replace(row, payload={"organization": {"owned_by_chain": ["parent"]}})
+            return replace(row, payload={"crm_owner_id": "operator", "owned_by_organization_id": None})
+
+        with patch.object(self.apollo, "row", side_effect=ownership):
+            run = self.run_intake()
+        self.assertEqual(run.candidates.filter(status="qualified").count(), 20)
+        self.assertEqual(TechnologyCheck.objects.count(), 20)
+        self.assertEqual(Prospect.objects.count(), 20)
+        self.assertEqual(run.exclusions.count(), 4)
+        self.assertEqual(ApolloCompany.objects.filter(state="excluded", decision__status="rejected").count(), 4)
+        for c in run.candidates.filter(status="rejected"):
+            self.assertFalse(c.manual)
+            self.assertIsNone(c.company_id)
+            self.assertIn("owned by another company", c.reason)
+            if c.name.endswith("child"):
+                self.assertIn("Example Parent", c.reason)
+            self.assertFalse(TechnologyCheck.objects.filter(domain=c.domain).exists())
+            self.assertEqual(SimulatedCompany.objects.get(domain=c.domain).lists, [LISTS["rejected"]])
+
+    def test_owned_page_stops_before_second_search_or_verification(self):
+        row = replace(self.apollo.row(fixture("child")), payload={"owned_by_organization_id": "parent"})
+        with (
+            patch.object(self.apollo, "search", return_value=([row, row], True)) as search,
+            patch.object(self.theirstack, "lookup_batch", side_effect=AssertionError("Paid lookup")),
+        ):
+            run = self.run_intake()
+        search.assert_called_once()
+        self.assertTrue(run.problems["screening_stopped"])
+        self.assertEqual(run.candidates.get().status, Candidate.Status.REJECTED)
+        self.assertEqual(ApolloCompany.objects.filter(state="excluded", decision=run.candidates.get()).count(), 2)
+        self.assertFalse(Company.objects.exists())
+
+    def test_owned_saved_crossover_is_closed_before_automatic_or_manual_qualification(self):
+        from .services import reject_owned_inventory
+
+        company = fixture("saved-child", offers=(Offer.PREBUILT,), technology=("salesforce",))
+        with patch.object(self.apollo, "row", return_value=replace(self.apollo.row(company), payload={})):
+            run = self.run_intake()
+        route = OfferRoute.objects.get(state=OfferRoute.State.REVIEW)
+        item = route.source
+        item.payload = {"owned_by_organization_id": "parent"}
+        item.save(update_fields=["payload"])
+        actor = get_user_model().objects.create_user(username="owner-guard")
+        with self.assertRaisesRegex(ReviewConflict, "owned by"):
+            decide_route(run.scope, route.pk, "qualify", actor, AT)
+        route.state = OfferRoute.State.READY
+        route.save(update_fields=["state"])
+        self.assertEqual(reject_owned_inventory(run), 1)
+        route.refresh_from_db()
+        self.assertEqual(route.state, OfferRoute.State.CLOSED)
+        self.assertEqual(route.candidate.status, "rejected")
+        self.assertFalse(Prospect.objects.exists())
+
+    def test_existing_ownership_reviews_cannot_be_qualified_and_close_once(self):
+        from uuid import uuid4
+        from .services import reject_owned_inventory, review_unmatched
+
+        fixture("owned-review", offers=(Offer.FIT,), technology=[])
+        run = self.run_intake()
+        candidate = run.candidates.get()
+        item = ApolloCompany.objects.get(decision=candidate)
+        item.payload = {"organization": {"owned_by_organization": {"name": "Example Parent"}}}
+        item.save(update_fields=["payload"])
+        actor = get_user_model().objects.create_user(username="ownership-review")
+        for offer in (Offer.FIT, Offer.PREBUILT):
+            with self.assertRaisesRegex(ReviewConflict, "Example Parent"):
+                review_unmatched(run.scope, candidate.pk, actor, AT, "qualify", "manual evidence",
+                                 candidate.sync_version, uuid4(), offer)
+        self.assertEqual(reject_owned_inventory(run), 1)
+        self.assertEqual(reject_owned_inventory(run), 0)
+        candidate.refresh_from_db()
+        self.assertEqual(candidate.status, "rejected")
+        self.assertEqual(candidate.evidence["previous_decision"]["status"], "review")
+        self.assertFalse(candidate.manual)
+        self.assertEqual(candidate.sync_state, "pending")
+        self.assertFalse(Prospect.objects.exists())
 
     def test_list_exclusions_only_skip_matching_rows_on_mixed_page(self):
         rows = [self.apollo.row(fixture(f"clean-{i}", offers=(Offer.FIT,))) for i in range(96)]

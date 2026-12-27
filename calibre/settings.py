@@ -150,3 +150,9 @@ SAAS_APOLLO_SALESFORCE_UID = os.getenv("CALIBRE_SAAS_APOLLO_SALESFORCE_UID", "")
 SAAS_APOLLO_MONDAY_UID = os.getenv("CALIBRE_SAAS_APOLLO_MONDAY_UID", "")
 SAAS_THEIRSTACK_KEYS = tuple(os.getenv(f"CALIBRE_SAAS_THEIRSTACK_KEY_{slot}", "") for slot in range(1, 5))
 SAAS_THEIRSTACK_CREDITS = tuple(int(os.getenv(f"CALIBRE_SAAS_THEIRSTACK_CREDITS_{slot}") or "0") for slot in range(1, 5))
+
+SAAS_OWNERSHIP_MODE = os.getenv("CALIBRE_SAAS_OWNERSHIP_MODE", "disabled")
+if SAAS_OWNERSHIP_MODE not in {"disabled", "comparison", "enforced"}:
+    raise ValueError("Invalid ownership mode")
+SAAS_OWNERSHIP_CONTACT = os.getenv("CALIBRE_SAAS_OWNERSHIP_CONTACT", "")
+SAAS_COMPANIES_HOUSE_KEY = os.getenv("CALIBRE_SAAS_COMPANIES_HOUSE_KEY", "")

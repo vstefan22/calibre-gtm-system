@@ -6,7 +6,7 @@ from django.db.models import Q
 from django.utils.timezone import now
 
 from .bulk import update_rows
-from .models import AccountUsage, ApolloCompany, IntakeRun, ProviderRequest, TechnologyCheck, VerificationMember
+from .models import AccountUsage, ApolloCompany, IntakeRun, ProviderRequest, TechnologyCheck, TheirStackResponse, VerificationMember
 from .providers import DUAL_CHECK, TECH_SLUGS, CompanyRow, ProviderError, signal_result
 
 RETRY = timedelta(minutes=5)
@@ -81,6 +81,7 @@ class Verification:
                         slot,
                         [check.domain for check in batch],
                         receipt=lambda credits: self.observe.credit(event, credits),
+                        capture=lambda **fields: TheirStackResponse.objects.create(request=event, **fields),
                     )
                     results = {check.pk: raw[check.domain] for check in batch}
                     estimate = LOOKUP_COST * sum(

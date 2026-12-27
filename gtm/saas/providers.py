@@ -47,7 +47,10 @@ class NoRedirects(HTTPRedirectHandler):
         return None
 
 
-def request(method, url, headers, *, query=None, body=None, receipt=None):
+RESPONSE_LIMIT = 16_777_216
+
+
+def request(method, url, headers, *, query=None, body=None, receipt=None, capture=None):
     location = urlsplit(url)
     provider = {"api.apollo.io": "Apollo", "api.theirstack.com": "TheirStack"}.get(
         location.hostname, "Provider")
@@ -65,17 +68,36 @@ def request(method, url, headers, *, query=None, body=None, receipt=None):
             **headers,
         },
     )
+
+    def read_body(response, status):
+        raw = response.read(RESPONSE_LIMIT + 1)
+        if capture is not None:
+            # Never persist transport headers or an echoed bearer token.
+            token = headers["Authorization"].removeprefix("Bearer ").encode()
+            saved = raw[:RESPONSE_LIMIT]
+            redacted = bool(token and token in saved)
+            if redacted:
+                saved = saved.replace(token, b"[REDACTED]")
+            capture(filters=body, status=status, body=saved, truncated=len(raw) > RESPONSE_LIMIT, redacted=redacted)
+        return raw
+
     try:
         with build_opener(NoRedirects()).open(req, timeout=20) as response:
             reported = response.headers.get("X-Credits-Charged", "")
             if receipt is not None and isinstance(reported, str) and reported.isdecimal():
                 receipt(int(reported))
-            raw = response.read(16_777_217)
-            if len(raw) > 16_777_216:
+            raw = read_body(response, response.status)
+            if len(raw) > RESPONSE_LIMIT:
                 raise ProviderError(
                     f"{operation} exceeded the response size limit.")
             return json.loads(raw)
     except HTTPError as error:
+        if capture is not None:
+            with error:
+                try:
+                    read_body(error, error.code)
+                except OSError:
+                    pass  # Preserve the HTTP status for credit and retry handling.
         retry_header = error.headers.get("Retry-After", "")
         retry = timedelta(seconds=int(retry_header)
                           ) if retry_header.isdigit() else None
@@ -499,7 +521,7 @@ class TheirStack:
             raise ProviderError(
                 "TheirStack credit budgets must be positive or left blank.")
 
-    def lookup_batch(self, slot, domains, *, receipt=None):
+    def lookup_batch(self, slot, domains, *, receipt=None, capture=None):
         payload = request(
             "POST",
             THEIRSTACK + "/companies/search",
@@ -511,6 +533,7 @@ class TheirStack:
                 "limit": len(domains),
             },
             receipt=receipt,
+            capture=capture,
         )
         return technology_results(payload, domains)
 
@@ -690,7 +713,7 @@ class SimulatedApolloIntake:
 class SimulatedTheirStack:
     credits = dict.fromkeys(range(1, 5), 10000)
 
-    def lookup_batch(self, slot, domains, *, receipt=None):
+    def lookup_batch(self, slot, domains, *, receipt=None, capture=None):
         values = dict(
             SimulatedCompany.objects.filter(domain__in=domains).values_list(
                 "domain", "theirstack_technologies")

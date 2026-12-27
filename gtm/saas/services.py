@@ -12,7 +12,8 @@ from django.utils.timezone import now
 
 from calibre.saas_loop import source_version
 from .matching import matches
-from .qualification import RESULT_REASONS, crossover_facts, destination_offer, review_reason
+from .ownership import services as ownership
+from .qualification import RESULT_REASONS, crossover_facts, destination_offer, ownership_rejection, review_reason
 from .verification import RETRY, Verification, batch_checks, mark_item, unpack
 from gtm.crm.models import Campaign, Prospect
 from gtm.intake import digest, serialize_intake
@@ -43,13 +44,21 @@ OFFERS = (Offer.FIT, Offer.PREBUILT)
 TARGET = 10
 
 MAX_PAGES = 500
-SCREEN_VERSION = "apollo-saas-5"
+SCREEN_VERSION = "apollo-saas-6"
 WORKER_VERSION = source_version()
 STOP_KEY = "screening_stopped"
 
 
 def run_day(at):
     return at.astimezone(CET).date()
+
+
+def visible_run(run, day):
+    return (
+        run.day == day
+        or run.problems.get(STOP_KEY)
+        or run.checkpoints.get("resumed_on") == day.isoformat()
+    )
 
 
 def workspace_lock(current_scope):
@@ -77,7 +86,9 @@ def enqueue(at, *, manual=False, start_key=None):
     previous = last or runs.order_by("-day", "-number").first()
     if not manual and previous and previous.problems.get(STOP_KEY):
         return previous
-    if manual and last and last.state == IntakeRun.State.INCOMPLETE:
+    # Resume the same run shown in Operations, even after midnight.
+    if manual and previous and previous.state == IntakeRun.State.INCOMPLETE and visible_run(previous, local.date()):
+        last = previous
         if last.uses_daily_budget:
             last.scheduled_pages_at_takeover = last.apollo_pages
         last.generation = uuid4()
@@ -87,7 +98,10 @@ def enqueue(at, *, manual=False, start_key=None):
         last.list_snapshot = None
         stopped = last.problems.get(STOP_KEY)
         last.problems = {}
-        for checkpoint in last.checkpoints.values():
+        if last.day != local.date():
+            last.checkpoints["resumed_on"] = local.date().isoformat()
+        for offer in OFFERS:
+            checkpoint = last.checkpoints.get(offer, {})
             checkpoint.pop("guard_page", None)
             if checkpoint.get("exhausted") and not stopped:
                 checkpoint.update(page=1, exhausted=False, restart=True)
@@ -395,22 +409,26 @@ class Decisions:
 
 
 @transaction.atomic
-def record_decision(run, row, offer, status, reason, technology=None, *, source_offer=None, manual_review=None):
+def record_decision(run, row, offer, status, reason, technology=None, *, source_offer=None, manual_review=None, prior=None):
     if not manual_review:
         guard(run, lock=True)
     serialize_intake()
-    if existing := local_exclusion(run, row):
+    if existing := local_exclusion(run, row, reviewing=prior):
         log_exclusion(run, row, existing)
         return
     records = Decisions()
-    candidate = stage_decision(records, run, row, offer, status, reason, technology, source_offer, manual_review)
+    candidate = stage_decision(records, run, row, offer, status, reason, technology, source_offer, manual_review, prior)
     records.flush()
+    if prior:
+        prior.save()
     return candidate
 
 
 def stage_decision(
     records, run, row, offer, status, reason, technology, source_offer=None, manual_review=None, prior=None
 ):
+    if status == Candidate.Status.QUALIFIED and (blocked := ownership.blocked(run,row)):
+        raise ReviewConflict(blocked)
     source_offer = source_offer or offer
     evidence = {
         "apollo": asdict(row),
@@ -505,9 +523,11 @@ def stage_decision(
             **evidence,
             "previous_decision": {"reason": prior.reason, "status": prior.status, "evidence": prior.evidence},
         }
+        prior.run = run
+        prior.offer = offer
         prior.status = status
         prior.reason = reason
-        prior.manual = True
+        prior.manual = bool(manual_review)
         prior.company = company
         prior.sync_version += 1
         prior.sync_state = "pending"
@@ -539,6 +559,71 @@ def stage_decision(
     for key in keys:
         records.add(CandidateIdentity, scope=run.scope, key=key, candidate=candidate)
     return candidate
+
+
+@transaction.atomic
+def reject_owned_inventory(run, *, page=None):
+    """Close owned inventory before verification, including queued rows from older runs."""
+    guard(run, lock=True)
+    serialize_intake()
+    pending = ApolloCompany.objects.filter(page__run__scope=run.scope).filter(
+        Q(state__in=[ApolloCompany.State.WAITING, ApolloCompany.State.ROUTED])
+        | Q(state=ApolloCompany.State.SCREENED, decision__status=Candidate.Status.REVIEW)
+    )
+    if page is not None:
+        pending = pending.filter(page=page)
+    items = (
+        pending.select_for_update(of=("self",))
+        .select_related("page", "offer_route")
+        .order_by("page__created_at", "position")
+    )
+    owned = [(item, reason) for item in items if (reason := ownership_rejection(unpack(item)))]
+    if not owned:
+        return 0
+    records = Decisions()
+    changed, exclusions, routes = [], [], []
+    identities = set()
+    decisions = {}
+    flags = flags_for(run, [item for item, _ in owned])
+    for item, reason in owned:
+        row = unpack(item)
+        route = getattr(item, "offer_route", None)
+        prior = None
+        if item.decision_id:
+            prior = Candidate.objects.select_for_update().get(pk=item.decision_id)
+            if prior.status != Candidate.Status.REVIEW or prior.company_id or prior.sync_state == "dispatching":
+                continue
+        suspect, crm, unresolved, _ = flags[item.pk]
+        keys = row.identities or (identity(row),)
+        conflict = crm or not identities.isdisjoint(keys) or (suspect and local_exclusion(run, row, reviewing=prior))
+        if not prior and keys in decisions:
+            item.decision = decisions[keys]
+        elif prior or not conflict:
+            candidate = stage_decision(
+                records, prior.run if prior else run, row, prior.offer if prior else item.page.offer,
+                Candidate.Status.REJECTED, reason, route.evidence if route else None, item.page.offer, prior=prior,
+            )
+            if conflict or screening_problem(run, row, unresolved):
+                candidate.sync_state = "not_applicable"
+            if prior:
+                candidate.save()
+            item.decision = candidate
+            decisions[keys] = candidate
+            identities.update(keys)
+        if route and route.state != OfferRoute.State.CLOSED:
+            route.state = OfferRoute.State.CLOSED
+            route.candidate = item.decision
+            routes.append(route)
+        item.state = ApolloCompany.State.EXCLUDED
+        item.processed_run_id = item.processed_run_id or run.pk
+        item.reason = reason
+        exclusions.append(exclusion(run, row, reason))
+        changed.append(item)
+    records.flush()
+    Exclusion.objects.bulk_create(exclusions, ignore_conflicts=True)
+    update_rows(routes, ["state", "candidate"])
+    update_rows(changed, ["processed_run", "decision", "state", "reason"])
+    return len(changed)
 
 
 def discovered(run, offer):
@@ -637,6 +722,8 @@ def fetch_page(run, offer, apollo, list_ids, cursor):
     if problem:
         raise ProviderError(problem, status=422)
     guard(run)
+    if any(ownership_rejection(row) for row in rows):
+        ownership.prepare(run,page=cursor["guard_page"])
 
 
 def check_page_progress(page_id):
@@ -645,6 +732,8 @@ def check_page_progress(page_id):
     rows = ApolloCompany.objects.filter(page_id=page_id)
     if rows.filter(offer_route__isnull=False).exists():
         return
+    if ownership.mode()=="enforced" and rows.filter(state="ownership").exists():
+        raise ProviderError("Waiting for ownership review. Release eligible companies before resuming.", 422)
     reasons = rows.values("reason").annotate(n=Count("pk")).order_by("-n")
     detail = ", ".join(f"{r['n']} {r['reason'] or 'unprocessed'}" for r in reasons[:3])
     raise ProviderError(f"Apollo batch {str(page_id)[:8]} sent no companies to screening. {detail}", 422)
@@ -669,7 +758,8 @@ def collect_batch(run, offer, count, expected):
             key = "currently_using_any_of_technology_uids"
             technologies = filters.get(key, filters.get(key + "[]"))
             suspect, crm, unresolved, routed = flags[item.pk]
-            existing = local_exclusion(run, row) if suspect else ""
+            prior = ownership.prior_for(item)
+            existing = local_exclusion(run, row, reviewing=prior) if suspect else ""
             existing = existing or ("Existing CRM company" if crm else "")
             item.processed_run = run
             if not (
@@ -684,11 +774,14 @@ def collect_batch(run, offer, count, expected):
                 item.state = ApolloCompany.State.EXCLUDED
                 item.reason = existing
                 excluded.append(exclusion(run, row, existing))
+            elif ownership.mode()=="enforced" and (block:=ownership.blocked(run,row)):
+                item.state = ApolloCompany.State.HELD
+                item.reason = block
             elif routed:
                 item.state = ApolloCompany.State.EXCLUDED
                 item.reason = "Company already has a saved offer route."
             elif problem := screening_problem(run, row, unresolved):
-                item.decision = record_decision(run, row, offer, *problem)
+                item.decision = record_decision(run, row, offer, *problem, prior=prior)
                 item.state = ApolloCompany.State.SCREENED
                 item.reason = problem[1]
             elif identities.isdisjoint(row.identities):
@@ -730,7 +823,8 @@ def settle_batch(run, work):
         result = check.result
         candidate = None
         suspect, crm, unresolved, routed = flags[original.pk]
-        existing = local_exclusion(run, row) if suspect else ""
+        prior = ownership.prior_for(original)
+        existing = local_exclusion(run, row, reviewing=prior) if suspect else ""
         if existing or crm or routed or check.pk in used:
             reason = existing or ("Existing CRM company" if crm else "Company already has a saved offer route.")
             log_exclusion(run, row, reason)
@@ -753,8 +847,12 @@ def settle_batch(run, work):
                 counts[destination] += 1
             state = ApolloCompany.State.ROUTED
             if route_state == OfferRoute.State.CLOSED:
-                candidate = stage_decision(records, run, row, destination or source, status, reason, result, source)
+                candidate = stage_decision(records, run, row, destination or source, status, reason, result, source,prior=prior)
+                if prior:
+                    prior.save()
                 state = ApolloCompany.State.SCREENED
+            elif prior:
+                candidate = prior
             if not check._state.adding:
                 records.add(
                     OfferRoute,
@@ -785,7 +883,10 @@ def settle_saved_route(run, route_id):
         return
     item = route.source
     row = unpack(item)
-    existing = local_exclusion(run, row)
+    if ownership.mode()=="enforced" and ownership.blocked(run,row):
+        return
+    prior = ownership.prior_for(item)
+    existing = local_exclusion(run, row,reviewing=prior)
     if existing:
         reason = existing
         log_exclusion(run, row, reason)
@@ -798,7 +899,7 @@ def settle_saved_route(run, route_id):
             Candidate.Status.QUALIFIED,
             RESULT_REASONS["matched"],
             route.evidence,
-            source_offer=item.page.offer,
+            source_offer=item.page.offer,prior=prior,
         )
         item.processed_run = run
         item.decision = route.candidate
@@ -827,13 +928,16 @@ def decide_route(current_scope, route_id, decision, actor, at, offer=None, evide
     destination = offer or route.destination
     if route.decided_at and route.candidate and route.candidate.status == status and route.destination == destination:
         return route
+    if route.source.state=="ownership":
+        raise ReviewConflict("Resolve the ownership review first.")
     if route.state != OfferRoute.State.REVIEW:
         raise ReviewConflict("This company is no longer pending manual review.")
     item = route.source
     row = unpack(item)
     # Saved Apollo rows may have been screened in a later run than discovery.
     run = item.processed_run or item.page.run
-    if reason := local_exclusion(run, row):
+    prior = ownership.prior_for(item)
+    if reason := local_exclusion(run, row, reviewing=prior):
         raise ReviewConflict(reason)
     if destination != route.destination and not evidence:
         raise ReviewConflict("Record the technology evidence before switching offers.")
@@ -849,6 +953,7 @@ def decide_route(current_scope, route_id, decision, actor, at, offer=None, evide
         reason,
         route.evidence,
         source_offer=item.page.offer,
+        prior=prior,
         manual_review={
             "decision": decision,
             "actor_id": str(actor.pk),
@@ -889,7 +994,7 @@ def review_unmatched(workspace, pk, actor, at, decision, evidence, version, key,
     ):
         raise ReviewConflict("This decision changed or is synchronizing. Refresh before reviewing.")
     route = OfferRoute.objects.select_related("source__page").filter(candidate=candidate).first()
-    if not route or candidate.reason == "Company may match an existing CRM entry":
+    if not route or route.state!=OfferRoute.State.CLOSED or route.source.state=="ownership" or candidate.reason == "Company may match an existing CRM entry":
         raise ReviewConflict("Resolve the company identity before reviewing technology.")
     item = route.source
     row = unpack(item)
@@ -961,7 +1066,7 @@ def page_allowance(run, offer):
 def process_offer(run, offer, apollo, verification):
     cursor = run.checkpoints.setdefault(offer, {"page": 1, "exhausted": False})
     expected = apollo.technology_uids[offer]
-    ready = OfferRoute.objects.filter(verification__scope=run.scope, destination=offer, state=OfferRoute.State.READY)
+    ready = OfferRoute.objects.filter(verification__scope=run.scope, destination=offer, state=OfferRoute.State.READY).exclude(source__state="ownership")
     for route in ready.select_related("source__page").order_by("created_at", "pk").iterator():
         if totals(run)[offer] >= target(run, offer):
             break
@@ -976,6 +1081,8 @@ def process_offer(run, offer, apollo, verification):
         if not batch:
             if cursor.get("guard_page"):
                 check_page_progress(cursor.pop("guard_page"))
+            if ownership.mode()=="enforced" and ApolloCompany.objects.filter(page__run__scope=run.scope,state="ownership").exists():
+                raise ProviderError("Waiting for ownership review. No further discovery until manual resume.",422)
             if cursor["exhausted"]:
                 return "Apollo search exhausted before reaching the qualification target."
             if cursor["page"] > MAX_PAGES:
@@ -989,6 +1096,12 @@ def process_offer(run, offer, apollo, verification):
         work = batch_checks(run, batch[:remaining])
         if not work:
             raise ProviderError("Every company in the verification batch has a conflicting identity.", 422)
+        if ownership.mode()=="enforced":
+            ownership.refresh_gates(run)
+            for item,check in work:
+                for source in (item,check.source):
+                    if source and (reason:=ownership.blocked(run,unpack(source))):
+                        raise ProviderError(reason,422)
         pending = list({check.pk: check for _, check in work if check.result is None}.values())
         provider_error = None
         if any(c.result and c.result.get("status") == "uncertain" for _, c in work):
@@ -1010,6 +1123,7 @@ def syncable_candidates(run_scope):
     # Reviews that require human identity resolution stay visible without repeated writes.
     return (
         Candidate.objects.filter(scope=run_scope, synced_at=None)
+        .exclude(sync_state="not_applicable")
         .exclude(organization_id="")
         .exclude(domain="")
         .exclude(
@@ -1031,6 +1145,7 @@ def execute(run, apollo, theirstack, clock, observe):
     if not current(run).update(state=IntakeRun.State.RUNNING, retry_at=None, problems={}):
         raise RunStopped
     run.problems = {}
+    ownership.prepare(run)
     verification = Verification(run, theirstack, clock, observe)
     for offer in OFFERS:
         guard(run)

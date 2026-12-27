@@ -18,6 +18,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--loop", action="store_true", help="Run every five seconds until stopped.")
+        parser.add_argument("--ownership", action="store_true", help="Only process queued public ownership research.")
         providers = parser.add_mutually_exclusive_group()
         providers.add_argument("--saas", action="store_true", help="Process only Apollo company screening.")
         providers.add_argument("--rescue", action="store_true", help="Process only Software Rescue discovery.")
@@ -27,7 +28,12 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         while True:
-            if options["rescue"]:
+            if options["ownership"]:
+                from django.conf import settings
+                from gtm.saas.ownership.worker import drain
+                if settings.SAAS_OWNERSHIP_MODE in {"comparison","enforced"}:
+                    drain(settings.SAAS_OWNERSHIP_MODE)
+            elif options["rescue"]:
                 drain_rescue(timezone.now())
             elif options["saas"]:
                 drain_saas()

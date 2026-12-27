@@ -31,11 +31,12 @@ def handoff_png():
 
 def seed_material(owner):
     voice = default_voice(owner)
-    if voice.versions.count() == 1 and not voice.versions.get(number=1).samples:
+    current = voice.versions.order_by("-number").first()
+    if current.number == 1 and not current.samples:
         VoiceVersion.objects.create(
             voice=voice, number=2,
             samples=["Write the decision down. Keep the point specific. Show the next practical step."],
-            preferences=["Use a plain opening and a concrete example."],
+            preferences=current.preferences,
         )
     alternate, created = Voice.objects.get_or_create(owner=owner, label="Alternate preview voice")
     if created:
