@@ -10,6 +10,8 @@ from django.utils import timezone
 from .chatgpt import PROVIDER, selected_provider
 from .models import Batch, Brief, Feedback, Material, Post, Run, RunStep, Slot, Voice
 from .providers import Draft, Idea, MinerInput, Mining, ProviderBlocked, ProviderUnavailable, WriterInput, provider_for
+from .quote_cards.hooks import hook
+from .quote_cards.services import enqueue, process_pending
 from .services import (
     AMSTERDAM, FORMATS, append_revision, decide, default_voice, eligible, evidence_for, latest_voice,
     material_rows, next_monday, open_week, reviewer_input, select_revision, touch_slot,
@@ -50,7 +52,7 @@ def queue_week(owner, monday, *, voice_id=None, manual=False):
     examples = list(Feedback.objects.filter(
         actor=owner, kind="approve", revision__voice__voice=voice,
     ).order_by("-created_at").values_list("revision__copy", flat=True)[:12])
-    materials = list(Material.objects.filter(owner=owner).order_by("-created_at").values_list("pk", flat=True)[:60])
+    materials = list(Material.objects.filter(owner=owner, quotecard__isnull=True).order_by("-created_at").values_list("pk", flat=True)[:60])
     prior = list(Brief.objects.filter(
         batch__owner=owner, batch__monday__lt=monday, batch__monday__gte=monday-timedelta(weeks=4),
         status__in=["selected", "rejected"],
@@ -137,7 +139,8 @@ def write(run, step, draft=None):
     post, _ = Post.objects.get_or_create(brief=brief)
     target = run.batch.monday + timedelta(days=brief.position) if brief.position is not None else None
     revision = append_revision(post, run.voice, draft.copy, draft.format, brief.source_ids, draft.asset_ids,
-                               target=target, claims=draft.claim_candidates, date_sensitive=brief.date_sensitive)
+                               target=target, claims=draft.claim_candidates, date_sensitive=brief.date_sensitive,
+                               quote_hook=hook(draft.quote_hook))
     step.output = {"revision": str(revision.pk)}
     if draft.usage:
         step.output["usage"] = draft.usage
@@ -185,6 +188,7 @@ def assemble(run, step, at):
         if chosen:
             brief, revision = chosen
             select_revision(slot, revision)
+            enqueue(revision)
             brief.status = "selected"
             brief.save(update_fields=["status"])
             used_tags.update(brief.tags)
@@ -339,3 +343,4 @@ def drain(at, max_steps=30, *, live=False):
             remaining -= 1
             if not advance(batch_id, at):
                 break
+    process_pending()

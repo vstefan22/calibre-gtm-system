@@ -16,7 +16,7 @@ from gtm.clock import now
 
 from . import chatgpt
 from .jobs import queue_week
-from .models import Batch, EditorialSettings, Feedback, Material, Review, Revision, ScheduleConfirmation, Slot, Voice
+from .models import Batch, EditorialSettings, Feedback, Material, QuoteCard, Review, Revision, ScheduleConfirmation, Slot, Voice
 from .providers import ProviderUnavailable
 from .services import (
     FORMATS, StaleEdit, add_direction, confirm_preference, cutoff_for, eligible, latest_voice,
@@ -120,7 +120,7 @@ class MaterialInput(serializers.ModelSerializer):
 
 def material_brief(material):
     file = material.file
-    return {"id": str(material.pk), "kind": material.kind, "title": material.title, "excerpt": material.excerpt,
+    return {"generated": hasattr(material, "quotecard"), "id": str(material.pk), "kind": material.kind, "title": material.title, "excerpt": material.excerpt,
             "url": material.url, "provenance": material.provenance, "retrieved_on": material.retrieved_on,
             "access": material.access, "permitted": material.permitted, "author_confirmed": material.author_confirmed,
             "download": f"/api/linkedin/materials/{material.pk}/file/" if file and file.storage.exists(file.name) else None}
@@ -152,7 +152,13 @@ def slot_summary(slot):
     state = "blocked" if slot.state == "ready" and not ready else slot.state
     approved = bool(revision and slot.approved_id == revision.pk)
     reason = "The publication date or required assets need review." if state != slot.state else slot.reason
-    return {"id": str(slot.pk), "day": slot.day, "version": slot.version, "state": state, "reason": reason,
+    card_status = None
+    if revision:
+        if revision.asset_ids and QuoteCard.objects.filter(material_id__in=revision.asset_ids).exists():
+            card_status = "attached"
+        else:
+            card_status = revision.cards.order_by("-created_at").values_list("status", flat=True).first()
+    return {"card_status": card_status, "id": str(slot.pk), "day": slot.day, "version": slot.version, "state": state, "reason": reason,
             "approved": approved, "scheduling": "scheduled" if same else "update_needed" if last else "unconfirmed",
             "can_copy": approved and ready, "revision": revision_data(revision) if revision else None}
 
@@ -282,7 +288,7 @@ class PreferenceAPI(EditorialAPI):
 
 class MaterialsAPI(EditorialAPI):
     def get(self, request):
-        queryset = Material.objects.filter(owner=request.user).order_by("-created_at")[:100]
+        queryset = Material.objects.select_related("quotecard").filter(owner=request.user, quotecard__isnull=True).order_by("-created_at")[:100]
         return Response([material_brief(item) for item in queryset])
 
     def post(self, request):

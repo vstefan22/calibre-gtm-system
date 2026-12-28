@@ -7,10 +7,12 @@ export type Revision = {
   voice: string; voice_id: string; voice_version: number; date_sensitive: boolean; created_at: string
 }
 export type Slot = {
+  card_status?: keyof typeof import("./cards").labels | null
   id: string | null; day: string; state: string; version: number; reason: string
   approved: boolean; scheduling: string; can_copy: boolean; revision: Revision | null
 }
 export type Material = {
+  generated?: boolean
   id: string; kind: string; title: string; excerpt: string; url: string; provenance: string
   retrieved_on: string | null; access: string; permitted: boolean; author_confirmed: boolean; download: string | null
 }

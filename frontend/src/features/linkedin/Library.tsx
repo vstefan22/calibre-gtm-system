@@ -1,3 +1,4 @@
+import { QuoteCardProfileEditor } from './QuoteCards'
 import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -60,6 +61,7 @@ export function Voices() {
       <MenuItem value="">Add an alternate voice</MenuItem>
       {voices.data?.map(voice => <MenuItem key={voice.id} value={voice.id}>{voice.label}{voice.default ? ' (default)' : ''}</MenuItem>)}
     </TextField>
+    {current && <QuoteCardProfileEditor key={current.id} voice={current}/>}
     <VoiceEditor key={(current?.id ?? 'new') + (current?.version ?? '')} voice={current} select={setId}/>
   </Stack>
 }

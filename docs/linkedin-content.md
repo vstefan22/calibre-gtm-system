@@ -86,3 +86,25 @@ The worker makes a single public research request for the batch, without founder
 ### Verification with the connected account
 
 The local tests exercise signed token verification, model routing, stage contracts, quota handling and retry through mocked OpenAI responses. Live authorization, JSON response mode, web search entitlement, and the account’s usage accounting still need verification on the intended account. For the first batch, use synthetic editorial inputs with one supported claim and one unsupported claim. Check the citation history, verify the unsupported claim stays out of the ready queue, inspect the writing style and confirm Calibre GTM usage in ChatGPT Settings. The local preview does not publish to LinkedIn.
+
+## Quote cards
+
+Run the normal Python dependency install, migrate PostgreSQL and rebuild the frontend. Restart both Django and the worker with the same private media root. The renderer uses the bundled static Inter fonts and license under `gtm/linkedin/quote_cards/fonts/`. No browser, image API, network calls or credentials are required to render cards.
+
+1. Open **LinkedIn Content → Voices** and select a saved voice. Enter the display name and handle. Upload an optional JPEG or PNG up to 5 MB and 16 megapixels. An empty picture uses initials. Save the card profile.
+2. Enable automatic previews on the profile if desired. Newly selected text posts and new or edited text drafts queue a preview. The existing worker processes up to ten pending cards per editorial pass. It recovers abandoned two-minute leases and tries transient failures up to three times. Use the regular offline worker for preview. Existing posts can generate manually at any time.
+3. In **Weekly review**, select a saved draft and open **Generate quote card** or **Review or edit card**. Select a suggestion, use the full post or type a custom quote. Select the author and generate the PNG. Click the picture to inspect full resolution. Editing the quote leaves the post unchanged.
+4. **Download PNG** exports the same private 1600 × 1600 file shown in the preview. A download does not approve a revision. Confirm the exact wording, author and rights before applying. The claim checker locates claims in the post copy only. Check any independent assertions in the image manually.
+5. **Apply as new revision** replaces any existing visual attachment in a new revision. Run editorial review again and approve before manual handoff. Previous revisions and scheduling confirmations retain their images. If the post was scheduled, manually update LinkedIn. Editing the draft leaves its existing quote card on the old revision.
+
+The existing writer can supply a standalone hook of up to 15 words during its usual response. The optional field is validated separately. For older or manually written posts the local selector ranks verbatim lines by relevance and readability. It cannot paraphrase. When no suitable line exists, enter one. Manual quotes may exceed 15 words if the text fits. Explicit line breaks consume height. Shorten long words or remove breaks if the minimum font size is reached. Use English letters, numbers and ordinary punctuation.
+
+### Maintenance and verification
+
+Generated images use private storage under `linkedin/quote-cards/`. Normalized profile pictures use `linkedin/avatars/`. Applied images are retained with Materials and excluded from writer research. Restore a missing attachment with **Restore exact PNG** while its original inputs are still available. If the profile or renderer changed and the checksum cannot be matched, create and approve a new revision.
+
+Run `./.venv/bin/python manage.py cleanup_quote_cards --dry-run` to inspect expired previews and orphaned files. Run without the flag to remove unapplied previews older than 30 days and unreferenced files older than one day. The command does not remove historical applied images. Cleanup is an explicit maintenance command and has no separate scheduler.
+
+The Classic Dark template is version 1. Bump the version when changing the rendering inputs, font files, layout or encoding. The static Inter instances use the Google Fonts Inter source at optical size 14 and weights 400 and 700. Keep font files and native rendering dependencies consistent across the web and worker environments. The six synthetic reference PNGs under `gtm/linkedin/quote_cards/references/` cover short, typical, multiline and longer quotes, punctuation, initials and a long author name. Inspect visual changes before replacing them.
+
+Run `./.venv/bin/python manage.py test gtm.linkedin.test_cards` against PostgreSQL for focused verification. The tests isolate generated media from the private preview directory.

@@ -6,3 +6,5 @@ djangorestframework==3.16.1
 PyJWT[crypto]==2.12.1
 phonenumbers==9.0.45
 twilio==9.14.0
+Pillow==12.2.0
+fonttools==4.63.0

@@ -118,11 +118,11 @@ def has_required_asset(format, assets):
     return any(Path(asset.file.name).suffix.lower() in extensions for asset in assets)
 
 
-def append_revision(post, voice, copy, format, sources, assets, actor=None, target=None, claims=(), date_sensitive=False):
+def append_revision(post, voice, copy, format, sources, assets, actor=None, target=None, claims=(), date_sensitive=False, quote_hook=""):
     previous = post.revisions.order_by("-number").first()
     return Revision.objects.create(
         post=post, previous=previous, number=previous.number + 1 if previous else 1, voice=voice, creator=actor,
-        copy=copy, format=format, source_ids=list(sources), asset_ids=list(assets),
+        copy=copy, quote_hook=quote_hook, format=format, source_ids=list(sources), asset_ids=list(assets),
         claim_candidates=list(claims), date_sensitive=date_sensitive or dated(copy), target_date=target,
     )
 
@@ -241,6 +241,8 @@ def save_draft(owner, pk, expected, *, copy, format, source_ids, asset_ids, angl
         raise ValidationError("Choose an available post format.")
     if any(item.kind == Material.Kind.ASSET for item in material_rows(owner, source_ids)):
         raise ValidationError("Choose written materials as evidence.")
+    if Material.objects.filter(owner=owner, pk__in=asset_ids, quotecard__isnull=False).exists():
+        raise ValidationError("Apply generated images through the quote card preview.")
     if any(item.kind != Material.Kind.ASSET for item in material_rows(owner, asset_ids)):
         raise ValidationError("Choose uploaded files as assets.")
     voice = latest_voice(get_object_or_404(Voice, pk=voice_id, owner=owner)) if voice_id else (
@@ -256,8 +258,12 @@ def save_draft(owner, pk, expected, *, copy, format, source_ids, asset_ids, angl
                                      proposed_format=format, source_ids=source_ids, date_sensitive=dated(copy),
                                      position=(slot.day - slot.batch.monday).days, status="selected")
         post = Post.objects.create(brief=brief)
-    revision = append_revision(post, voice, copy, format, source_ids, asset_ids, owner, slot.day)
+    revision = append_revision(post, voice, copy, format, source_ids, asset_ids, owner, slot.day,
+                               quote_hook=prior.quote_hook if prior and prior.copy == copy else "")
     select_revision(slot, revision)
+    if not prior or prior.copy != copy:
+        from .quote_cards.services import enqueue
+        enqueue(revision)
     if prior and prior.copy != copy:
         suggestion = ""
         if len(copy.split()) < .8 * len(prior.copy.split()):
@@ -274,7 +280,8 @@ def save_draft(owner, pk, expected, *, copy, format, source_ids, asset_ids, angl
 def retarget(revision, day, owner):
     if revision and revision.date_sensitive and revision.target_date != day:
         return append_revision(revision.post, revision.voice, revision.copy, revision.format, revision.source_ids,
-                               revision.asset_ids, owner, day, date_sensitive=True)
+                               revision.asset_ids, owner, day, claims=revision.claim_candidates,
+                               date_sensitive=True, quote_hook=revision.quote_hook)
     return revision
 
 

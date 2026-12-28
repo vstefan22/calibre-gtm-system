@@ -1,3 +1,5 @@
+import { QuoteCardPanel } from './QuoteCards'
+import { labels } from './cards'
 import { Alert, Box, Button, Chip, Divider, FormControlLabel, Checkbox, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -34,7 +36,7 @@ function WeeklyReview() {
   const [voice, setVoice] = useState('')
   const query = useQuery({
     ...editorialQuery<Week>('week/' + (monday ? '?monday=' + encodeURIComponent(monday) : '')),
-    refetchInterval: query => ['queued', 'running', 'waiting', 'retry'].includes(query.state.data?.run?.status ?? '') ? 3000 : false,
+    refetchInterval: query => query.state.data?.slots.some(s => s.card_status === 'pending') || ['queued', 'running', 'waiting', 'retry'].includes(query.state.data?.run?.status ?? '') ? 3000 : false,
   })
   const voices = useQuery(editorialQuery<Voice[]>('voices/'))
   const write = useEditorialWrite()
@@ -120,6 +122,7 @@ function WeeklyReview() {
                 <Stack direction="row" alignItems="center" gap={.75} flexWrap="wrap" sx={{mt: .5}}>
                   <Chip size="small" label={editorialLabel(slot.state)} color={statusColors[slot.state as keyof typeof statusColors]}/>
                   {slot.revision && <Typography variant="caption">{slot.revision.voice} · {editorialLabel(slot.revision.format)}</Typography>}
+                  {slot.card_status && <Typography variant="caption">Card · {labels[slot.card_status]}</Typography>}
                   {slot.approved && <Typography variant="caption">Approved</Typography>}
                   {slot.scheduling === 'scheduled' && <Typography variant="caption">Scheduled</Typography>}
                   {slot.scheduling === 'update_needed' && <Chip size="small" color="warning" label="Update needed in LinkedIn"/>}
@@ -169,6 +172,7 @@ function SlotDetail({id, week}: {id: string; week: Week}) {
       {revision && <Typography color="text.secondary">{revision.voice} · {editorialLabel(revision.format)} · Revision {revision.number}</Typography>}
     </Box>
     {revision && <Typography component="div" sx={{whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '1.05rem', lineHeight: 1.65, maxWidth: '64ch'}}>{revision.copy}</Typography>}
+    {revision && mode !== 'edit' && <QuoteCardPanel key={revision.id} slot={slot}/>}
     {slot.scheduling === 'update_needed' && <Alert severity="warning">Update needed in LinkedIn. The previous confirmation is saved below.</Alert>}
     <Typography role="status" color="text.secondary">
       {editorialLabel(slot.state)}{slot.approved ? ' · Approved' : ''}{slot.scheduling === 'scheduled' ? ' · Scheduled in LinkedIn' : ''}
@@ -245,7 +249,8 @@ function DraftEditor({slot, close}: {slot: Detail; close: () => void}) {
   const save = useEditorialWrite()
   const [version] = useState(slot.version)
   const [sources, setSources] = useState(slot.sources.map(item => item.id))
-  const [assets, setAssets] = useState(slot.assets.map(item => item.id))
+  const hasCard = slot.assets.some(item => item.generated)
+  const [assets, setAssets] = useState(slot.assets.filter(item => !item.generated).map(item => item.id))
   return <Stack component="form" gap={1.25} onSubmit={event => {
     event.preventDefault()
     const values = Object.fromEntries(new FormData(event.currentTarget).entries())
@@ -255,10 +260,11 @@ function DraftEditor({slot, close}: {slot: Detail; close: () => void}) {
     }}, {onSuccess: close})
   }}>
     {!slot.revision && <TextField name="angle" label="Topic or angle" slotProps={{htmlInput: {maxLength: 220}}}/>}
+    {hasCard && <Alert severity="info">Saving a new draft leaves the current card on the previous revision. Generate or apply a new card after saving.</Alert>}
     <TextField name="copy" label="Full draft" defaultValue={slot.revision?.copy} multiline minRows={6} required
       slotProps={{htmlInput: {maxLength: 3000}}}/>
     <Stack direction={{xs: 'column', sm: 'row'}} gap={1}>
-      <TextField name="format" select label="Format" defaultValue={slot.revision?.format ?? 'text'} sx={{minWidth: 130}}>
+      <TextField name="format" select label="Format" defaultValue={hasCard ? 'text' : slot.revision?.format ?? 'text'} sx={{minWidth: 130}}>
         {['text', 'image', 'document'].map(value => <MenuItem key={value} value={value}>{editorialLabel(value)}</MenuItem>)}
       </TextField>
       <TextField name="voice_id" select label="Voice" defaultValue="" sx={{minWidth: 145}}

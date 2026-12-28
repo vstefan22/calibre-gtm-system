@@ -37,6 +37,7 @@ class MiningOutput(serializers.Serializer):
 
 
 class WritingOutput(serializers.Serializer):
+    quote_hook = serializers.JSONField(required=False, allow_null=True)
     copy = serializers.CharField(max_length=3000)
     format = serializers.ChoiceField(FORMATS)
     asset_ids = strings(4, 40)
@@ -72,7 +73,9 @@ Prefer text unless a matching cleared asset is already supplied. No invented exp
 Avoid recent angles and honor confirmed topic directions. Favor practical, defensible insights over engagement bait."""
 WRITER = """Write one finished LinkedIn post, 100–220 words unless the author's preferences suggest otherwise.
 Return {"copy":"complete publishable copy","format":"text|image|document",
-"asset_ids":["supplied asset id"],"claim_candidates":["verbatim material claim"]}.
+"asset_ids":["supplied asset id"],"claim_candidates":["verbatim material claim"], "quote_hook":"standalone takeaway"}.
+Write a compelling, faithful summary of the whole post in quote_hook in at most 15 English words.
+Use the author’s voice. Avoid new claims, engagement bait, emojis, hashtags and enclosing quotes.
 Open with a concrete tension, offer a useful practitioner takeaway, and use readable paragraphs.
 Avoid inflated certainty, generic hooks, clichés, invented anecdotes, and filler calls to action.
 Apply voice_preferences to the writing. Use original wording. Use samples and previously approved
@@ -220,7 +223,8 @@ class ChatGPTEditorialProvider:
             "materials": evidence(data.materials, 12),
         })
         row = decode_output(raw, WritingOutput)
-        return Draft(row["copy"], row["format"], tuple(row["asset_ids"]), tuple(row["claim_candidates"]), usage)
+        return Draft(row["copy"], row["format"], tuple(row["asset_ids"]), tuple(row["claim_candidates"]), usage,
+                     row.get("quote_hook") or "")
 
     def review(self, data):
         raw, usage, _ = self.request("review", BASE + "\n" + REVIEWER, {

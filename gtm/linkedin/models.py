@@ -119,6 +119,7 @@ class Revision(Record):
     creator = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True)
     number = models.PositiveIntegerField()
     copy = models.TextField()
+    quote_hook = models.TextField(blank=True)
     format = models.CharField(max_length=16)
     source_ids = models.JSONField(default=list)
     asset_ids = models.JSONField(default=list)
@@ -180,3 +181,39 @@ class Feedback(Record):
     kind = models.CharField(max_length=20)
     text = models.TextField(blank=True)
     decision = models.CharField(max_length=16, default="recorded")
+
+
+class QuoteCardProfile(Record):
+    voice = models.OneToOneField(Voice, on_delete=models.PROTECT)
+    display_name = models.CharField(max_length=100)
+    handle = models.CharField(max_length=64)
+    avatar = models.FileField(blank=True, max_length=180)
+    avatar_digest = models.CharField(max_length=64, blank=True)
+    auto_generate = models.BooleanField(default=False)
+    version = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class QuoteCard(Record):
+    source_revision = models.ForeignKey(Revision, on_delete=models.PROTECT, related_name="cards")
+    profile = models.ForeignKey(QuoteCardProfile, on_delete=models.PROTECT)
+    profile_snapshot = models.JSONField()
+    quote = models.TextField(blank=True)
+    quote_source = models.CharField(max_length=16)
+    template_key = models.CharField(max_length=32)
+    template_version = models.PositiveIntegerField()
+    render_key = models.CharField(max_length=64)
+    status = models.CharField(max_length=16, db_index=True)
+    attempts = models.PositiveIntegerField(default=0)
+    next_attempt = models.DateTimeField(null=True)
+    file = models.FileField(blank=True, max_length=180)
+    digest = models.CharField(max_length=64, blank=True)
+    error_code = models.CharField(max_length=32, blank=True)
+    material = models.OneToOneField(Material, null=True, on_delete=models.PROTECT)
+    confirmed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT)
+    confirmed_at = models.DateTimeField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["source_revision", "render_key"], name="linkedin_card_once"),
+        ]

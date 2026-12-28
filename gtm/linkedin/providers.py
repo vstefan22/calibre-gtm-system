@@ -66,6 +66,7 @@ class Draft:
     asset_ids: tuple[str, ...]
     claim_candidates: tuple[str, ...] = ()
     usage: dict[str, int | float] | None = None
+    quote_hook: str = ""
 
 
 @dataclass(frozen=True)
@@ -190,7 +191,8 @@ class FixtureProvider:
                     "delivery": "Choose one person and a task they can finish. Describe what completion looks like in their words.",
                 }.get(next(iter(idea.tags), ""), "Write the example in plain language. Ask which part of the decision it changes.")
                 body += "\n\n" + detail
-        return Draft(body, idea.format, assets, (body.split("\n", 1)[0],) if QUANTIFIED.search(body) else ())
+        return Draft(body, idea.format, assets, (body.split("\n", 1)[0],) if QUANTIFIED.search(body) else (),
+                     quote_hook=idea.takeaway if idea.takeaway in body else "")
 
     def review(self, data: ReviewerInput) -> Verdict:
         findings = []
