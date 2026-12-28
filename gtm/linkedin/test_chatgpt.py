@@ -29,13 +29,15 @@ CATALOG = {"models": [{"slug": slug, "display_name": label, "visibility": "list"
 ]]}
 
 
-def completed(text, *, public=False):
+def completed(text, *, public=False, search_call=None):
     output = [{"type": "message", "content": [{"type": "output_text", "text": text}]}]
     if public:
         output.insert(0, {"type": "web_search_call", "status": "completed"})
         output[1]["content"][0]["annotations"] = [
             {"type": "url_citation", "url": "https://standards.example/reference", "title": "Public reference"}
         ]
+    if search_call:
+        output.insert(0, search_call)
     event = {"type": "response.completed", "response": {"output": output, "usage": {"total_tokens": 40}}}
     return BytesIO(("data: " + json.dumps(event) + "\n\n").encode())
 
@@ -143,6 +145,38 @@ class ChatGPTConnectionTests(TestCase):
             self.assertEqual(chatgpt.access_token(self.owner, enabled=True), "rotated-access")
         self.assertIn(b"refresh_token=fixture-oauth-refresh", refresh.call_args.kwargs["data"])
         self.assertEqual(chatgpt.owner_record(self.owner)["refresh_token"], "rotated-refresh")
+
+    def test_research_retries_with_consulted_sources_without_inline_annotations(self):
+        self.enable()
+        at = timezone.now()
+        run = queue_week(self.owner, next_monday(at), manual=True)
+        source = {"type": "url", "url": "https://standards.example/reference"}
+        call = {"type": "web_search_call", "status": "completed",
+                "action": {"type": "search", "sources": [source, source, {"url": "javascript:bad"}]}}
+        responses = [
+            completed("A link in prose https://invented.example/", search_call={**call, "action": {}}),
+            completed("Recent maintenance changes.", search_call=call),
+        ]
+        with patch("gtm.linkedin.openai_editorial.request_openai", side_effect=responses) as api:
+            self.assertFalse(advance(run.batch_id, at))
+            run.refresh_from_db()
+            self.assertIn("Web search completed", run.error)
+            queue_week(self.owner, run.batch.monday, manual=True)
+            self.assertTrue(advance(run.batch_id, at))
+        self.assertEqual(api.call_args.kwargs["data"]["include"], ["web_search_call.action.sources"])
+        step = run.steps.get(item="public-research")
+        self.assertEqual(step.attempts, 2)
+        self.assertEqual([row["url"] for row in step.output["citations"]], [source["url"]])
+        self.assertEqual(step.output["citations"][0]["origin"], "consulted")
+
+    def test_search_errors_distinguish_missing_search_and_empty_text(self):
+        self.enable()
+        provider = ChatGPTEditorialProvider(self.owner)
+        for response, error in [(completed("No search."), "no completed web search"),
+                                (completed("   ", public=True), "no text")]:
+            with patch("gtm.linkedin.openai_editorial.request_openai", return_value=response):
+                with self.assertRaisesRegex(ProviderBlocked, error):
+                    provider.discover(next_monday(timezone.now()))
 
     def test_three_stages_use_catalog_restore_progress_and_stop_on_quota(self):
         self.enable()

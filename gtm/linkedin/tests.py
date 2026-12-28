@@ -44,6 +44,39 @@ class EditorialTests(TestCase):
     def week(self, day=MONDAY):
         return self.client.get(API + f"week/?monday={day}").json()
 
+    @override_settings(LINKEDIN_EDITORIAL_PROVIDER="disabled")
+    def test_disabled_generation_does_not_fall_back_to_samples(self):
+        self.assertEqual(self.week()["provider"], "disabled")
+        result = self.post("week/", {"monday": str(MONDAY)}, 400)
+        self.assertIn("enable subscription usage", result["detail"])
+        drain(SATURDAY)
+        drain(SATURDAY, live=True)
+        self.assertFalse(Run.objects.exists())
+
+    def test_legacy_sample_job_requires_explicit_chatgpt_restart(self):
+        run = queue_week(self.owner, MONDAY, manual=True)
+        with override_settings(LINKEDIN_EDITORIAL_PROVIDER="disabled"):
+            drain(SATURDAY)
+            self.assertFalse(advance(run.batch_id, SATURDAY))
+            self.assertFalse(run.steps.exists())
+            self.post("week/", {"action": "stop", "monday": str(MONDAY)}, 202)
+            with patch("gtm.linkedin.chatgpt.owner_record", return_value={"enabled": True}):
+                self.post("week/", {"monday": str(MONDAY)}, 202)
+            run.refresh_from_db()
+            self.assertEqual(run.provider, "openai_chatgpt")
+            self.assertEqual(run.status, "queued")
+
+    def test_worker_delay_distinguishes_scheduled_wait_and_retry(self):
+        from django.utils import timezone as clock
+        run = queue_week(self.owner, MONDAY)
+        for status, seconds, delayed in [
+            ("queued", 10, False), ("queued", 31, True), ("waiting", 3600, False),
+            ("running", 299, False), ("running", 301, True), ("retry", 320, False),
+            ("retry", 331, True), ("stopped", 600, False),
+        ]:
+            Run.objects.filter(pk=run.pk).update(status=status, updated_at=clock.now()-timedelta(seconds=seconds))
+            self.assertEqual(self.week()["run"]["worker_delayed"], delayed, status)
+
     def test_stop_and_resume_discards_late_result_and_keeps_completed_work(self):
         run = queue_week(self.owner, MONDAY, manual=True)
         self.assertTrue(advance(run.batch_id, SATURDAY))  # Mine topics.

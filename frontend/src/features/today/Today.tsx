@@ -1,3 +1,4 @@
+import { IssueBadge } from '../crm/Issues'
 import { Alert, Button, TableCell, TableRow } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -39,6 +40,7 @@ export function Today() {
     </header>
     {!data ? (queue.error ? <LoadError error={messageFor(queue.error, 'Could not load Today.')} retry={() => void queue.refetch()}/> : <Loading />) : <>
       {queue.error && <LoadError error="Showing the last loaded queue. Refresh failed." retry={() => void queue.refetch()}/>}
+      <IssueBadge today/>
       <QueueSummary summary={data.summary} />
       {dialer.data?.issue && <Alert severity="warning">{dialer.data.issue}</Alert>}
       {(dialer.data?.pending?.length ?? 0) > 0 && <div className="call-recovery" aria-label="Outstanding calls">

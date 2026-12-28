@@ -1,3 +1,4 @@
+import json
 import os
 import tomllib
 from pathlib import Path
@@ -19,7 +20,7 @@ ROOT_URLCONF = "calibre.urls"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer", "gtm.networking", "gtm.blog",
-    "gtm.rescue", "gtm.saas", "gtm.measurement",
+    "gtm.drupal", "gtm.rescue", "gtm.saas", "gtm.measurement",
 
 ]
 MIDDLEWARE = [
@@ -66,7 +67,7 @@ REST_FRAMEWORK = {
 
 # Editorial uploads are streamed through authenticated views, with no public media route.
 MEDIA_ROOT = os.getenv("CALIBRE_PRIVATE_MEDIA", str(BASE_DIR / ".private-media"))
-LINKEDIN_EDITORIAL_PROVIDER = os.getenv("CALIBRE_LINKEDIN_PROVIDER", "fixture")
+LINKEDIN_EDITORIAL_PROVIDER = "disabled"  # Only tests and the explicit demo command opt into fixtures.
 
 CHATGPT_EDITORIAL_ORIGIN = os.getenv("CALIBRE_CHATGPT_ORIGIN", "http://127.0.0.1:8000")
 CHATGPT_EDITORIAL_STORAGE = os.getenv("CALIBRE_CHATGPT_STORAGE", str(BASE_DIR / ".chatgpt-editorial"))
@@ -156,3 +157,11 @@ if SAAS_OWNERSHIP_MODE not in {"disabled", "comparison", "enforced"}:
     raise ValueError("Invalid ownership mode")
 SAAS_OWNERSHIP_CONTACT = os.getenv("CALIBRE_SAAS_OWNERSHIP_CONTACT", "")
 SAAS_COMPANIES_HOUSE_KEY = os.getenv("CALIBRE_SAAS_COMPANIES_HOUSE_KEY", "")
+
+# Read-only screening is opt-in and independent of every outbound adapter.
+DRUPAL_MODE = os.getenv("CALIBRE_DRUPAL_MODE", "simulation")
+if DRUPAL_MODE not in {"simulation", "controlled"}:
+    raise ValueError("Invalid Drupal screening mode")
+DRUPAL_MODELS = json.loads(os.getenv("CALIBRE_DRUPAL_MODELS", "{}"))
+DRUPAL_CONTACT = os.getenv("CALIBRE_DRUPAL_CONTACT", "")
+DRUPAL_KEY = os.getenv("OPENAI_API_KEY", "")

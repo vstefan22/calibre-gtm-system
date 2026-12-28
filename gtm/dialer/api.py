@@ -54,6 +54,9 @@ class WrapUpForm(serializers.Serializer):
     target = serializers.BooleanField(default=None, allow_null=True)
     heard = serializers.BooleanField(default=None, allow_null=True)
     continued = serializers.BooleanField(default=None, allow_null=True)
+    ask = serializers.ChoiceField(choices=["unknown", "not asked", "accepted", "declined", "postponed"], required=False)
+    objection = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    line_type = serializers.ChoiceField(choices=["unknown", "direct", "switchboard"], required=False)
     opener_capture = serializers.ChoiceField(choices=["captured", "absent", "unknown"], default="unknown")
 
     def validate_operator_zone(self, value):

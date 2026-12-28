@@ -19,7 +19,6 @@ from .apollo import capture_outbound, personalization_preview, queue_personaliza
 from .experiments import eligible_experiments, experiment_results
 from .fixtures import snapshot
 from .importer import import_snapshot
-from .metrics import metrics
 from .models import Activity, ApolloContactSnapshot, ApolloTask, Campaign, CopyAssignment, Deal, Experiment, ImportBatch, ImportRow, Prospect
 from .schema import ACTIVITY, MAIN, METRICS
 
@@ -249,26 +248,20 @@ class CRMActionTests(CRMFixture):
 
 
 class MetricsExperimentTests(CRMFixture):
-    def test_metrics_sections_and_trusted_fixture_arithmetic(self):
+    def test_intelligence_preserves_touches_and_separates_discovery(self):
         prospect = self.upload()
         self.command(prospect, "outbound", channel="Email")
         self.command(prospect, "phone", value="Meeting booked", date=AT.date() + timedelta(days=2))
         self.command(prospect, "reply", channel="Email", value="Positive", text="Yes")
         self.command(prospect, "status", value="Converted to Opportunity")
-        all_sections = {entry["code"]: entry for entry in metrics(AT, {})["sections"]}
-        self.assertEqual(list(all_sections), ["current", *"ABCDEFGHIJL"])
-        entries = lambda code: {r["label"]: r for r in all_sections[code]["rows"]}
-        self.assertEqual(entries("A")["Touches"]["value"], 2)
-        self.assertEqual(set(entries("current")), {"Cash Collected", "Contracted Revenue"})
-        self.assertNotIn("Messages sent", entries("A"))
-        self.assertEqual(list(entries("G")), ["Call", "Email", "LinkedIn", "Inbound"])
-        self.assertNotIn("legacy_qualified", entries("H")["Operations"])
-        self.assertNotIn("invalid", entries("L")["First outreach to first reply"])
-        self.assertEqual(entries("B")["Last 7 days"]["companies_contacted"], 1)
-        self.assertEqual(entries("C")["Meetings booked"]["count"], 1)
-        self.assertEqual(entries("H")["Operations"]["touches"], 3)
-        self.assertNotIn("Open proposed pipeline", entries("J"))
-        self.assertNotIn("comparators", all_sections["E"])
+        from gtm.measurement.events import History
+        history = History(AT)
+        self.assertEqual(len([e for e in history.index['attempt'] if e.at.date()==AT.date()]),2)
+        self.assertEqual(len(history.index['booked']),1)
+        self.assertEqual(len(history.index['inquiry']),1)
+        self.assertFalse(history.index['qualified'])
+        self.assertEqual(Deal.objects.get(company=self.company).stage,'Discovery')
+        self.assertEqual(len({e.unit for e in history.index["attempt"]}), 1)
 
     def test_copy_assignment_is_company_level_and_maturity_is_explicit(self):
         prospect = self.upload()
@@ -348,7 +341,7 @@ class ApolloCRMTests(CRMFixture):
         self.assertEqual(converted.status_code, 200, converted.data)
         deal = Deal.objects.get(pk=converted.json()["deal"])
         self.assertTrue(Activity.objects.filter(kind="Converted to Opportunity", deal=deal).exists())
-        for endpoint in ("prospects", "activity", "opportunities", "metrics", "experiments"):
+        for endpoint in ("prospects", "activity", "opportunities", "intelligence/overview", "experiments"):
             self.assertEqual(client.get(f"/api/crm/{endpoint}/").status_code, 200)
 
     def test_late_reply_echoes_dedupe_and_distinct_reply_ids_survive(self):
@@ -649,8 +642,8 @@ class CampaignCatalogTests(CRMFixture):
         self.assertEqual([item["id"] for item in self.get("opportunities/", open="1", **filters)["rows"]], [str(deal.pk)])
         self.assertEqual(len(self.get("activity/", replies="1", **filters)["rows"]), 1)
         self.assertEqual(len(self.get("experiments/", **filters)["rows"]), 1)
-        section = next(section for section in self.get("metrics/", **filters)["sections"] if section["code"] == "A")
-        self.assertEqual(next(row["value"] for row in section["rows"] if row["label"] == "Replies"), 1)
+        events = self.get("intelligence/events/", **filters)["rows"]
+        self.assertEqual(sum(e["kind"] in ("human_reply", "reply") for e in events), 1)
 
         response = self.post(f"campaigns/{campaign.pk}/", {"status": "paused"})
         self.assertEqual(response.status_code, 200, response.data)
@@ -665,7 +658,7 @@ class CampaignCatalogTests(CRMFixture):
             "Email reply rate", "Positive email reply rate", "Positive call outcomes",
             "LinkedIn connection acceptance rate", "LinkedIn message reply rate", "Positive LinkedIn reply rate",
             "Overall positive response rate across channels", "Meetings booked", "Meetings held",
-            "Qualified opportunities created", "Deals won",
+            "Qualified opportunities created", "Deals won", "First paid signature",
         ]
         self.assertEqual(self.get("catalog/")["experiment_primary_metrics"], labels)
         self.assertEqual(self.post("experiments/", {"primary_metric": "Other"}).status_code, 400)
@@ -782,9 +775,7 @@ class CampaignCatalogTests(CRMFixture):
         Deal.objects.create(company_label="Finance", buyer_role="CFO", stage="Qualified")
         self.assertEqual(len(self.get("activity/", role="CFO")["rows"]), 1)
         self.assertEqual(self.get("opportunities/", role="CFO")["rows"][0]["company_label"], "Finance")
-        for role in ("CFO", "Finance"):
-            section = next(section for section in self.get("metrics/", role=role)["sections"] if section["code"] == "A")
-            self.assertEqual(next(row["value"] for row in section["rows"] if row["label"] == "Replies"), 1)
+        self.assertTrue(any("Unlinked" in gap for gap in self.get("intelligence/overview/")["gaps"]))
 
         response = self.post("prospects/", {"key": str(uuid4()), "changes": {"contact_name": "New lead", "buyer_role": "Founder"}})
         self.assertEqual(response.status_code, 201, response.data)

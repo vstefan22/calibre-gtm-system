@@ -136,12 +136,12 @@ CURRENT_SCREEN_ORDER = ("-evidence__observed_at", "-created_at")
 
 
 def current_import_screens():
-    return Screening.objects.filter(reason="import", version=VERSION)
+    return Screening.objects.filter(Q(reason="import", version=VERSION) | Q(reason="drupal"))
 
 
 def latest_screen(company):
     return Screening.objects.filter(company=company).filter(
-        Q(reason="import", version=VERSION) | Q(reason="apollo_saas"),
+        Q(reason="import", version=VERSION) | Q(reason__in=["apollo_saas", "drupal"]),
     ).select_related("evidence").order_by(*CURRENT_SCREEN_ORDER).first()
 
 
@@ -186,7 +186,7 @@ def rescreen_existing():
     serialize_intake()
     for company in Company.objects.select_for_update().order_by("pk"):
         evidence = latest_evidence(company)
-        if evidence and evidence.source_run.source not in {"Apollo Companies", "Simulated Apollo Companies"}:
+        if evidence and evidence.source_run.source not in {"Apollo Companies", "Simulated Apollo Companies", "Drupal 7 CSV"}:
             screen(evidence)
     allocate()
 

@@ -72,7 +72,7 @@ See the [code quality notes](docs/code-quality.md), [migration and API map](docs
 
 ## Five-tab CRM preview
 
-The workspace's **CRM** link opens Main CRM, Metrics Sheet, Tests/Experiments, Activity Log and Opportunities. The main preview setup above also works for the CRM. To load the five-tab synthetic snapshot and pull the matching simulated call into Today, run:
+The workspace's **CRM** link opens Main CRM, [Revenue Intelligence](docs/revenue-intelligence.md), Tests/Experiments, Activity Log and Opportunities. The main preview setup above also works for the CRM. To load the five-tab synthetic snapshot and pull the matching simulated call into Today, run:
 
 ```sh
 ./.venv/bin/python manage.py migrate

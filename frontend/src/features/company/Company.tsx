@@ -49,6 +49,7 @@ export function Company() {
           {' '}<span className="muted">{screen.version} · evidence observed {shortDate(screen.observed_at)}</span>
         </header>
         <p>{screen.excerpt}</p>
+        {screen.drupal_property && <p><Link to={'/screening/drupal/?property=' + screen.drupal_property}>View Drupal verification and AI evidence</Link></p>}
         <p className="source-url">{screen.url}<br/><small className="muted">{screen.source} · {screen.source_key}</small></p>
         {screen.offers.map(offer => <details key={offer.code} open={screen.current && index === 0}>
           <summary>{offer.label} <span className={'status ' + offer.status}>{capitalize(offer.status)}</span></summary>

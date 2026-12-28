@@ -24,7 +24,6 @@ from .countries import COUNTRY_OPTIONS, filter_country
 from .experiments import PRIMARY_METRICS, experiment_results, next_experiment_code
 from .forms import ActionForm, ActivityForm, CampaignForm, DealActionForm, DealForm, ExperimentForm, OperationForm, ProspectForm, ReceiptForm
 from .importer import import_snapshot
-from .metrics import last_milestone, metrics
 from .models import Activity, Campaign, Deal, Experiment, ImportRow, Prospect
 from .offers import qualification_criteria
 from .roles import ROLE_OPTIONS, filter_role
@@ -197,6 +196,11 @@ class AmendActivityAPI(CRMView):
         return Response(execute_once(data["key"], {"notes": notes, "activity": str(pk), "actor": request.user.get_username()}, execute))
 
 
+def last_milestone(deal):
+    fields = ("decision_date", "proposal_date", "assessment_sold_date", "fit_completed_date", "qualified_date", "discovery_date")
+    return next((getattr(deal, key) for key in fields if getattr(deal, key)), None)
+
+
 class DealsAPI(CRMView):
     def get(self, request):
         qs = filtered(Deal.objects.select_related("campaign_ref", "experiment").order_by("-qualified_date", "pk"), request.query_params,
@@ -330,7 +334,7 @@ class CatalogAPI(CRMView):
             "roles": ROLE_OPTIONS,
             "prospect_statuses": STATES,
             "next_actions": NEXT_ACTIONS,
-            "opportunity_stages": list(dict.fromkeys(["Qualified", *(stage for stage, _ in MILESTONES.values())])),
+            "opportunity_stages": list(dict.fromkeys(["Discovery", "Qualified", *(stage for stage, _ in MILESTONES.values())])),
             "linkedin_statuses": LINKEDIN_STATUSES,
             "experiment_statuses": Experiment.Status.values,
             "experiment_primary_metrics": list(PRIMARY_METRICS),
@@ -365,19 +369,6 @@ class CampaignAPI(CRMView):
         campaign.status = status
         campaign.save(update_fields=["status"])
         return Response(CampaignForm(campaign).data)
-
-
-class MetricsAPI(CRMView):
-    def get(self, request):
-        params = dict(request.query_params.items())
-        for field in ("start", "end"):
-            if params.get(field):
-                params[field] = serializers.DateField().run_validation(params[field])
-            else:
-                params.pop(field, None)
-        if "start" in params and "end" in params and params["start"] > params["end"]:
-            raise ValidationError("Start must be on or before end.")
-        return Response(metrics(now(), params))
 
 
 class ImportAPI(CRMView):

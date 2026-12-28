@@ -238,7 +238,9 @@ class FixtureProvider:
 
 def provider_for(name=None, owner=None) -> EditorialProvider:
     name = name or settings.LINKEDIN_EDITORIAL_PROVIDER
-    if name == "fixture":
+    if name == "disabled":
+        raise ProviderBlocked("Open ChatGPT subscription and enable subscription usage for LinkedIn Content.")
+    if name == "fixture" and settings.LINKEDIN_EDITORIAL_PROVIDER == "fixture":
         return FixtureProvider()
     if name == "openai_chatgpt" and owner is not None:
         from .openai_editorial import ChatGPTEditorialProvider

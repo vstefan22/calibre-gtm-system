@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -50,12 +51,19 @@ def writing_setup(owner, voice, style):
 
 @transaction.atomic
 def queue_week(owner, monday, *, voice_id=None, manual=False, style=""):
+    provider = selected_provider(owner)
+    if provider == "disabled":
+        raise ValidationError("Open ChatGPT subscription and enable subscription usage for LinkedIn Content.")
     default = default_voice(owner)
     voice = get_object_or_404(Voice, owner=owner, pk=voice_id) if voice_id else default
     batch = open_week(owner, monday)
     batch = Batch.objects.select_for_update().get(pk=batch.pk)
     run = Run.objects.filter(batch=batch).first()
     if run:
+        if manual and run.provider == "fixture" and provider == PROVIDER:
+            if run.steps.filter(status="done").exists():
+                raise ValidationError("This week contains sample work. Choose an unused week for ChatGPT.")
+            run.provider = provider
         if manual and run.status in {"queued", "waiting", "retry", "failed", "stopped"}:
             if not run.inputs.get("styles") and not run.steps.filter(stage="write", status="done").exists():
                 run.voice, run.inputs["styles"] = writing_setup(owner, run.voice.voice, style)
@@ -67,7 +75,7 @@ def queue_week(owner, monday, *, voice_id=None, manual=False, style=""):
                     step.save(update_fields=["status"])
                 run.status, run.error = "queued", ""
                 if not run.steps.filter(status="done").exists():
-                    run.provider = selected_provider(owner)
+                    run.provider = provider
             run.save(update_fields=["manual", "status", "error", "provider", "updated_at", "voice", "inputs"])
         return run
     if batch.released_at:
@@ -85,7 +93,7 @@ def queue_week(owner, monday, *, voice_id=None, manual=False, style=""):
         status__in=["selected", "rejected"],
     ).values_list("angle", flat=True))
     return Run.objects.create(
-        batch=batch, voice=version, provider=selected_provider(owner), manual=manual,
+        batch=batch, voice=version, provider=provider, manual=manual,
         inputs={"styles": styles, "materials": list(map(str, materials)), "prior_angles": prior,
                 "directions": [{"id": str(row["id"]), "text": row["text"]} for row in directions],
                 "examples": examples, "slots": {str(slot.pk): slot.version for slot in batch.slots.all()}},
@@ -281,6 +289,8 @@ def claim_step(batch_id, at):
     if not batch or batch.released_at:
         return False
     run = Run.objects.select_for_update(of=("self",)).select_related("voice__voice", "batch__owner").get(batch=batch)
+    if run.provider == "fixture" and settings.LINKEDIN_EDITORIAL_PROVIDER != "fixture":
+        return False
     if run.status not in ACTIVE_STATUSES:
         return False
     local = (timezone.now() if run.provider == PROVIDER else at).astimezone(AMSTERDAM).date()
@@ -363,6 +373,9 @@ def finish_step(batch_id, claimed, at, outcome, error):
 
 
 def drain(at, max_steps=30, *, live=False):
+    if not live and settings.LINKEDIN_EDITORIAL_PROVIDER != "fixture":
+        process_pending()
+        return
     preview_monday = next_monday(at)
     real_monday = next_monday(timezone.now())
     owners = Voice.objects.filter(default=True, owner__is_active=True).select_related("owner").order_by("pk")

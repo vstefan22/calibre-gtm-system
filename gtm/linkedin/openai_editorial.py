@@ -130,12 +130,38 @@ def parse_stream(response):
     raise ProviderUnavailable("The OpenAI editorial stream ended before completion.")
 
 
+def record_source(collection, source, origin):
+    if not isinstance(source, dict):
+        return
+    url = source.get("url")
+    if not isinstance(url, str) or len(url) > 1000 or any(c.isspace() for c in url):
+        return
+    try:
+        parts = urlsplit(url)
+        if parts.scheme != "https" or not parts.hostname or parts.username is not None:
+            return
+    except ValueError:
+        return
+    title = str(source.get("title") or parts.hostname)[:200]
+    if origin == "consulted":
+        title = f"Consulted source · {title}"
+    collection.setdefault(url, {"url": url, "title": title, "origin": origin,
+                                "searched_on": timezone.now().date().isoformat(), "status": "suggested"})
+
+
 def result_content(result):
     texts = []
     citations = {}
+    consulted = {}
     searched = False
     for item in result.get("output", []):
-        searched |= item.get("type") == "web_search_call" and item.get("status") == "completed"
+        if item.get("type") == "web_search_call" and item.get("status") == "completed":
+            searched = True
+            action = item.get("action") or {}
+            if action.get("type") == "open_page":
+                record_source(consulted, action, "consulted")
+            for source in action.get("sources") or []:
+                record_source(consulted, source, "consulted")
         if item.get("type") != "message":
             continue
         for part in item.get("content", []):
@@ -144,13 +170,11 @@ def result_content(result):
             if part.get("type") != "output_text":
                 continue
             texts.append(part["text"])
-            for citation in part.get("annotations", []):
-                url = citation.get("url", "")
-                if citation.get("type") == "url_citation" and urlsplit(url).scheme == "https" and urlsplit(url).hostname:
-                    citations[url] = {"url": url[:1000], "title": str(citation.get("title", ""))[:200],
-                                      "searched_on": timezone.now().date().isoformat(),
-                                      "status": "suggested"}
-    return "\n".join(texts), tuple(citations.values())[:12], searched
+            for citation in part.get("annotations") or []:
+                if citation.get("type") == "url_citation":
+                    record_source(citations, citation, "inline")
+    # Consulted URLs support topic discovery only. Never extract links from generated prose.
+    return "\n".join(texts).strip(), tuple((citations or consulted).values())[:12], searched
 
 
 def evidence(materials, limit):
@@ -179,15 +203,21 @@ class ChatGPTEditorialProvider:
         body = {"model": model, "store": False, "stream": True, "reasoning": {"effort": effort},
                 "instructions": prompt, "input": [{"role": "user", "content": json.dumps(context, default=str)}]}
         if search:
-            body.update(tools=[{"type": "web_search"}], tool_choice="required")
+            body.update(tools=[{"type": "web_search"}], tool_choice="required",
+                        include=["web_search_call.action.sources"])
         else:
             body["text"] = {"format": {"type": "json_object"}}
         try:
             with request_openai(API + "/responses", data=body, token=token, stream=True) as response:
                 result = parse_stream(response)
             raw, citations, searched = result_content(result)
-            if not raw or (search and (not searched or not citations)):
-                raise ProviderBlocked("OpenAI research returned no auditable web citations. Check web search access and retry.")
+            if search and not searched:
+                raise ProviderBlocked("OpenAI reported no completed web search. Check web search access and retry.")
+            if not raw:
+                raise ProviderBlocked(f"OpenAI returned no text for the {stage} stage. Retry the run.")
+            if search and not citations:
+                raise ProviderBlocked("Web search completed but returned no usable HTTPS citations or consulted "
+                                      "source links. Retry public research with Run now.")
             usage = result.get("usage") or {}
             receipt = {"model": model, **{key: usage[key] for key in ("input_tokens", "output_tokens", "total_tokens")
                                          if isinstance(usage.get(key), int)}}

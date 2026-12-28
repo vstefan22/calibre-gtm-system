@@ -62,7 +62,7 @@ export function CompanyIntake() {
   const active = data && ['queued', 'running'].includes(data.state)
   return <section aria-labelledby="company-intake-title">
     <h2 id="company-intake-title">Company screening</h2>
-    <p><Link to="/screening/ownership/">Ownership verification {data?.ownership && (data.ownership.mode === 'disabled' ? '(off)' : '(' + data.ownership.pending + ' pending)')}</Link>{' · '}<Link to="/screening/manual-review/">Manual company review{data ? ` (${data.manual_review_pending})` : ''}</Link>
+    <p><Link to="/screening/drupal/">Drupal 7 migration</Link> · <Link to="/screening/ownership/">Ownership verification {data?.ownership && (data.ownership.mode === 'disabled' ? '(off)' : '(' + data.ownership.pending + ' pending)')}</Link>{' · '}<Link to="/screening/manual-review/">Manual company review{data ? ` (${data.manual_review_pending})` : ''}</Link>
       {' · '}<Link to="/screening/apollo-candidates/">Apollo candidates</Link> · <Link to="/screening/results/">Screening results</Link> · <Link to="/screening/excluded/">Excluded companies</Link></p>
     {data ? <>
       <p>{data.mode === 'simulation' ? 'Simulation. ' : 'Live company screening. '}{data.scheduled ? 'Weekdays at 10:00 CET.' : 'Manual runs.'}</p>

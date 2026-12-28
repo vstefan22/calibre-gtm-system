@@ -1,0 +1,116 @@
+.d7 {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.d7-row,
+.d7-progress > div:not(.MuiLinearProgress-root),
+.d7-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-block: 1rem;
+}
+.d7-progress {
+  padding: 0.35rem 1.1rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.d7-progress > div:not(.MuiLinearProgress-root) {
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.d7-progress strong {
+  font-size: 1.25rem;
+  color: var(--ink);
+}
+.d7-progress .MuiLinearProgress-root {
+  height: 7px;
+}
+.d7 button:not(.MuiButtonBase-root) {
+  cursor: pointer;
+  background: none;
+  color: var(--blue);
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  text-align: left;
+}
+.d7 button:not(.MuiButtonBase-root):hover {
+  text-decoration: underline;
+}
+.d7 .d7-tabs {
+  gap: 1.2rem;
+  border-bottom: 1px solid var(--line);
+}
+.d7 .d7-tabs button {
+  padding: 0.55rem 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+}
+.d7 .d7-tabs button[aria-pressed='true'] {
+  border-bottom-color: var(--blue);
+  color: var(--blue);
+}
+.d7 table {
+  border-collapse: collapse;
+  min-width: 42rem;
+  width: 100%;
+  font-size: 0.91rem;
+}
+.d7 th,
+.d7 td {
+  padding: 0.8rem;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  max-width: 22rem;
+}
+.d7 th {
+  background: var(--wash);
+}
+.d7 .table-wrap p {
+  padding: 1rem;
+}
+.d7 input:not([type='checkbox']),
+.d7 select,
+.d7 textarea {
+  padding: 0.55rem;
+  font: inherit;
+  font-size: 0.93rem;
+  border: 1px solid #aebdcc;
+  border-radius: 4px;
+  color: var(--ink);
+  background: var(--paper);
+  max-width: 100%;
+}
+.d7-panel {
+  width: min(100vw, 38rem);
+  padding: 1.4rem;
+}
+.d7-panel fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.d7-panel label,
+.d7-panel input:not([type='checkbox']),
+.d7-panel select,
+.d7-panel textarea {
+  display: block;
+  width: 100%;
+  margin-block: 0.5rem 1rem;
+}
+.d7-panel pre {
+  white-space: pre-wrap;
+  background: var(--wash);
+  padding: 0.75rem;
+}
+.d7-panel .table-wrap {
+  max-height: 44vh;
+  margin-bottom: 1rem;
+}
+.d7-panel form {
+  margin-top: 1.5rem;
+}

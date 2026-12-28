@@ -30,7 +30,7 @@ export type Week = {
   monday: string; current: string; upcoming: string; cutoff: string; provisional: boolean; cutoff_setting: string | null
   released_at: string | null; slots: Slot[]; ready: number; provider: string; weeks: string[]
   held: Array<{id: string; angle: string; gaps: string[]; revision: Revision | null; reason: string}>
-  run: {has_styles?: boolean; provider: string; stage: string; status: string; error: string; voice_version: number
+  run: {worker_delayed?: boolean; has_styles?: boolean; provider: string; stage: string; status: string; error: string; voice_version: number
     feedback_used: Array<{id: string; text: string}>; steps: Array<{stage: string; item: string; attempts: number; status: string; error: string
       output?: {usage?: {model?: string}; citations?: Array<{url: string; title: string; searched_on: string}>}}>} | null
 }

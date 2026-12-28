@@ -20,6 +20,8 @@ class Command(BaseCommand):
         parser.add_argument("--loop", action="store_true", help="Run every five seconds until stopped.")
         parser.add_argument("--ownership", action="store_true", help="Only process queued public ownership research.")
         providers = parser.add_mutually_exclusive_group()
+        providers.add_argument("--measurement", action="store_true", help="Evaluate commercial evidence only, without dispatch.")
+        providers.add_argument("--drupal", action="store_true", help="Screen Drupal websites and release qualified inventory.")
         providers.add_argument("--saas", action="store_true", help="Process only Apollo company screening.")
         providers.add_argument("--rescue", action="store_true", help="Process only Software Rescue discovery.")
         providers.add_argument("--blog", action="store_true", help="Process only Blog editorial jobs.")
@@ -28,7 +30,13 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         while True:
-            if options["ownership"]:
+            if options["drupal"]:
+                from gtm.drupal.services import drain
+                drain()
+            elif options["measurement"]:
+                from gtm.measurement.issues import sweep
+                sweep(now(), force=not options["loop"])
+            elif options["ownership"]:
                 from django.conf import settings
                 from gtm.saas.ownership.worker import drain
                 if settings.SAAS_OWNERSHIP_MODE in {"comparison","enforced"}:
@@ -45,6 +53,8 @@ class Command(BaseCommand):
                 drain_networking(now())
             else:
                 run_worker(now())
+                from gtm.measurement.issues import sweep
+                sweep(now())
             if not options["loop"]:
                 self.stdout.write("Completed worker cycle.")
                 return

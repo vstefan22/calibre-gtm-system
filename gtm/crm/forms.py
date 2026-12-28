@@ -211,7 +211,7 @@ class ExperimentForm(serializers.ModelSerializer):
         if "primary_metric" in data:
             data["classifier"] = PRIMARY_METRICS[data["primary_metric"]]
             if not self.instance or not self.instance.window_days:
-                data["window_days"] = DEFAULT_OUTCOME_WINDOW_DAYS
+                data["window_days"] = 90 if data["classifier"] in ("first_paid", "qualified_opportunities") else DEFAULT_OUTCOME_WINDOW_DAYS
         return data
 
 

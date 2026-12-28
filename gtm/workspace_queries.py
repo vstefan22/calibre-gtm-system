@@ -99,7 +99,7 @@ def task_reasons(items, at):
 def screened_companies(search, offer, result, include_history=False):
     history = current_import_screens()
     latest = history.filter(company_id=OuterRef("company_id")).order_by(*CURRENT_SCREEN_ORDER, "pk")
-    rows = Screening.objects.filter(reason="import") if include_history else history.filter(pk=Subquery(latest.values("pk")[:1]))
+    rows = Screening.objects.filter(reason__in=["import", "drupal"]) if include_history else history.filter(pk=Subquery(latest.values("pk")[:1]))
     rows = rows.select_related("company", "evidence__source_run")
     if search:
         rows = rows.filter(Q(company__name__icontains=search) | Q(company__domain__icontains=search)

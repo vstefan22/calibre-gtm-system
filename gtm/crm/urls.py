@@ -1,8 +1,9 @@
-from django.urls import path
+from django.urls import path, include
 
 from . import api, variants
 
 urlpatterns = [
+    path("",include("gtm.measurement.urls")),
     path("variants/", variants.VariantsAPI.as_view(), name="crm-variants"),
     path("prospects/<uuid:pk>/variant/", variants.VariantAssignmentAPI.as_view(), name="crm-variant-assignment"),
     path("catalog/", api.CatalogAPI.as_view(), name="crm-catalog"),
@@ -23,7 +24,6 @@ urlpatterns = [
     path("opportunities/<uuid:pk>/action/", api.DealActionAPI.as_view()),
     path("experiments/", api.ExperimentsAPI.as_view(), name="crm-experiments"),
     path("experiments/<uuid:pk>/", api.ExperimentAPI.as_view()),
-    path("metrics/", api.MetricsAPI.as_view(), name="crm-metrics"),
     path("import/", api.ImportAPI.as_view(), name="crm-import"),
     path("import/source/<uuid:pk>/", api.ImportSourceAPI.as_view()),
     path("apollo/import/", api.ApolloImportAPI.as_view()),

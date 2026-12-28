@@ -936,3 +936,10 @@ override. Check openings, reasoning, specificity, endings, originality and
 author identity against the saved style snapshot. Inspect layout in-browser
 and verify manual reference refresh and history. Scripted fixtures cannot
 establish writing quality.
+
+### LinkedIn generation availability (28 December 2026)
+
+- Stopped the unused January 4 sample job. Weekly generation now requires enabled ChatGPT access. Only tests and the explicit demo command opt into fixtures. The simulator worker skips historical sample jobs. An unstarted stopped week switches to ChatGPT on manual restart.
+- Weekly review explains disabled access and refresh failures. It shows the editorial worker command after 30 seconds queued or overdue for retry, or five minutes running without progress. These thresholds indicate delays and cannot confirm process health.
+- All 36 LinkedIn Django tests passed on isolated PostgreSQL and 12 LinkedIn frontend tests passed. Type checking and the production build passed with a bundle size warning. Verified the worker flags with Django command help. No live generation or outbound activity was started.
+- Next step is to enable LinkedIn subscription usage after verifying credit settings, run `./.venv/bin/python manage.py runworker --editorial --loop` from the repository root and select **Run now** for January 4.

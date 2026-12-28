@@ -44,12 +44,11 @@ export type Detail = Prospect & {
 }
 export type DealDetail = Deal & { history: Event[]; next_actions: {next_action: string; next_action_date: string | null}[] }
 export type ExperimentDetail = Experiment & {
-  eligible: number | null; supported: boolean; is_rate: boolean
-  arms: Record<'A' | 'B', {assigned: number; exposed: number; mature: number | null; converted: number | null;
+  eligible: number | null; supported: boolean; is_rate: boolean; review: string
+  arms: Record<'A' | 'B', {interval: number[] | null; assigned: number; exposed: number; mature: number | null; converted: number | null;
     rate: number | null; cohort: {company: string; variant: string; exposed: string | null; cutoff: string | null; reason: string}[]}>
 }
 export type List<T> = { rows: T[]; page: Page }
-export type Section = {code: string; title: string; rows: Fields[]}
 export type Report = {
   tabs: Record<string, Record<string, number>>; snapshot: string; dry_run: boolean; replay?: boolean; scheduled?: string
   issues: {gid: string; row: number; message: string}[]

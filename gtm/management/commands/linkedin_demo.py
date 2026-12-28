@@ -3,6 +3,7 @@ from secrets import token_urlsafe
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
+from django.test import override_settings
 
 from gtm.clock import now
 from gtm.linkedin.chatgpt import PROVIDER, selected_provider
@@ -19,6 +20,7 @@ class Command(BaseCommand):
         parser.add_argument("--username", default="preview")
         parser.add_argument("--monday", type=date.fromisoformat)
 
+    @override_settings(LINKEDIN_EDITORIAL_PROVIDER="fixture")
     def handle(self, *args, **options):
         at = now()
         monday = options["monday"] or next_monday(at)

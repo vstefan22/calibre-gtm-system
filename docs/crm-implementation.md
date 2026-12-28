@@ -29,7 +29,7 @@ Source of truth is the attached **Calibre CRM rebuild · Five-tab implementation
 
 ## Metrics map
 
-Every section is exposed by `/api/crm/metrics/` and rendered in Metrics. Tests use Amsterdam time and fixture-derived values. The workbook banner trusted A–C, H and M. The frozen workbook formulas/display export was not supplied, so any fixture agreement is labelled fixture agreement only.
+The following mapping documents retired workbook reports. See [Revenue Intelligence](revenue-intelligence.md) for the replacement. Tests use Amsterdam time and fixture-derived values. The workbook banner trusted A–C, H and M. The frozen workbook formulas/display export was not supplied, so any fixture agreement is labelled fixture agreement only.
 
 | Section/anchor | Source, calculation and test |
 |---|---|

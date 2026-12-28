@@ -32,7 +32,7 @@ class Command(BaseCommand):
         client = APIClient()
         client.force_login(get_user_model().objects.get(username="preview"))
 
-        for path in ("prospects", "activity", "opportunities", "experiments", "metrics"):
+        for path in ("prospects", "activity", "opportunities", "experiments", "intelligence/overview"):
             require(client.get(f"/api/crm/{path}/").status_code == 200, f"CRM {path} failed.")
         queue = client.get("/api/today/").json()
         item = next((entry for entry in queue["work"] if entry["id"] == str(task.pk)), None)

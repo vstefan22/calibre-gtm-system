@@ -54,7 +54,7 @@ npm --prefix frontend run build
 ./.venv/bin/python manage.py runserver 127.0.0.1:8000
 ```
 
-Open [LinkedIn Content](http://127.0.0.1:8000/linkedin/). In a second terminal, run `./.venv/bin/python manage.py runworker --loop` for newly queued work. The demo command also accepts `--monday YYYY-MM-DD` and prints sign-in credentials when it creates a fixture user. Keep the fixture clock for a reproducible week. Run the server and worker with `CALIBRE_PREVIEW_TIME=""` to exercise the scheduler against the system clock. Private files default to `.private-media/`; set `CALIBRE_PRIVATE_MEDIA` to use a separate directory for an isolated database.
+Open [LinkedIn Content](http://127.0.0.1:8000/linkedin/). Only the explicit demo command and tests generate sample posts. The standard worker skips sample runs. The demo command also accepts `--monday YYYY-MM-DD` and prints sign-in credentials when it creates a fixture user. Keep the fixture clock for a reproducible week. Run the server and worker with `CALIBRE_PREVIEW_TIME=""` to exercise the scheduler against the system clock. Private files default to `.private-media/`; set `CALIBRE_PRIVATE_MEDIA` to use a separate directory for an isolated database.
 
 ## ChatGPT subscription setup
 
@@ -64,7 +64,9 @@ The local preview supports [Sign in with ChatGPT](https://developers.openai.com/
 2. Open [ChatGPT Usage](https://chatgpt.com/settings/usage). On a personal plan, turn off app credit use and keep this app’s weekly limit below 100%, such as 25%. A Business workspace administrator must verify that the member has included usage and cannot use workspace credits. Calibre GTM requires your confirmation because the public OAuth API does not expose those credit settings. [OpenAI’s account usage guide](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)
 3. Confirm the settings in Calibre GTM and select **Enable subscription usage**. The account model catalog determines the available models. The editorial worker uses the real Amsterdam calendar for connected runs. If the upcoming week already contains a released fixture batch, use **Find a week by its Monday** under **Cutoff and future topics** to select an unused week, or wait for the following one.
 
-Start the web app and the dedicated editorial worker in separate terminals. The standard worker continues to handle the outreach simulator and the fixture editor.
+Start the web app and the dedicated editorial worker in separate terminals. Weekly generation requires enabled ChatGPT usage. The standard simulator worker cannot pick up ChatGPT jobs. Leave the editorial worker running while you use LinkedIn Content. If a previous sample run has no completed steps, stop it and click **Run now** after enabling ChatGPT.
+
+Weekly review warns if a step stays queued for 30 seconds, a retry is overdue by 30 seconds or a running step has no update for five minutes. These warnings measure progress. A busy worker can also cause a delay. Check the worker terminal for errors before starting another process. Scheduled Friday waits are expected.
 
 ```sh
 ./.venv/bin/python -m pip install -r requirements.txt

@@ -112,6 +112,7 @@ class RosterSerializer(serializers.ModelSerializer):
 
 
 class ScreeningSerializer(serializers.ModelSerializer):
+    drupal_property = serializers.UUIDField(source="evidence.facts.property_id", default=None)
     current = serializers.SerializerMethodField()
     observed_at = serializers.DateTimeField(source="evidence.observed_at")
     excerpt = serializers.CharField(source="evidence.excerpt")
@@ -122,10 +123,10 @@ class ScreeningSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Screening
-        fields = ("id", "reason", "version", "current", "observed_at", "excerpt", "url", "source", "source_key", "offers")
+        fields = ("id", "reason", "version", "current", "observed_at", "excerpt", "url", "source", "source_key", "offers", "drupal_property")
 
     def get_current(self, screening):
-        return screening.version == VERSION
+        return screening.version == VERSION or screening.reason == "drupal"
 
     def get_offers(self, screening):
         labels = dict(Offer.choices)

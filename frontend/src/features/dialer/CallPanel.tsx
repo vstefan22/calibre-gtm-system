@@ -336,6 +336,17 @@ function WrapUp({ attempt, operatorZone, busy, submit }: {
       label="Target heard the opener"/>}
     {canBeTarget && target && heard && <FormControlLabel control={<Checkbox checked={continued}
       onChange={event => setContinued(event.target.checked)}/>} label="Target answered a substantive question"/>}
+    {canBeTarget && target && <details><summary>Commercial details</summary>
+      <Stack gap={1.5} mt={1}>
+        <TextField select name="ask" label="Meeting request" defaultValue="unknown" slotProps={{select:{native:true},inputLabel:{shrink:true}}}>
+          {['unknown','not asked','accepted','declined','postponed'].map(x=><option key={x}>{x}</option>)}
+        </TextField>
+        <TextField name="objection" label="Buyer-confirmed objection"/>
+        <TextField select name="line_type" label="Telephone route" defaultValue="unknown" slotProps={{select:{native:true},inputLabel:{shrink:true}}}>
+          {['unknown','direct','switchboard'].map(x=><option key={x}>{x}</option>)}
+        </TextField>
+      </Stack>
+    </details>}
     {['consented', 'automatic_preview'].includes(attempt.recording?.decision ?? '') && <TextField select name="opener_capture" label="Opener in the recording"
       defaultValue="unknown" slotProps={{select: {native: true}, inputLabel: {shrink: true}}}>
       <option value="unknown">Unknown</option><option value="captured">Captured</option><option value="absent">Not captured</option>

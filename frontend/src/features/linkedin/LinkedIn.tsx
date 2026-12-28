@@ -54,6 +54,18 @@ function WeeklyReview() {
   const lastDay = week.slots.at(-1)?.day ?? week.monday
   return <Stack gap={2.5}>
     <ChatGPTConnection/>
+    {query.isError && <Alert severity="error" action={<Button onClick={() => void query.refetch()}>Retry</Button>}>
+      Could not refresh generation status. The last known status is shown.
+    </Alert>}
+    {week.provider === 'disabled' && <Alert severity="warning">
+      LinkedIn generation is off. Open ChatGPT subscription above, sign in if needed and select Enable subscription usage.
+    </Alert>}
+    {week.run?.worker_delayed && week.provider === 'openai_chatgpt' && <Alert severity="warning">
+      {week.run.status === 'running' ? 'This step has gone five minutes without an update.' :
+        'The worker has not picked up this step within 30 seconds of it becoming due.'}
+      {' '}The worker may be busy or offline. If it isn’t running, open a terminal in the project folder and run
+      <Box component="code" sx={{display: 'block', overflowWrap: 'anywhere'}}>./.venv/bin/python manage.py runworker --editorial --loop</Box>
+    </Alert>}
     <Box sx={{bgcolor: 'background.paper', borderTop: '3px solid', borderColor: 'primary.main', p: {xs: 2, sm: 3}}}>
       <Stack direction={{xs: 'column', md: 'row'}} gap={2} justifyContent="space-between">
         <Box>
@@ -75,7 +87,7 @@ function WeeklyReview() {
           </TextField>}
           {!hasSlots && <Button variant="outlined" disabled={write.isPending}
             onClick={() => write.mutate({path: 'week/', data: {action: 'open', monday: week.monday}})}>Open week</Button>}
-          {!week.released_at && !busy && <Button disabled={write.isPending} onClick={() => write.mutate({
+          {!week.released_at && !busy && <Button disabled={write.isPending || week.provider === 'disabled'} onClick={() => write.mutate({
             path: 'week/', data: {monday: week.monday, style, ...(voice && !week.run ? {voice_id: voice} : {})},
           })}>{week.run ? 'Run now' : 'Prepare week'}</Button>}
           {!week.released_at && canStop(week.run?.status) && <Button color="error" disabled={write.isPending}
@@ -84,8 +96,9 @@ function WeeklyReview() {
           </Button>}
         </Stack>
       </Stack>
-      {week.provider === 'openai_chatgpt' && <Typography color="text.secondary" sx={{mt: 1}}>OpenAI · ChatGPT subscription</Typography>}
-      {week.provider === 'fixture' && <Typography color="text.secondary" sx={{mt: 1}}>Offline fixture content for preview. Review the copy and evidence before using it.</Typography>}
+      {week.provider === 'openai_chatgpt' && week.run?.provider !== 'fixture' && <Typography color="text.secondary" sx={{mt: 1}}>OpenAI · ChatGPT subscription</Typography>}
+      {week.run?.provider === 'fixture' && week.run.steps.some(step => step.status === 'done') &&
+        <Alert severity="warning">This week contains sample content. Choose an unused week for ChatGPT.</Alert>}
       {week.run && <Box sx={{mt: 1}}>
         <Typography role="status">{editorialLabel(week.run.status)} · {editorialLabel(week.run.stage)}</Typography>
         {week.run.error && <Alert severity="warning" action={week.run.error.startsWith('ChatGPT usage is limited') ?

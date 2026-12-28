@@ -15,7 +15,7 @@ from gtm.api import WorkspaceAPI
 from gtm.clock import now
 
 from . import chatgpt
-from .jobs import queue_week, stop_week
+from .jobs import LIVE_LEASE, RETRY_DELAY, queue_week, stop_week
 from .models import Batch, EditorialSettings, Feedback, Material, QuoteCard, Review, Revision, ScheduleConfirmation, Slot, Voice
 from .providers import ProviderUnavailable
 from .services import (
@@ -164,10 +164,16 @@ def slot_summary(slot):
             "can_copy": approved and ready, "revision": revision_data(revision) if revision else None}
 
 
+def worker_delayed(run):
+    limits = {"queued": timedelta(seconds=30), "running": LIVE_LEASE,
+              "retry": RETRY_DELAY + timedelta(seconds=30)}
+    return run.status in limits and timezone.now() - run.updated_at >= limits[run.status]
+
+
 def run_data(run):
     if not run:
         return None
-    return {"provider": run.provider, "stage": run.stage, "status": run.status, "error": run.error,
+    return {"worker_delayed": worker_delayed(run), "provider": run.provider, "stage": run.stage, "status": run.status, "error": run.error,
             "updated_at": run.updated_at, "voice_version": run.voice.number, "has_styles": bool(run.inputs.get("styles")),
             "feedback_used": run.inputs["directions"],
             "steps": list(run.steps.order_by("created_at").values(
@@ -178,7 +184,7 @@ def run_data(run):
 class WeekAPI(EditorialAPI):
     def get(self, request):
         provider = chatgpt.selected_provider(request.user)
-        at = timezone.now() if provider == chatgpt.PROVIDER else now()
+        at = now() if provider == "fixture" else timezone.now()
         options = validated(WeekInput, request.query_params)
         monday = options.get("monday", next_monday(at))
         if monday.weekday() != 0:
@@ -207,7 +213,7 @@ class WeekAPI(EditorialAPI):
             "cutoff_setting": None if provisional else cutoff.strftime("%H:%M"),
             "released_at": batch.released_at if batch else None, "slots": slots,
             "ready": sum(slot["state"] == "ready" for slot in slots),
-            "run": run_data(run), "provider": run.provider if run else provider,
+            "run": run_data(run), "provider": provider,
             "held": held,
             "weeks": list(Batch.objects.filter(owner=request.user).order_by("-monday").values_list("monday", flat=True)),
         })
@@ -215,7 +221,7 @@ class WeekAPI(EditorialAPI):
     def post(self, request):
         options = validated(WeekInput, request.data)
         provider = chatgpt.selected_provider(request.user)
-        at = timezone.now() if provider == chatgpt.PROVIDER else now()
+        at = now() if provider == "fixture" else timezone.now()
         monday = options.get("monday", next_monday(at))
         if options["action"] == "stop":
             stop_week(request.user, monday)

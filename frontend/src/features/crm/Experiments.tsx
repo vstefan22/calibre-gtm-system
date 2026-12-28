@@ -51,12 +51,13 @@ function ExperimentPanel({id,close,show}:{id:string;close:()=>void;show:(id:stri
         {!edit && <Button variant="outlined" onClick={()=>setEdit(true)} sx={{mb:2}}>Edit experiment</Button>}
         {exp.historical_reference && <Alert severity="info">Imported test reference. Edit it to supply a definition.</Alert>}
         <Facts data={{...exp,eligible_campaigns:exp.eligible_campaigns.join(', ')} as unknown as Fields}
-          omit={['id','historical_reference','is_rate','supported','eligible']}/>
+          omit={['id','historical_reference','is_rate','supported','eligible','review']}/>
         <Typography variant="h6" mt={2}>Calculated cohort</Typography>
         {!exp.supported && <Alert severity="warning">Select a primary metric to measure future assignments.</Alert>}
+        <Alert severity="info">{exp.review}. Intervals describe each arm separately. Segment comparisons are exploratory.</Alert>
         <FactsTable rows={(['A','B'] as const).map(arm=>({label:arm,eligible:exp.eligible,assigned:exp.arms[arm].assigned,
           exposed:exp.arms[arm].exposed,mature:exp.arms[arm].mature,outcomes:exp.arms[arm].converted,
-          ...(exp.is_rate ? {rate:exp.arms[arm].rate === null ? null :
+          ...(exp.is_rate ? {'95% Wilson':exp.arms[arm].interval?.map(x=>x.toFixed(1)+'%').join(' – ')??null,rate:exp.arms[arm].rate === null ? null :
             new Intl.NumberFormat(undefined, {style:'percent', maximumFractionDigits:1}).format(exp.arms[arm].rate)} : {})}))}/>
         <Typography variant="h6" mt={2}>Manual historical values</Typography>
         <Facts data={exp.manual}/>

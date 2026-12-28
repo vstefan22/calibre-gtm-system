@@ -254,3 +254,7 @@ Run free public lookups outside intake transactions. Workers lease due records u
 Only independently supported current operating control or a division qualifies for automatic rejection. Require both company identities and evidence that the parent operates a business. A completed acquisition or a company declaration needs corroboration. Send sponsor, JV, conflicting, conditional and ambiguous evidence to review. Even a disputed parent claim requires a recorded human release before paid screening. A release cannot bypass suppression, identity checks, quotas or routing.
 
 Rollout requires reviewing the historical comparison, testing on an independent sample and validating review workload and false positives before enabling enforcement. Comparison never rewrites historical decisions. No automatic backfill, automatic release or paid fallback.
+
+### Drupal screening implementation
+
+The [Drupal 7 screening workflow](drupal-screening.md) accepts CSVs and pasted URLs. The dedicated PostgreSQL worker stages properties, verifies the current version on the final URL and submits verified website content for cited classification. Rules determine qualification. Release at most ten distinct companies per weekday after identity, suppression and seven-day freshness checks. Keep the dated evidence and immutable assignment. The preview uses simulated website and model responses. Public discovery and contact enrichment remain outside this worker.

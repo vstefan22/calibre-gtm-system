@@ -147,3 +147,7 @@ Use the [Google Sheets CRM](https://docs.google.com/spreadsheets/d/1oqZRGjR12Q9H
 | **5. Re-engagement and launch** | Verify replies and holds stop cold outreach, opt-outs survive re-screening, and a returning executive keeps their assignment. Preview the full pipeline, then release small batches and raise volume as data and mailbox capacity allow. |
 
 **Status:** operating design. The updated Google Docs copy and four Apollo mappings are pending. Lead yield, mailbox capacity and account-specific integrations require live validation. OpenAI API billing is separate from the ChatGPT subscription. [OpenAI billing documentation](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
+
+### Operating Drupal 7 inventory
+
+Use [Drupal 7 screening](drupal-screening.md) under Operations to import a website list or paste URLs. Review hidden versions with current owner documentation. Check each cited property and operator before correcting evidence. Monitor the qualified inventory separately from the daily CRM release. Scheduling defaults to off and release is capped at ten companies per weekday. A release supplies company evidence only. All buyer and channel readiness gates still apply.

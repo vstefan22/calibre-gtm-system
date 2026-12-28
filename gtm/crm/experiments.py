@@ -23,6 +23,7 @@ PRIMARY_METRICS = {
     "Meetings held": "meetings_held",
     "Qualified opportunities created": "qualified_opportunities",
     "Deals won": "won_deals",
+    "First paid signature": "first_paid",
 }
 CLASSIFIERS = {"reply", "positive_reply", "meeting", "qualified"} | set(PRIMARY_METRICS.values())
 COUNT_METRICS = {"positive_call", "meetings_booked", "meetings_held", "qualified_opportunities", "won_deals"}
@@ -73,7 +74,6 @@ def is_outcome(event, classifier):
         "positive_response": (reply and positive) or positive_call,
         "meetings_booked": kind == "meeting booked",
         "meetings_held": kind == "meeting held",
-        "qualified_opportunities": kind == "converted to opportunity",
     }.get(classifier, False)
 
 
@@ -168,6 +168,10 @@ def experiment_results(experiment, at):
         by_company.setdefault(event.company_id, []).append(event)
     arms = {"A": [], "B": []}
     milestones, won_events = milestone_outcomes(experiment, by_company, assignments)
+    commercial = {"qualified_opportunities", "qualified", "first_paid"}
+    if {experiment.classifier, *(a.frozen_classifier for a in assignments)} & commercial:
+        from gtm.measurement.events import History
+        history = History(at)
     supported = experiment.classifier in CLASSIFIERS and experiment.window_days is not None
     for assignment in assignments:
         events = [event for event in by_company.get(assignment.company_id, []) if event.test_group == assignment.arm
@@ -177,9 +181,15 @@ def experiment_results(experiment, at):
         measurable = classifier in CLASSIFIERS and window is not None
         first = next((e for e in events if is_exposure(e, assignment.variant, classifier)), None)
         cutoff = first.occurred_at + timedelta(days=window) if first and measurable else None
+        assigned = assignment.assigned_at or assignment.created_at
+        if measurable and classifier in commercial:
+            cutoff = assigned + timedelta(days=window)
         mature = bool(cutoff and cutoff <= at)
         converted = False
-        if mature:
+        if mature and classifier in commercial:
+            outcome = history.first(str(assignment.company_id), "first_paid" if classifier == "first_paid" else "qualified")
+            converted = bool(outcome and assigned <= outcome.at <= cutoff)
+        elif mature:
             observed = [e for e in events if first.occurred_at <= e.occurred_at <= cutoff]
             converted = any(is_outcome(event, classifier) for event in observed) or any(
                 company == assignment.company_id and timezone.localdate(first.occurred_at) < day <= timezone.localdate(cutoff)
@@ -210,5 +220,9 @@ def experiment_results(experiment, at):
         eligible = Prospect.objects.filter(
             company__isnull=False, campaign_ref__in=experiment.campaigns.all(), date_added__lte=day,
         ).values("company_id").distinct().count()
-    return {"arms": counts, "eligible": eligible, "supported": supported,
+    from gtm.measurement.stats import experiment_review, wilson
+    for arm in counts.values():
+        arm["interval"] = wilson(arm["converted"], arm["mature"]) if supported and arm["mature"] else None
+    return {"review": experiment_review(counts, experiment.enrollment_stop, day),
+            "arms": counts, "eligible": eligible, "supported": supported,
             "is_rate": experiment.classifier not in COUNT_METRICS}

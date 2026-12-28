@@ -1,3 +1,4 @@
+import { Evidence } from './Evidence'
 import { Button, MenuItem, Stack, TableCell, TableRow, TextField, Typography } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -52,6 +53,7 @@ function DealPanel({id,close}:{id:string;close:()=>void}) {
         <Button variant="outlined" onClick={() => setEdit(!edit)}>Edit details</Button>
         <Button variant="outlined" onClick={() => setCorrect(!correct)}>Correct milestone</Button>
       </Stack>
+      {deal.company&&<details className="ri-item"><summary>Qualification and commercial evidence</summary><Evidence company={String(deal.company)} deal={id} initial="assessment"/></details>}
       <Facts data={deal} omit={['id','company','legacy_slot','created_at']}/>
       {edit && <TextForm fields={editFields} values={deal} required={["company_label"]} pending={write.isPending}
         submit={changes => write.mutate({path:`opportunities/${id}/`,data:{key:crypto.randomUUID(),changes}},
