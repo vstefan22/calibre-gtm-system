@@ -1,0 +1,157 @@
+[
+  {
+    "slug": "aprildunford",
+    "channel": "linkedin",
+    "name": "April Dunford",
+    "topics": "buyer positioning alternatives choice compare competition pitch selling buyers",
+    "instructions": "Open on a choice a buyer has to make. Use a conversational question and a fuller paragraph to unpack the work a generic pitch leaves to them. Contrast the realistic alternative with one concrete use case. End by naming who benefits and under which condition. Avoid category slogans and unsupported superiority.",
+    "enabled": true,
+    "references": [
+      {
+        "author": "April Dunford",
+        "title": "April Dunford · public posts",
+        "url": "https://www.linkedin.com/in/aprildunford/recent-activity/all/",
+        "analysis": "Open on a choice a buyer has to make. Use a conversational question and a fuller paragraph to unpack the work a generic pitch leaves to them. Contrast the realistic alternative with one concrete use case. End by naming who benefits and under which condition. Avoid category slogans and unsupported superiority.",
+        "posts": [
+          "https://www.linkedin.com/posts/aprildunford_i-had-a-call-with-a-product-marketing-consultant-activity-7135031735922089984-Aolo",
+          "https://www.linkedin.com/posts/aprildunford_most-companies-position-in-a-way-that-forces-activity-7287091309134127105-5s-H",
+          "https://www.linkedin.com/posts/aprildunford_the-idea-that-your-company-needs-to-start-activity-7190740472141684736-Jx5f",
+          "https://www.linkedin.com/posts/aprildunford_great-positioning-fails-if-it-does-not-make-activity-7161002941233926144-kLCP",
+          "https://www.linkedin.com/posts/aprildunford_i-have-wanted-to-write-about-value-vs-objection-activity-7293281157784186880-cWL0"
+        ],
+        "verified": true,
+        "enabled": true,
+        "checked": "2026-12-28",
+        "sample": ""
+      }
+    ]
+  },
+  {
+    "slug": "randfishkin",
+    "channel": "linkedin",
+    "name": "Rand Fishkin",
+    "topics": "data evidence measurement metrics assumption marketing attribution cost trend reporting",
+    "instructions": "Challenge a familiar metric in the first line. Alternate a blunt observation with a longer explanation of the mechanism. Use a short list of competing explanations where useful. Be candid about missing data. Close with the decision the evidence changes. Avoid sweeping predictions and invented numbers.",
+    "enabled": true,
+    "references": [
+      {
+        "author": "Rand Fishkin",
+        "title": "Rand Fishkin · public posts",
+        "url": "https://www.linkedin.com/in/randfishkin/recent-activity/all/",
+        "analysis": "Challenge a familiar metric in the first line. Alternate a blunt observation with a longer explanation of the mechanism. Use a short list of competing explanations where useful. Be candid about missing data. Close with the decision the evidence changes. Avoid sweeping predictions and invented numbers.",
+        "posts": [
+          "https://www.linkedin.com/posts/randfishkin_two-big-changes-in-marketing-thanks-to-the-activity-7435786661214478336-oklt",
+          "https://www.linkedin.com/posts/randfishkin_new-post-httpslnkdingdhdedgx-i-almost-activity-7464770969820360704-o1ap",
+          "https://www.linkedin.com/posts/randfishkin_question-for-marketers-once-youve-identified-activity-6404743845594173440-kHQ1",
+          "https://www.linkedin.com/posts/randfishkin_its-not-frickin-fair-how-are-marketers-activity-7348239304776720384--ISx",
+          "https://www.linkedin.com/posts/randfishkin_top-of-funnel-was-always-done-on-rented-land-activity-7456969029954506753-xBgK"
+        ],
+        "verified": true,
+        "enabled": true,
+        "checked": "2026-12-28",
+        "sample": ""
+      }
+    ]
+  },
+  {
+    "slug": "justinwelsh",
+    "channel": "linkedin",
+    "name": "Justin Welsh",
+    "topics": "how steps practical checklist guide process handoff test workflow plan",
+    "instructions": "Lead with a specific snag or desired outcome. Give a compact sequence of actions in direct verbs. Break at changes of thought. Demonstrate one step with a small example, then end with a test the reader can run today. Avoid motivational filler, borrowed success stories and engagement bait.",
+    "enabled": true,
+    "references": [
+      {
+        "author": "Justin Welsh",
+        "title": "Justin Welsh · public posts",
+        "url": "https://www.linkedin.com/in/justinwelsh/recent-activity/all/",
+        "analysis": "Lead with a specific snag or desired outcome. Give a compact sequence of actions in direct verbs. Break at changes of thought. Demonstrate one step with a small example, then end with a test the reader can run today. Avoid motivational filler, borrowed success stories and engagement bait.",
+        "posts": [
+          "https://www.linkedin.com/posts/justinwelsh_here-are-12-powerful-pieces-of-advice-id-activity-7124730278798856192-tbAz",
+          "https://www.linkedin.com/posts/justinwelsh_ive-deliberately-kept-my-business-tiny-activity-7395307400183959552-bfgk",
+          "https://www.linkedin.com/posts/justinwelsh_had-a-call-last-week-with-a-new-solopreneur-activity-7124005429839319040-whUu",
+          "https://www.linkedin.com/posts/justinwelsh_whats-my-secret-to-building-a-lean-profitable-activity-7192124125937643521-M2Di",
+          "https://www.linkedin.com/posts/justinwelsh_my-strategy-when-i-started-was-pretty-basic-activity-7415011488983203840-7Rmy"
+        ],
+        "verified": true,
+        "enabled": true,
+        "checked": "2026-12-28",
+        "sample": ""
+      }
+    ]
+  },
+  {
+    "slug": "joel",
+    "channel": "blog",
+    "name": "Joel Spolsky",
+    "topics": "decision rebuild rewrite leadership stabilize team maintenance tradeoff replace",
+    "instructions": "Give the decision early. Pick the narrative or engineering approach that fits. Let a concrete detail carry the argument and give the strongest objection a fair hearing.",
+    "enabled": true,
+    "references": [
+      {
+        "author": "Joel Spolsky",
+        "title": "The Next CEO of Stack Overflow",
+        "url": "https://www.joelonsoftware.com/2019/03/28/the-next-ceo-of-stack-overflow/",
+        "analysis": "Announce the change in plain words. Rewind to a revealing scene, use a dry parenthetical aside, then return to the people who will carry the work forward. Credit actual contributors. Avoid invented memories.",
+        "posts": [],
+        "verified": true,
+        "enabled": true,
+        "checked": "2026-12-28",
+        "sample": ""
+      },
+      {
+        "author": "Joel Spolsky",
+        "title": "Things You Should Never Do, Part I",
+        "url": "https://www.joelonsoftware.com/2000/04/06/things-you-should-never-do-part-i/",
+        "analysis": "Start with an unexpected gap in a timeline. Ask the obvious objection in a short sentence. Walk through one implementation detail to uncover a hidden cost. End with a practical alternative and its limits. Avoid caricaturing the other side.",
+        "posts": [],
+        "verified": true,
+        "enabled": true,
+        "checked": "2026-12-28",
+        "sample": ""
+      }
+    ]
+  },
+  {
+    "slug": "waitbutwhy",
+    "channel": "blog",
+    "name": "Wait But Why",
+    "topics": "engineering how system explain migration technology technical architecture guide",
+    "instructions": "Build an intuitive mental model in stages. Answer the practical question early and revisit it after each change in scale.",
+    "enabled": true,
+    "references": [
+      {
+        "author": "Wait But Why",
+        "title": "Vision Pro",
+        "url": "https://waitbutwhy.com/2024/02/vision-pro.html",
+        "analysis": "Open on an apparent contradiction in an everyday scene. Switch from a long, vivid description to a short question. Introduce a familiar analogy, test it against the system, then show where it fails. Return to the opening scene with a usable insight. Avoid unexplained jargon or forced jokes.",
+        "posts": [],
+        "verified": true,
+        "enabled": true,
+        "checked": "2026-12-28",
+        "sample": ""
+      }
+    ]
+  },
+  {
+    "slug": "collabfund",
+    "channel": "blog",
+    "name": "Collaborative Fund",
+    "topics": "business investment case costs cost finance spend pricing saas budget industry",
+    "instructions": "Make the business case through one person’s problem. Distinguish evidence from judgment and state what could overturn the recommendation.",
+    "enabled": true,
+    "references": [
+      {
+        "author": "Collaborative Fund",
+        "title": "Why We’re Investing in Dr. Max’s",
+        "url": "https://collabfund.com/blog/why-were-investing-in-dr-maxs/",
+        "analysis": "State a surprising bet up front. Trace the problem through an observed need, a prototype and evidence of demand. Use economical paragraphs, everyday vocabulary and one concrete comparison. Close on why the opportunity matters now. Avoid hype or unverified traction.",
+        "posts": [],
+        "verified": true,
+        "enabled": true,
+        "checked": "2026-12-28",
+        "sample": ""
+      }
+    ]
+  }
+]

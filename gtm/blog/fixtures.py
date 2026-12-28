@@ -52,6 +52,8 @@ CTA = {
 def seed(owner, today):
     from .services import configuration
 
+    from gtm.styles import install
+    install(owner, "blog")
     configuration(owner, lock=True)
     articles = []
     for index, (offer, category, title, reader, takeaway, artifact, steps) in enumerate(SLATE, 1):

@@ -15,20 +15,6 @@ OFFER_FACTS = {
     "adobe": "Calibre offers Adobe Commerce migration. Verify the edition and operating dependencies before recommending a path.",
     "rescue": "Calibre offers Software Rescue. Diagnosis comes before a decision to stabilize, rebuild or replace.",
 }
-DEFAULT_GUIDANCE = (
-    "Write to one person making a difficult software decision. Give your answer early, in ordinary language. "
-    "Choose the approach that fits the question.\n"
-    "For a decision story, start with what changed. Revisit one telling detail, give the tempting alternative "
-    "a fair hearing and show the hidden cost that tips the decision. A dry aside is welcome when it helps.\n"
-    "For an explainer, ask the question a curious newcomer would ask. Walk through a familiar analogy, then "
-    "return to the actual system and show where the analogy stops working.\n"
-    "For a business case, state the bet plainly. Follow one person's problem through the proposed fix. "
-    "Separate the evidence from your judgment and name what would change your mind.\n"
-    "Give the reader decision criteria and a worked example or checklist they can use. Show when the advice "
-    "breaks down. Label illustrative inputs, ground firsthand claims in approved evidence, credit people "
-    "accurately and close with one relevant next step."
-)
-
 FINDINGS = {"supported", "needs_qualification", "unsupported", "needs_author_confirmation"}
 VOLATILE = {"price", "version", "support_date", "vendor_feature", "offer"}
 
@@ -88,6 +74,8 @@ def record_review(run, output, today):
         item["id"] for item in run.inputs["sources"]
     ])}
     review = Review.objects.create(revision=revision, run=run, checked_on=today)
+    if output.get("style_feedback"):
+        reasons.append(output["style_feedback"])
     claims = []
     for item in output["claims"]:
         finding = item["finding"]

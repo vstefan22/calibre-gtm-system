@@ -150,7 +150,7 @@ export function SourceForm({onSaved, source}: {onSaved: (source: Source) => void
   </form>
 }
 
-export function SettingsForm({settings, onSaved}: {settings: Settings; onSaved: () => void}) {
+export function SettingsForm({settings, onSaved, panel}: {panel:'settings'|'voices'|'materials'; settings: Settings; onSaved: () => void}) {
   const [value, setValue] = useState(settings)
   const library = useQuery({queryKey: ['blog', 'sources'], queryFn: () => getBlog<Source[]>('sources/')})
   const save = useBlogWrite('settings/', onSaved)
@@ -167,7 +167,7 @@ export function SettingsForm({settings, onSaved}: {settings: Settings; onSaved: 
       event.preventDefault()
       save.mutate({...value, samples: value.samples.filter(sample => sample.trim()), destinations: Object.fromEntries(Object.entries(value.destinations).filter(([, item]) => item.url))})
     }}>
-      <h3>Website handoff</h3>
+      {panel==='settings' && <><h3>Website handoff</h3>
       <div className="blog-form-grid">
         <TextField label="Allowed website hostname" value={value.site_host} placeholder="www.example.test" onChange={event =>
           setValue({...value, site_host: event.target.value})}/>
@@ -189,18 +189,20 @@ export function SettingsForm({settings, onSaved}: {settings: Settings; onSaved: 
         <TextField label="Proposed launch batch" type="number" value={value.launch_batch} slotProps={{htmlInput: {min: 1, max: 12}}}
           onChange={event => setValue({...value, launch_batch: Number(event.target.value)})}/>
       </div>
-      <h3>Long-form voice v{value.voice_version}</h3>
+      </>}
+      {panel==='voices' && <><h3>Long-form voice v{value.voice_version}</h3>
       <TextField label="Confirmed style guidance" value={value.guidance} onChange={event =>
         setValue({...value, guidance: event.target.value})} multiline minRows={3}/>
       {[0, 1, 2, 3].map(index => <TextField key={index} label={`Approved writing sample ${index + 1}`}
         value={value.samples[index] ?? ''} multiline onChange={event =>
           setValue({...value, samples: Array.from({length: 4}, (_, position) =>
             position === index ? event.target.value : value.samples[position] ?? '')})}/>)}
-      <SourcesSelect value={value.source_ids} onChange={source_ids => setValue({...value, source_ids})} sources={library.data ?? []}/>
+      </>}
+      {panel==='materials' && <SourcesSelect value={value.source_ids} onChange={source_ids => setValue({...value, source_ids})} sources={library.data ?? []}/>}
       <ErrorNote error={save.error || library.error}/>
       <div className="blog-form-actions"><Button type="submit" disabled={save.isPending}>Save Blog settings</Button></div>
     </form>
-    <section className="blog-panel">
+    {panel==='materials' && <section className="blog-panel">
       <h3>Source library</h3>
       <Button variant="outlined" onClick={() => {setSource(undefined); setSourceOpen(true)}}>Add source or asset</Button>
       <ul className="blog-list">{library.data?.map(item => <li key={item.id}>{item.title} ({item.superseded ? 'superseded' : label(item.access)})
@@ -210,7 +212,7 @@ export function SettingsForm({settings, onSaved}: {settings: Settings; onSaved: 
       </li>)}</ul>
       {shareId && <ShareForm key={shareId} path={`sources/${shareId}/linkedin/`} onSaved={() => setShareId('')}/>}
       {sourceOpen && <SourceForm key={source?.id ?? 'new'} source={source} onSaved={() => setSourceOpen(false)}/>}
-    </section>
+    </section>}
   </>
 }
 

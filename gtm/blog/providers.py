@@ -8,6 +8,7 @@ from gtm.linkedin.chatgpt import API, access_token, owner_record, pick_model, re
 from gtm.linkedin.openai_editorial import parse_stream
 from gtm.linkedin.providers import ProviderBlocked, ProviderUnavailable
 from gtm.networking.evidence import public_url
+from gtm.styles import CHECK, RULES
 
 from . import fixtures
 from .contracts import BriefInput, CopyInput, Text
@@ -74,10 +75,13 @@ class ClaimInput(serializers.Serializer):
 
 
 class ReviewInput(serializers.Serializer):
+    style_feedback = serializers.CharField(allow_blank=True, max_length=2000, required=False)
     reasons = serializers.ListField(child=Text(2500), max_length=20)
     claims = ClaimInput(many=True, max_length=100)
 
 
+PROMPTS["write"] += RULES
+PROMPTS["check"] += RULES + CHECK
 OUTPUTS = {"mine": BriefInput, "write": CopyInput, "check": ReviewInput}
 
 

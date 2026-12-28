@@ -6,7 +6,7 @@ from rest_framework import serializers
 from gtm.models import Offer
 from gtm.networking.evidence import public_url
 
-from .models import Brief, Source, Suitability
+from .models import Brief, Source
 
 LINK_KEYS = [*Offer.values, "contact", "resources"]
 MARKDOWN_LINK = re.compile(r"<|\]\s*[([]|^\s*\[[^\]]+\]:|(?:https?://|www\.|mailto:)|[\w.+-]+@[\w.-]+\.[a-z]{2,}", re.I | re.M)

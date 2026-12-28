@@ -30,6 +30,8 @@ def handoff_png():
 
 
 def seed_material(owner):
+    from gtm.styles import install
+    install(owner, "linkedin")
     voice = default_voice(owner)
     current = voice.versions.order_by("-number").first()
     if current.number == 1 and not current.samples:

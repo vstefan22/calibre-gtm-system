@@ -113,6 +113,7 @@ class Post(Record):
 
 
 class Revision(Record):
+    style = models.JSONField(default=dict)
     post = models.ForeignKey(Post, on_delete=models.PROTECT, related_name="revisions")
     voice = models.ForeignKey(VoiceVersion, on_delete=models.PROTECT)
     previous = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True)
@@ -216,4 +217,17 @@ class QuoteCard(Record):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["source_revision", "render_key"], name="linkedin_card_once"),
+        ]
+
+
+class WritingStyle(Record):
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    channel = models.CharField(max_length=12)
+    slug = models.SlugField()
+    version = models.PositiveIntegerField()
+    profile = models.JSONField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["owner", "channel", "slug", "version"], name="writing_style_version")
         ]

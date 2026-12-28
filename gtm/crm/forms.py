@@ -148,7 +148,9 @@ class DealForm(serializers.ModelSerializer):
         read_only_fields = ("id", "company", "legacy_slot", "created_at")
 
     def validate_stage(self, value):
-        stages = {"Qualified", *(stage for stage, _ in MILESTONES.values())}
+        if value == "Qualified" and (not self.instance or self.instance.stage != value):
+            raise serializers.ValidationError("Complete a qualification assessment first.")
+        stages = {"Discovery","Qualified", *(stage for stage, _ in MILESTONES.values())}
         if value and value not in stages:
             raise serializers.ValidationError("Choose a supported opportunity stage.")
         return value

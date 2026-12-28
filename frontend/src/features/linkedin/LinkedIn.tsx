@@ -1,3 +1,4 @@
+import { StylePicker, StyleDetail, WritingStyles } from '../../shared/WritingStyles'
 import { QuoteCardPanel } from './QuoteCards'
 import { labels } from './cards'
 import { Alert, Box, Button, Chip, Divider, FormControlLabel, Checkbox, MenuItem, Stack, Tab, Tabs, TextField, Typography } from '@mui/material'
@@ -13,6 +14,7 @@ import { Materials, Voices } from './Library'
 import { ChatGPTConnection, chatGPTUsage } from './ChatGPTConnection'
 
 type TabName = 'week' | 'materials' | 'voices'
+const canStop = (status?: string) => ['queued', 'running', 'waiting', 'retry'].includes(status ?? '')
 const statusColors = {ready: 'success', blocked: 'warning', changes_requested: 'warning'} as const
 const dayFormat = {weekday: 'short', day: 'numeric', month: 'short'} as const
 
@@ -25,7 +27,7 @@ export function LinkedIn() {
       <Tab value="materials" label="Materials"/>
       <Tab value="voices" label="Voices"/>
     </Tabs>
-    {tab === 'week' ? <WeeklyReview/> : tab === 'materials' ? <Materials/> : <Voices/>}
+    {tab === 'week' ? <WeeklyReview/> : tab === 'materials' ? <><WritingStyles channel="linkedin" materials/><Materials/></> : <><WritingStyles channel="linkedin"/><Voices/></>}
   </>
 }
 
@@ -33,10 +35,11 @@ function WeeklyReview() {
   const [params, setParams] = useSearchParams()
   const monday = params.get('week')
   const [picked, setPicked] = useState('')
+  const [style,setStyle] = useState('')
   const [voice, setVoice] = useState('')
   const query = useQuery({
     ...editorialQuery<Week>('week/' + (monday ? '?monday=' + encodeURIComponent(monday) : '')),
-    refetchInterval: query => query.state.data?.slots.some(s => s.card_status === 'pending') || ['queued', 'running', 'waiting', 'retry'].includes(query.state.data?.run?.status ?? '') ? 3000 : false,
+    refetchInterval: query => query.state.data?.slots.some(s => s.card_status === 'pending') || canStop(query.state.data?.run?.status) ? 3000 : false,
   })
   const voices = useQuery(editorialQuery<Voice[]>('voices/'))
   const write = useEditorialWrite()
@@ -65,15 +68,20 @@ function WeeklyReview() {
           }} sx={{minWidth: 140}}>
             {choices.map(day => <MenuItem key={day} value={day}>{day === week.upcoming ? 'Upcoming week' : day === week.current ? 'Current week' : dateLabel(day, {day: 'numeric', month: 'long', year: 'numeric'})}</MenuItem>)}
           </TextField>
-          {!week.run && <TextField select label="Generation voice" value={voice} onChange={event => setVoice(event.target.value)} sx={{minWidth: 165}}>
+          {(!week.run || (week.run.status==='stopped' && week.run.has_styles===false)) && <StylePicker channel="linkedin" voice={voice||voices.data?.find(v=>v.default)?.id} value={style} onChange={setStyle}/>}
+          {!week.run && <TextField select label="Generation voice" value={voice} onChange={event => {setVoice(event.target.value); setStyle("")}} sx={{minWidth: 165}}>
             <MenuItem value="">Stefan (default)</MenuItem>
             {voices.data?.filter(item => !item.default).map(item => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
           </TextField>}
           {!hasSlots && <Button variant="outlined" disabled={write.isPending}
             onClick={() => write.mutate({path: 'week/', data: {action: 'open', monday: week.monday}})}>Open week</Button>}
-          {!week.released_at && <Button disabled={busy || write.isPending} onClick={() => write.mutate({
-            path: 'week/', data: {monday: week.monday, ...(voice && !week.run ? {voice_id: voice} : {})},
+          {!week.released_at && !busy && <Button disabled={write.isPending} onClick={() => write.mutate({
+            path: 'week/', data: {monday: week.monday, style, ...(voice && !week.run ? {voice_id: voice} : {})},
           })}>{week.run ? 'Run now' : 'Prepare week'}</Button>}
+          {!week.released_at && canStop(week.run?.status) && <Button color="error" disabled={write.isPending}
+            onClick={() => write.mutate({path: 'week/', data: {action: 'stop', monday: week.monday}})}>
+            Stop generation
+          </Button>}
         </Stack>
       </Stack>
       {week.provider === 'openai_chatgpt' && <Typography color="text.secondary" sx={{mt: 1}}>OpenAI · ChatGPT subscription</Typography>}
@@ -95,7 +103,7 @@ function WeeklyReview() {
             <Typography>No confirmed topic directions were used.</Typography>}
         </details>}
       </Box>}
-      {write.isError && <Alert severity="error">{messageFor(write.error, 'Could not open or prepare this week.')}</Alert>}
+      {write.isError && <Alert severity="error">{messageFor(write.error, 'Could not update this week.')}</Alert>}
       {!!week.held.length && <details><summary>Drafts held back ({week.held.length})</summary>
         {week.held.map(item => <details key={item.id}>
           <summary>{item.angle}</summary>
@@ -172,6 +180,7 @@ function SlotDetail({id, week}: {id: string; week: Week}) {
       {revision && <Typography color="text.secondary">{revision.voice} · {editorialLabel(revision.format)} · Revision {revision.number}</Typography>}
     </Box>
     {revision && <Typography component="div" sx={{whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: '1.05rem', lineHeight: 1.65, maxWidth: '64ch'}}>{revision.copy}</Typography>}
+    <StyleDetail style={revision?.style} instructions={revision?.instructions}/>
     {revision && mode !== 'edit' && <QuoteCardPanel key={revision.id} slot={slot}/>}
     {slot.scheduling === 'update_needed' && <Alert severity="warning">Update needed in LinkedIn. The previous confirmation is saved below.</Alert>}
     <Typography role="status" color="text.secondary">

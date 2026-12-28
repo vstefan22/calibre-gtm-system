@@ -161,7 +161,7 @@ class ArticleAPI(BlogAPI):
             **summary(article, config, date), "review_issues": review, "production_issues": production,
             "destinations": destinations,
             "revision": {**fields(revision, "id number copy fixture created_at previous_id"),
-                         "voice_version": revision.voice.number,
+                         "voice_version": revision.voice.number, "style": revision.inputs.get("style"), "instructions": revision.inputs["voice"]["guidance"],
                          "sources": [source_data(row) for row in services.sources_for(
                              request.user, revision.inputs["selected_sources"],
                          )],
@@ -192,6 +192,7 @@ class BriefVersion(serializers.Serializer):
 
 
 class DraftInput(VersionInput):
+    style = serializers.SlugField(required=False, allow_blank=True)
     instruction = Text(2500, allow_blank=True, default="")
 
 
@@ -215,7 +216,7 @@ class ArticleActionAPI(BlogAPI):
         match self.action:
             case "draft":
                 services.guard(article, expected)
-                return Response(run_data(jobs.queue_draft(article, request.user, date, data["instruction"])), status=202)
+                return Response(run_data(jobs.queue_draft(article, request.user, date, data["instruction"], style=data.get("style", ""))), status=202)
             case "edit":
                 result = services.edit_article(article, request.user, data, date)
                 return Response({"revision": result.pk}, status=201)

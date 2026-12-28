@@ -29,7 +29,7 @@ def digest(value):
 
 
 @transaction.atomic
-def queue_draft(article, owner, today, direction="", *, key=""):
+def queue_draft(article, owner, today, direction="", *, key="", style=""):
     brief = article.brief
     if brief.suitability != Suitability.PROFESSIONAL or brief.founder_inputs:
         raise ValidationError("Resolve the brief’s founder questions and confirm professional suitability.")
@@ -39,6 +39,12 @@ def queue_draft(article, owner, today, direction="", *, key=""):
     if existing:
         return existing
     provider, model, inputs = writing_inputs(article, today, direction)
+    from gtm.styles import catalog, choose
+    options = catalog(owner, "blog", style)
+    if not options:
+        raise ValidationError("Enable a verified writing style in Voices before drafting.")
+    inputs["style"] = choose(options, f"{brief.title} {brief.question} {brief.category} {brief.takeaway}")
+    inputs["prompt_version"] = 2
     if inputs["excluded_sources"]:
         raise ValidationError("Replace, clear, or remove private, outdated or unclassified source selections.")
     key = key or f"write-{article.pk}-{digest([article.current_id, direction, inputs])}"
@@ -223,6 +229,8 @@ def process(run, attempt, today, factory=None):
         if output is None:
             raise ProviderUnavailable("The model did not return a complete usable result. Retry this stage.")
         payload = validate(OUTPUTS[run.stage], output)
+        if run.stage == "check" and run.provider != "fixture" and inputs.get("style") and "style_feedback" not in payload:
+            raise ProviderUnavailable("The reviewer omitted the writing style assessment.")
         if run.stage == "mine":
             payload["source_ids"] = []
         complete_run(run, attempt, payload, today)
@@ -268,6 +276,16 @@ def complete_run(claimed, attempt, payload, today):
                               fixture=run.revision.fixture, allow_unavailable=True)
                 set_state(article, Article.State.NEEDS_INPUT,
                           "The live article needs an update. Open the preceding revision for recheck findings.")
+            elif (payload.get("style_feedback") and run.inputs.get("purpose") == "draft"
+                  and not live_revision and not payload["reasons"] and review.claims.exists()
+                  and not review.claims.exclude(finding="supported").exists()
+                  and review.reasons == [payload["style_feedback"]] and run.inputs.get("corrections", 0) < 2):
+                inputs = dict(run.revision.inputs, previous=run.revision.copy, correction=payload["style_feedback"],
+                              corrections=run.inputs.get("corrections", 0)+1)
+                correction = Run.objects.create(owner=run.owner, article=article, revision=run.revision,
+                                                key=f"correct-{run.pk}", stage="write", inputs=inputs,
+                                                provider=run.provider, model=model_for(article)[1])
+                set_state(article, Article.State.DRAFTING, run=correction)
             elif review.cleared:
                 state = Article.State.APPROVED if hasattr(run.revision, "approval") else Article.State.REVIEW
                 set_state(article, state)

@@ -7,7 +7,11 @@ from gtm.frontend import workspace_shell
 from gtm.rescue import api as rescue_api
 from gtm.saas import api as saas_api
 
+from gtm.styles import StyleAPI
+
 urlpatterns = [
+    path("api/blog/styles/", StyleAPI.as_view(), {"channel": "blog"}),
+    path("api/linkedin/styles/", StyleAPI.as_view(), {"channel": "linkedin"}),
     path("api/dialer/", include("gtm.dialer.urls")),
     path("twilio/voice/", dialer_api.voice_webhook, name="twilio-voice"),
     path("twilio/progress/<uuid:attempt_id>/", dialer_api.progress_webhook, name="twilio-progress"),

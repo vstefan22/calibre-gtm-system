@@ -41,6 +41,7 @@ export type Claim = {
 }
 export type Check = {id: string; cleared: boolean; reasons: string[]; created_at: string; checked_on: string | null; claims: Claim[]}
 export type Revision = {
+  style?: import('../../shared/WritingStyles').Snapshot | null; instructions?: string|string[]
   id: string; number: number; copy: Copy; created_at: string; fixture: boolean; voice_version: number; sources: Source[]
   previous_copy: Copy | null; checks: Check[]; approval: {id: string; created_at: string; actor_id: string} | null
 }

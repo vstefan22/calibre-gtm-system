@@ -227,7 +227,7 @@ def convert(prospect, at, actor):
             raise Conflict("Review the existing unlinked opportunity before converting this company.")
         deal = Deal.objects.create(
             company=prospect.company, legacy_slot=prospect.company, company_label=prospect.company_name,
-            qualified_date=local_day(at), stage="Qualified", campaign_ref_id=prospect.campaign_ref_id,
+            stage="Discovery", campaign_ref_id=prospect.campaign_ref_id,
             experiment_id=prospect.experiment_id, buyer_role=prospect.buyer_role,
         )
     if prospect.status != "Converted to Opportunity":

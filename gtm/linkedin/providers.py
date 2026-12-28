@@ -57,6 +57,8 @@ class WriterInput:
     preferences: tuple[str, ...]
     approved_examples: tuple[str, ...]
     materials: tuple[Evidence, ...]
+    style: dict | None = None
+    correction: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,9 @@ class ReviewerInput:
     sources: tuple[Evidence, ...]
     assets: tuple[Evidence, ...]
     claim_candidates: tuple[str, ...] = ()
+    style: dict | None = None
+    preferences: tuple = ()
+    samples: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -97,6 +102,7 @@ class Verdict:
     rationale: str
     checks: tuple[Finding, ...]
     usage: dict[str, int | float] | None = None
+    style_feedback: str = ""
 
 
 class EditorialProvider(Protocol):

@@ -14,7 +14,7 @@ from gtm.clock import now
 from gtm.linkedin.models import Brief as LinkedInBrief, Material
 
 from .contracts import BriefInput, CopyInput, link_url
-from .editorial import DEFAULT_GUIDANCE, OFFER_FACTS, OFFER_STAGES, current_source, source_snapshot
+from .editorial import OFFER_FACTS, OFFER_STAGES, current_source, source_snapshot
 from .models import (
     Access, Article, BlogSettings, Brief, Feedback, LinkedInShare, Revision, Run, Source, Suitability, VoiceVersion,
 )
@@ -34,7 +34,7 @@ def voice_for(config):
     if voice:
         return voice
     return VoiceVersion.objects.get_or_create(
-        settings=config, number=1, defaults={"guidance": DEFAULT_GUIDANCE},
+        settings=config, number=1, defaults={"guidance": ""},
     )[0]
 
 
@@ -284,6 +284,7 @@ def queue_check(article, revision, owner, today, *, recheck=False, direction="")
             row for row in sources_for(owner, [item["id"] for item in inputs["sources"]])
             if current_source(row, today, fixture=revision.fixture)
         ])}
+    inputs.update(voice=revision.inputs["voice"], style=revision.inputs.get("style", {}))
     key = f"check-{revision.pk}" + (f"-{today.isoformat()}" if recheck else "")
     run, _ = Run.objects.get_or_create(owner=owner, key=key, defaults={
         "article": article, "revision": revision, "provider": provider, "model": model, "stage": "check",
@@ -304,6 +305,7 @@ def edit_article(article, owner, data, today):
     _, _, inputs = writing_inputs(article, today, data["instruction"], selected=selected)
     if article.current:
         inputs["voice"] = article.current.inputs["voice"]
+        inputs["style"] = article.current.inputs.get("style", {})
     revision = save_revision(article, owner, data["copy"], inputs,
                              fixture=article.current.fixture if article.current else article.brief.fixture)
     Feedback.objects.create(article=article, revision=revision, actor=owner, kind="edit", text=data["instruction"])

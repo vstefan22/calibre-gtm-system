@@ -1,3 +1,4 @@
+import { WritingStyles } from '../../shared/WritingStyles'
 import { Box, Button, Chip, Dialog, DialogContent, DialogTitle, Stack } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -12,7 +13,7 @@ import { FieldSelect, Status, RunLine } from './Controls'
 import { ChatGPTConnection } from '../linkedin/ChatGPTConnection'
 import './blog.css'
 
-type Panel = 'brief' | 'topics' | 'linkedin' | 'settings'
+type Panel = 'brief' | 'topics' | 'linkedin' | 'settings' | 'voices' | 'materials'
 
 function QueueScreen() {
   const [panel, setPanel] = useState<Panel | null>(null)
@@ -34,7 +35,7 @@ function QueueScreen() {
   const approved = articles.filter(item => item.review_export).length
   const close = () => setPanel(null)
   const openArticle = (id: string) => { close(); void navigate(`/blog/${id}/`) }
-  const titles = {brief: 'Add a brief', topics: 'Discover topics', linkedin: 'Import a LinkedIn brief', settings: 'Blog settings'}
+  const titles = {brief: 'Add a brief', topics: 'Discover topics', linkedin: 'Import a LinkedIn brief', settings: 'Blog settings', voices:'Voices', materials:'Materials'}
 
   return <div className="blog">
     <header className="blog-header">
@@ -42,6 +43,8 @@ function QueueScreen() {
       <Stack direction="row" gap={1} flexWrap="wrap" useFlexGap>
         <Button onClick={() => setPanel('brief')}>Add brief</Button>
         <Button variant="outlined" onClick={() => setPanel('topics')}>Discover topics</Button>
+        <Button variant="text" onClick={()=>setPanel('materials')}>Materials</Button>
+        <Button variant="text" onClick={()=>setPanel('voices')}>Voices</Button>
         <Button variant="text" onClick={() => setPanel('settings')}>Settings</Button>
       </Stack>
     </header>
@@ -74,7 +77,8 @@ function QueueScreen() {
         {panel === 'brief' && <BriefForm onSaved={openArticle}/>}
         {panel === 'topics' && <TopicForm onSaved={close}/>}
         {panel === 'linkedin' && <ImportForm onSaved={openArticle}/>}
-        {panel === 'settings' && <SettingsForm settings={settings} onSaved={close}/>}
+        {(panel==='voices'||panel==='materials') && <WritingStyles channel="blog" materials={panel==='materials'}/>}
+        {(panel==='voices'||panel==='materials'||panel==='settings') && <SettingsForm panel={panel} settings={settings} onSaved={close}/>}
       </DialogContent></>}
     </Dialog>
   </div>

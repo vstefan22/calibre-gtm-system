@@ -15,7 +15,7 @@ from gtm.api import WorkspaceAPI
 from gtm.clock import now
 
 from . import chatgpt
-from .jobs import queue_week
+from .jobs import queue_week, stop_week
 from .models import Batch, EditorialSettings, Feedback, Material, QuoteCard, Review, Revision, ScheduleConfirmation, Slot, Voice
 from .providers import ProviderUnavailable
 from .services import (
@@ -40,9 +40,10 @@ class EditorialAPI(WorkspaceAPI):
 
 
 class WeekInput(serializers.Serializer):
+    style = serializers.SlugField(required=False, allow_blank=True)
     monday = serializers.DateField(required=False)
     voice_id = serializers.UUIDField(required=False)
-    action = serializers.ChoiceField(choices=["open", "run"], required=False, default="run")
+    action = serializers.ChoiceField(choices=["open", "run", "stop"], required=False, default="run")
 
 
 class SlotInput(serializers.Serializer):
@@ -139,7 +140,7 @@ def voice_data(voice):
 
 def revision_data(revision):
     return {"id": str(revision.pk), "copy": revision.copy, "number": revision.number,
-            "voice": revision.voice.voice.label, "voice_id": str(revision.voice.voice_id), "voice_version": revision.voice.number,
+            "voice": revision.voice.voice.label, "voice_id": str(revision.voice.voice_id), "voice_version": revision.voice.number, "style": revision.style, "instructions": revision.voice.preferences,
             "angle": revision.post.brief.angle, "format": revision.format, "created_at": revision.created_at,
             "date_sensitive": revision.date_sensitive, "target_date": revision.target_date}
 
@@ -167,7 +168,7 @@ def run_data(run):
     if not run:
         return None
     return {"provider": run.provider, "stage": run.stage, "status": run.status, "error": run.error,
-            "updated_at": run.updated_at, "voice_version": run.voice.number,
+            "updated_at": run.updated_at, "voice_version": run.voice.number, "has_styles": bool(run.inputs.get("styles")),
             "feedback_used": run.inputs["directions"],
             "steps": list(run.steps.order_by("created_at").values(
                 "stage", "item", "attempts", "status", "finished_at", "attempted_at", "error", "output",
@@ -216,10 +217,13 @@ class WeekAPI(EditorialAPI):
         provider = chatgpt.selected_provider(request.user)
         at = timezone.now() if provider == chatgpt.PROVIDER else now()
         monday = options.get("monday", next_monday(at))
-        batch = open_week(request.user, monday)
-        if options["action"] == "run":
-            queue_week(request.user, monday, voice_id=options.get("voice_id"), manual=True)
-        return Response({"monday": batch.monday, "action": options["action"]}, status=202)
+        if options["action"] == "stop":
+            stop_week(request.user, monday)
+        elif options["action"] == "open":
+            open_week(request.user, monday)
+        else:
+            queue_week(request.user, monday, voice_id=options.get("voice_id"), style=options.get("style", ""), manual=True)
+        return Response({"monday": monday, "action": options["action"]}, status=202)
 
 
 class SlotAPI(EditorialAPI):

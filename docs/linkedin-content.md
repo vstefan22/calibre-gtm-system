@@ -108,3 +108,23 @@ Run `./.venv/bin/python manage.py cleanup_quote_cards --dry-run` to inspect expi
 The Classic Dark template is version 1. Bump the version when changing the rendering inputs, font files, layout or encoding. The static Inter instances use the Google Fonts Inter source at optical size 14 and weights 400 and 700. Keep font files and native rendering dependencies consistent across the web and worker environments. The six synthetic reference PNGs under `gtm/linkedin/quote_cards/references/` cover short, typical, multiline and longer quotes, punctuation, initials and a long author name. Inspect visual changes before replacing them.
 
 Run `./.venv/bin/python manage.py test gtm.linkedin.test_cards` against PostgreSQL for focused verification. The tests isolate generated media from the private preview directory.
+
+## Writing styles
+
+Open Materials to inspect writing references and their analysis. Open
+Voices to edit matching topics, instructions and which author voices may
+use a profile. Other accounts can import their own copy using **Import
+writing library**. The equivalent command for both channels is
+`./.venv/bin/python manage.py install_styles USERNAME`. Repeating it preserves
+edited versions. An empty library pauses generation.
+
+For a refresh, open the source links, review the text, update the analysis
+and confirm verification before saving. LinkedIn needs five distinct post
+links across verified, enabled references. Only add samples cleared for use.
+The writer receives the saved analysis, without fetching the links.
+
+Automatic selection matches words in each brief to the profile topics.
+A manual selection applies to the whole new LinkedIn week or a single Blog
+article. The saved draft shows its writing instructions. Profile edits apply
+to future runs. The independent reviewer can request up to two style
+corrections before the draft is held. Review factual findings separately.

@@ -235,11 +235,26 @@ class BlogTests(TestCase):
         self.assertEqual(linkedin.status, "approved")
         self.assertEqual(article.brief.sources.count(), 0)
 
+    def test_correct_style_twice_then_hold(self):
+        article = fixtures.seed(self.owner, DATE)[0]
+        self.action(article, "draft", {"style": "waitbutwhy"}, status=202)
+        original = fixtures.review
+        with patch("gtm.blog.fixtures.review", side_effect=lambda inputs: {
+            **original(inputs), "style_feedback": "Explain the analogy."
+        }):
+            jobs.drain(AT)
+        article.refresh_from_db()
+        self.assertEqual(article.current.number, 3)
+        self.assertEqual(article.state, Article.State.NEEDS_INPUT)
+        for revision in article.revisions.all():
+            self.assertEqual(revision.inputs["style"]["name"], "Wait But Why")
+            self.assertFalse(revision.reviews.get().cleared)
+
     def test_blog_guidance_is_editable_and_frozen_per_draft(self):
         article = self.draft()
         guidance = article.current.inputs["voice"]["guidance"]
-        for phrase in ("decision story", "familiar analogy", "state the bet"):
-            self.assertIn(phrase, guidance)
+        self.assertEqual(guidance, "")
+        self.assertTrue(article.current.inputs["style"]["instructions"])
         self.settings(guidance="Use a technical walkthrough.")
         second = self.draft(index=2)
         self.assertEqual(second.current.inputs["voice"]["guidance"], "Use a technical walkthrough.")
@@ -327,7 +342,9 @@ class BlogTests(TestCase):
             f"## Example\n\n{wording} Record an owner, the backup age and the expected verification steps.\n\n"
             "## Acceptance criteria\n\nCompare data counts and ask the receiving team to document dependencies."),
             "claim_candidates": [wording]}
-        check = {"reasons": [], "claims": [fixtures.claim(
+        from gtm.styles import install
+        install(self.owner, "blog")
+        check = {"style_feedback": "", "reasons": [], "claims": [fixtures.claim(
             wording, kind="fact", source_id=source["id"], evidence_excerpt=wording,
         )]}
         research = {"status": "completed", "output": [{"type": "web_search_call", "status": "completed",
@@ -342,6 +359,10 @@ class BlogTests(TestCase):
         with patch("gtm.blog.providers.request_json", side_effect=[research, text(copy), research, text(check)]) as call:
             jobs.drain(AT, provider="openai")
         self.assertEqual(call.call_count, 4)
+        contexts = [json.loads(c.kwargs["data"]["input"]) for c in call.call_args_list]
+        self.assertEqual(contexts[1]["style"], contexts[3]["style"])
+        self.assertNotIn("style", contexts[0])
+        self.assertNotIn("style", contexts[2])
         for index, entry in enumerate(call.call_args_list):
             payload = entry.kwargs["data"]
             self.assertNotIn(private["id"], payload["input"])

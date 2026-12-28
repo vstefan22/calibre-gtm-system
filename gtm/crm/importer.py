@@ -228,7 +228,7 @@ def validate_snapshot(payload):
                                                 for k in ("workbook", "snapshot")):
         raise ValueError("Supply workbook and snapshot identifiers.")
     tabs = payload.get("tabs")
-    if not isinstance(tabs, dict) or set(tabs) != set(SCHEMAS):
+    if not isinstance(tabs, dict) or set(tabs) | {METRICS} != set(SCHEMAS):
         raise ValueError("Supply only the five specified gids, including empty tabs.")
     for gid, tab in tabs.items():
         if not isinstance(tab, dict) or not isinstance(tab.get("headers"), list) or not isinstance(tab.get("rows"), list):
@@ -238,7 +238,7 @@ def validate_snapshot(payload):
         duplicates = {h for h, n in Counter(headers).items() if n > 1}
         if missing or duplicates:
             raise ValueError(f"Tab {gid}: missing {', '.join(sorted(missing)) or 'none'}; duplicate {', '.join(sorted(duplicates)) or 'none'}.")
-    return tabs
+    return {METRICS: {"headers": list(SCHEMAS[METRICS]), "rows": []}, **tabs}
 
 
 def legacy_prospect_id(workbook, raw, occurrence):

@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from gtm.models import SimulatedApolloWrite
 
 from .fixtures import handoff_png, seed_material
-from .jobs import advance, drain, queue_week, writer_input
+from .jobs import advance, claim_step, drain, finish_step, queue_week, writer_input
 from .models import Batch, Feedback, Material, Revision, Run, ScheduleConfirmation, Slot
 from .providers import ANECDOTE, Draft, FixtureProvider
 from .services import AMSTERDAM, cutoff_for, next_monday
@@ -44,13 +44,95 @@ class EditorialTests(TestCase):
     def week(self, day=MONDAY):
         return self.client.get(API + f"week/?monday={day}").json()
 
-    def test_default_writing_preferences_reach_writer_only_for_default_voice(self):
+    def test_stop_and_resume_discards_late_result_and_keeps_completed_work(self):
+        run = queue_week(self.owner, MONDAY, manual=True)
+        self.assertTrue(advance(run.batch_id, SATURDAY))  # Mine topics.
+        self.assertTrue(advance(run.batch_id, SATURDAY))  # Enter writing.
+        _, old = claim_step(run.batch_id, SATURDAY)
+        self.post("week/", {"action": "stop"}, 202)
+        drain(SATURDAY)
+        self.assertEqual(self.week()["run"]["status"], "stopped")
+        self.assertFalse(finish_step(run.batch_id, old, SATURDAY, None, None))
+        self.post("week/", {"action": "run"}, 202)
+        _, new = claim_step(run.batch_id, SATURDAY)
+        self.assertEqual(old.pk, new.pk)
+        self.assertFalse(finish_step(run.batch_id, old, SATURDAY, None, None))
+        self.assertTrue(finish_step(run.batch_id, new, SATURDAY, None, None))
+        self.assertEqual(run.steps.get(stage="mine").attempts, 1)
+        self.assertEqual(Revision.objects.count(), 1)
+
+    def test_stop_only_affects_own_queued_week(self):
+        other = get_user_model().objects.create_user("other-fixture")
+        from gtm.styles import install
+        install(other, "linkedin")
+        run = queue_week(other, MONDAY, manual=True)
+        self.post("week/", {"action": "stop"}, 404)
+        own = queue_week(self.owner, MONDAY, manual=True)
+        self.post("week/", {"action": "stop"}, 202)
+        self.assertFalse(advance(own.batch_id, SATURDAY))
+        run.refresh_from_db()
+        self.assertEqual(run.status, "queued")
+
+    def test_style_library_versions_and_isolation(self):
+        from gtm.styles import install, catalog
+        from django.core.exceptions import ValidationError
+        other = get_user_model().objects.create_user("missing-library")
+        with self.assertRaises(ValidationError):
+            queue_week(other, MONDAY)
+        self.assertEqual(catalog(other, "linkedin"), [])
+        profiles = self.client.get(API+"styles/").json()
+        self.assertEqual(len(profiles), 3)
+        run = queue_week(self.owner, MONDAY, style="aprildunford")
+        profile = next(p for p in profiles if p["slug"] == "aprildunford")
+        self.assertEqual(len(profile["references"][0]["posts"]), 5)
+        profile["enabled"] = False
+        self.post("styles/", profile)
+        self.post("styles/", profile, 409)
+        install(self.owner)
+        self.assertEqual(len(catalog(self.owner, "linkedin")), 2)
+        self.assertEqual(len(catalog(self.owner, "blog")), 3)
+        self.assertEqual(run.inputs["styles"][0]["style"]["name"], "April Dunford")
+        self.assertEqual(len(run.inputs["materials"]), 4)
+        with self.assertRaises(ValidationError):
+            queue_week(self.owner, MONDAY + timedelta(weeks=1), style="aprildunford")
+
+    def test_stopped_legacy_week_gets_styles_only_on_resume(self):
+        run = queue_week(self.owner, MONDAY)
+        run.inputs.pop("styles")
+        run.status = "stopped"
+        run.save()
+        self.assertEqual(queue_week(self.owner, MONDAY).status, "stopped")
+        resumed = queue_week(self.owner, MONDAY, manual=True, style="randfishkin")
+        self.assertEqual(resumed.status, "queued")
+        self.assertEqual(resumed.inputs["styles"][0]["style"]["name"], "Rand Fishkin")
+
+    def test_style_correction_budget(self):
+        from .providers import Verdict
+        from .jobs import claim_step, finish_step
+        run = queue_week(self.owner, MONDAY, manual=True, style="justinwelsh")
+        for _ in range(120):
+            claim = claim_step(run.batch_id, SATURDAY)
+            if claim is False:
+                break
+            if claim is True:
+                continue
+            current, step = claim
+            verdict = None
+            if step.stage == "review":
+                verdict = Verdict("ready", "Good evidence.", (), style_feedback="Use an actionable ending.")
+            finish_step(run.batch_id, step, SATURDAY, verdict, None)
+        first = run.batch.briefs.get(position=0).post
+        self.assertEqual(first.revisions.count(), 3)
+        for revision in first.revisions.all():
+            self.assertEqual(revision.style["name"], "Justin Welsh")
+            self.assertEqual(revision.review.decision, "changes_requested")
+
+    def test_style_reaches_writer_separately_from_preferences(self):
         run = queue_week(self.owner, MONDAY)
         advance(run.batch_id, SATURDAY)
-        instructions = " ".join(writer_input(run, run.batch.briefs.get(position=0)).preferences)
-        for phrase in ("buyer's dilemma", "evidence-led opinion", "compact sequence"):
-            self.assertIn(phrase, instructions)
-            self.assertNotIn(phrase, " ".join(self.alternate.versions.get().preferences))
+        context = writer_input(run, run.batch.briefs.get(position=0))
+        self.assertEqual(context.preferences, ())
+        self.assertTrue(context.style["instructions"])
 
     def test_current_and_upcoming_week_are_available_before_opening(self):
         response = self.client.get(API + "week/").json()
@@ -194,6 +276,8 @@ class EditorialTests(TestCase):
         slot = run.batch.slots.first()
         self.assertEqual(other.get(API + f"materials/{asset.pk}/file/").status_code, 404)
         self.assertEqual(other.post(API + f"slots/{slot.pk}/", {"version": slot.version, "action": "approve"}, format="json").status_code, 404)
+        from gtm.styles import install
+        install(stranger, "linkedin")
         outsider_run = queue_week(stranger, MONDAY, manual=True)
         self.assertEqual(outsider_run.inputs["directions"], [])
         self.assertNotIn(str(asset.pk), outsider_run.inputs["materials"])

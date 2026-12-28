@@ -55,8 +55,8 @@ class Command(BaseCommand):
             f"/api/crm/prospects/{imported.pk}/action/",
             {"key": str(uuid4()), "action": "status", "value": "Converted to Opportunity"}, format="json",
         )
-        require(converted.status_code == 200, "Qualified conversion failed.")
+        require(converted.status_code == 200, "Discovery conversion failed.")
         deal = Deal.objects.get(pk=converted.json()["deal"])
-        require(deal.stage == "Qualified" and Activity.objects.filter(kind="Converted to Opportunity", deal=deal).count() == 1,
+        require(deal.stage == "Discovery" and deal.qualified_date is None and Activity.objects.filter(kind="Converted to Opportunity", deal=deal).count() == 1,
                 "The opportunity or its audit event was missing.")
-        self.stdout.write("PASS operator conversion opened one Qualified opportunity with its own audit entry.")
+        self.stdout.write("PASS operator conversion opened one Discovery opportunity with its own audit entry.")

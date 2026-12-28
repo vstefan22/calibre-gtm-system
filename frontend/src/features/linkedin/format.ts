@@ -4,7 +4,7 @@ export const editorialLabel = (value: string) => ({
   public: 'Public source', asset: 'Asset', text: 'Text', image: 'Image', document: 'Document',
   mine: 'Topic Miner', write: 'Writer', review: 'Fact Checker and Editorial Reviewer', assemble: 'Week assembly',
   queued: 'Queued', waiting: 'Waiting for Friday', running: 'Running', retry: 'Retry pending',
-  failed: 'Failed', partial: 'Partial', complete: 'Complete',
+  stopped: 'Stopped', failed: 'Failed', partial: 'Partial', complete: 'Complete',
 }[value] ?? value.replaceAll('_', ' '))
 
 export const dateLabel = (day: string, options: Intl.DateTimeFormatOptions) =>

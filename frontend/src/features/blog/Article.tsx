@@ -1,3 +1,4 @@
+import { StylePicker, StyleDetail } from '../../shared/WritingStyles'
 import { Alert, Button, Checkbox, Chip, Dialog, DialogContent, DialogTitle, FormControlLabel, TextField } from '@mui/material'
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -95,6 +96,7 @@ function ReviewPanels({article}: {article: Article}) {
         {revision.approval && <div><dt>Human approval</dt><dd>{shortDate(revision.approval.created_at)}</dd></div>}
       </dl>
     </details>
+    <StyleDetail style={revision.style} instructions={revision.instructions}/>
     <details className="blog-paper blog-padding blog-panel" open={revision.checks.length > 0 && article.state === 'needs_input'}>
       <summary>Claim evidence and reviews ({revision.checks.length})</summary>
       {revision.checks.length ? revision.checks.map((check, index) => index === 0 ?
@@ -138,6 +140,7 @@ type EditPanel = 'copy' | 'brief' | 'feedback' | 'source' | 'publication' | 'mea
 
 export function ArticleScreen({id}: {id: string}) {
   const [selected, setSelected] = useState('')
+  const [style,setStyle] = useState('')
   const [panel, setPanel] = useState<EditPanel | null>(null)
   const [download, setDownload] = useState<{id: string; download: string; mode: string; revision: string | null}>()
   const path = articlePath(id)
@@ -202,7 +205,8 @@ export function ArticleScreen({id}: {id: string}) {
             empty="Current revision" onChange={setSelected}/></div>}
           <div className="blog-form-actions">
             {!revision && <>
-              <Button onClick={() => draft.mutate(version)} disabled={draft.isPending || inProgress(article.run) ||
+              <StylePicker channel="blog" value={style} onChange={setStyle}/>
+              <Button onClick={() => draft.mutate({...version,style})} disabled={draft.isPending || inProgress(article.run) ||
                 article.brief.suitability !== 'professional' || !!article.brief.overlap_id || article.brief.founder_inputs.length > 0}>Request draft</Button>
               <Button variant="outlined" disabled={inProgress(article.run)} onClick={() => setPanel('brief')}>Edit brief</Button>
             </>}

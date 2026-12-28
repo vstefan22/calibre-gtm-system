@@ -8,7 +8,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from .chatgpt import PROVIDER, selected_provider
-from .models import Batch, Brief, Feedback, Material, Post, Run, RunStep, Slot, Voice
+from .models import Batch, Brief, Feedback, Material, Post, Run, RunStep, Voice
 from .providers import Draft, Idea, MinerInput, Mining, ProviderBlocked, ProviderUnavailable, WriterInput, provider_for
 from .quote_cards.hooks import hook
 from .quote_cards.services import enqueue, process_pending
@@ -19,22 +19,48 @@ from .services import (
 
 MAX_BRIEFS = 9
 MAX_ATTEMPTS = 3
+ACTIVE_STATUSES = ("queued", "waiting", "retry", "running")
 STAGES = ("mine", "write", "review", "assemble")
 RETRY_DELAY = timedelta(minutes=5)
 LIVE_LEASE = timedelta(minutes=5)
 
 
 @transaction.atomic
-def queue_week(owner, monday, *, voice_id=None, manual=False):
+def stop_week(owner, monday):
+    batch = get_object_or_404(Batch.objects.select_for_update(), owner=owner, monday=monday)
+    run = get_object_or_404(Run, batch=batch)
+    if batch.released_at or run.status not in ACTIVE_STATUSES:
+        return
+    # Keep attempt numbers monotonic so a late result cannot finish a resumed step.
+    run.steps.filter(status__in=["running", "failed"]).update(status="pending", error="")
+    run.status, run.error = "stopped", ""
+    run.save(update_fields=["status", "error", "updated_at"])
+
+
+def writing_setup(owner, voice, style):
+    from gtm.styles import catalog
+    styles = catalog(owner, "linkedin", style, voice.pk)
+    if not styles:
+        raise ValidationError("Enable a verified writing style in Voices before generating a week.")
+    version = latest_voice(voice)
+    if sum(map(len, version.samples)) > 24000:
+        raise ValidationError("Keep approved voice samples within 24,000 characters.")
+    return version, styles
+
+
+@transaction.atomic
+def queue_week(owner, monday, *, voice_id=None, manual=False, style=""):
     default = default_voice(owner)
     voice = get_object_or_404(Voice, owner=owner, pk=voice_id) if voice_id else default
     batch = open_week(owner, monday)
     batch = Batch.objects.select_for_update().get(pk=batch.pk)
     run = Run.objects.filter(batch=batch).first()
     if run:
-        if manual and run.status in {"queued", "waiting", "retry", "failed"}:
+        if manual and run.status in {"queued", "waiting", "retry", "failed", "stopped"}:
+            if not run.inputs.get("styles") and not run.steps.filter(stage="write", status="done").exists():
+                run.voice, run.inputs["styles"] = writing_setup(owner, run.voice.voice, style)
             run.manual = True
-            if run.status in {"retry", "failed"}:
+            if run.status in {"retry", "failed", "stopped"}:
                 step = run.steps.filter(status="failed").order_by("-attempted_at").first()
                 if step:
                     step.status = "pending"
@@ -42,10 +68,11 @@ def queue_week(owner, monday, *, voice_id=None, manual=False):
                 run.status, run.error = "queued", ""
                 if not run.steps.filter(status="done").exists():
                     run.provider = selected_provider(owner)
-            run.save(update_fields=["manual", "status", "error", "provider", "updated_at"])
+            run.save(update_fields=["manual", "status", "error", "provider", "updated_at", "voice", "inputs"])
         return run
     if batch.released_at:
         raise ValidationError("This week has already been released.")
+    version, styles = writing_setup(owner, voice, style)
     directions = list(Feedback.objects.filter(
         actor=owner, kind="topic", decision="confirmed", batch__owner=owner, batch__monday__lte=monday,
     ).order_by("-created_at").values("id", "text")[:20])
@@ -58,8 +85,8 @@ def queue_week(owner, monday, *, voice_id=None, manual=False):
         status__in=["selected", "rejected"],
     ).values_list("angle", flat=True))
     return Run.objects.create(
-        batch=batch, voice=latest_voice(voice), provider=selected_provider(owner), manual=manual,
-        inputs={"materials": list(map(str, materials)), "prior_angles": prior,
+        batch=batch, voice=version, provider=selected_provider(owner), manual=manual,
+        inputs={"styles": styles, "materials": list(map(str, materials)), "prior_angles": prior,
                 "directions": [{"id": str(row["id"]), "text": row["text"]} for row in directions],
                 "examples": examples, "slots": {str(slot.pk): slot.version for slot in batch.slots.all()}},
     )
@@ -107,13 +134,21 @@ def mine(run, step, result=None):
         step.output["usage"] = result.usage
 
 
-def writer_input(run, brief):
+def writer_input(run, brief, item=""):
+    from gtm.styles import choose
+    if not run.inputs.get("styles"):
+        raise ValidationError("This legacy run has no saved style. Start a new week.")
+    style = choose(run.inputs["styles"], " ".join([brief.angle, brief.takeaway, *brief.tags]))
+    correction = None
+    if ":" in item:
+        prior = brief.post.revisions.get(number=int(item.split(":")[1]))
+        correction = {"copy": prior.copy, "feedback": prior.review.rationale}
     materials = tuple(map(evidence_for, material_rows(run.batch.owner, brief.source_ids)))
     idea = Idea(brief.angle, brief.reader, brief.takeaway, tuple(brief.tags), brief.proposed_format,
                 tuple(brief.source_ids), tuple(brief.gaps), brief.date_sensitive, brief.evergreen)
     return WriterInput(
         idea, run.batch.owner.get_username(), tuple(run.voice.samples), tuple(run.voice.preferences),
-        tuple(run.inputs["examples"]), materials,
+        tuple(run.inputs["examples"]), materials, style, correction,
     )
 
 
@@ -122,14 +157,14 @@ def alternate_needs_samples(run):
 
 
 def write(run, step, draft=None):
-    brief = Brief.objects.get(batch=run.batch, pk=step.item)
+    brief = Brief.objects.get(batch=run.batch, pk=step.item.split(":")[0])
     if alternate_needs_samples(run):
         brief.gaps = [*brief.gaps, "Add approved samples for the alternate voice."]
         brief.status = "rejected"
         brief.save(update_fields=["gaps", "status"])
         step.output = {"blocked": brief.gaps}
         return
-    context = writer_input(run, brief)
+    context = writer_input(run, brief, step.item)
     if draft is None:
         draft = provider_for(run.provider, run.batch.owner).draft(context)
     if not isinstance(draft, Draft) or not draft.copy.strip() or len(draft.copy) > 3000 or draft.format not in FORMATS:
@@ -140,19 +175,25 @@ def write(run, step, draft=None):
     target = run.batch.monday + timedelta(days=brief.position) if brief.position is not None else None
     revision = append_revision(post, run.voice, draft.copy, draft.format, brief.source_ids, draft.asset_ids,
                                target=target, claims=draft.claim_candidates, date_sensitive=brief.date_sensitive,
-                               quote_hook=hook(draft.quote_hook))
+                               quote_hook=hook(draft.quote_hook), style=context.style)
+    if ":" in step.item:
+        RunStep.objects.get_or_create(run=run, stage="review", item=step.item)
     step.output = {"revision": str(revision.pk)}
     if draft.usage:
         step.output["usage"] = draft.usage
 
 
 def review_revision(run, item):
-    brief = Brief.objects.get(batch=run.batch, pk=item)
-    return brief.post.revisions.order_by("number").first()
+    brief = Brief.objects.get(batch=run.batch, pk=item.split(":")[0])
+    return brief.post.revisions.get(number=int(item.split(":")[1])+1 if ":" in item else 1)
 
 
 def review(run, step, result=None):
     verdict = decide(review_revision(run, step.item), run.provider, result)
+    if (getattr(result, "style_feedback", "") and verdict.decision == "changes_requested"
+            and verdict.revision.number <= 2 and not verdict.claims.filter(finding="unsupported").exists()):
+        RunStep.objects.create(run=run, stage="write", item=f"{step.item.split(':')[0]}:{verdict.revision.number}")
+        run.stage = "write"
     step.output = {"review": str(verdict.pk), "decision": verdict.decision}
     if usage := getattr(verdict, "provider_usage", None):
         step.output["usage"] = usage
@@ -166,7 +207,7 @@ def mined_briefs(run):
 def assemble(run, step, at):
     batch = run.batch
     briefs = list(mined_briefs(run).filter(post__isnull=False).order_by("created_at", "pk").prefetch_related("post__revisions"))
-    options = [(brief, min(brief.post.revisions.all(), key=lambda revision: revision.number)) for brief in briefs]
+    options = [(brief, max((r for r in brief.post.revisions.all() if r.creator_id is None), key=lambda revision: revision.number)) for brief in briefs]
     selected = list(batch.slots.select_for_update(of=("self",)).select_related("revision__post__brief").order_by("day"))
     used_tags = {tag for slot in selected if slot.revision for tag in slot.revision.post.brief.tags}
     used_angles = {slot.revision.post.brief.angle.casefold() for slot in selected if slot.revision}
@@ -215,7 +256,8 @@ def stage_items(run):
     ids = mined_briefs(run).order_by("created_at", "pk")
     if run.stage == "review":
         ids = ids.filter(post__isnull=False)
-    return [str(pk) for pk in ids.values_list("pk", flat=True)]
+    extra = run.steps.filter(stage=run.stage, item__contains=":").values_list("item", flat=True)
+    return [str(pk) for pk in ids.values_list("pk", flat=True)] + list(extra)
 
 
 def advance(batch_id, at):
@@ -239,7 +281,7 @@ def claim_step(batch_id, at):
     if not batch or batch.released_at:
         return False
     run = Run.objects.select_for_update(of=("self",)).select_related("voice__voice", "batch__owner").get(batch=batch)
-    if run.status not in {"queued", "waiting", "retry", "running"}:
+    if run.status not in ACTIVE_STATUSES:
         return False
     local = (timezone.now() if run.provider == PROVIDER else at).astimezone(AMSTERDAM).date()
     if not run.manual and run.stage in {"review", "assemble"} and local < batch.monday - timedelta(days=3):
@@ -285,7 +327,7 @@ def live_result(run, step):
     if step.stage == "write":
         if alternate_needs_samples(run):
             return None
-        return provider.draft(writer_input(run, Brief.objects.get(batch=run.batch, pk=step.item)))
+        return provider.draft(writer_input(run, Brief.objects.get(batch=run.batch, pk=step.item.split(":")[0]), step.item))
     return provider.review(reviewer_input(review_revision(run, step.item)))
 
 
@@ -316,7 +358,7 @@ def finish_step(batch_id, claimed, at, outcome, error):
         if run.status == "running":
             run.status = "queued"
     step.save(update_fields=["status", "output", "error", "finished_at"])
-    run.save(update_fields=["status", "error", "updated_at"])
+    run.save(update_fields=["stage", "status", "error", "updated_at"])
     return run.status not in {"retry", "failed", "complete", "partial"}
 
 
@@ -330,11 +372,14 @@ def drain(at, max_steps=30, *, live=False):
             continue
         monday = real_monday if live else preview_monday
         if not Run.objects.filter(batch__owner=voice.owner, batch__monday=monday).exists():
-            queue_week(voice.owner, monday)
+            try:
+                queue_week(voice.owner, monday)
+            except ValidationError:
+                continue
             queued += 1
             if queued >= 10:
                 break
-    active = Run.objects.filter(status__in=["queued", "running", "waiting", "retry"])
+    active = Run.objects.filter(status__in=ACTIVE_STATUSES)
     active = active.filter(provider=PROVIDER) if live else active.exclude(provider=PROVIDER)
     batches = active.order_by("updated_at").values_list("batch_id", flat=True)[:10]
     remaining = max_steps

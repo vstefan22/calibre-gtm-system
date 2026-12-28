@@ -16,16 +16,6 @@ from .providers import Evidence, Finding, ReviewerInput, Verdict, dated, provide
 
 AMSTERDAM = ZoneInfo("Europe/Amsterdam")
 DEFAULT_CUTOFF = time(9)
-DEFAULT_PREFERENCES = (
-    "Write for one busy practitioner. Make one point in plain language. Vary paragraph length and use white "
-    "space to separate ideas. Choose the approach below that best fits the brief.",
-    "For positioning, open with a buyer's dilemma. Name what they would actually do instead, even if that "
-    "means keeping a spreadsheet. Show the specific circumstance that makes the choice different.",
-    "For an evidence-led opinion, question a familiar assumption. Show one telling observation from cleared "
-    "material, explain your reasoning and say what the evidence leaves open.",
-    "For a how-to, lead with a concrete snag. Give a compact sequence of actions and one example the reader "
-    "can adapt. Finish with a useful test they can run today. Skip requests for likes or comments.",
-)
 FORMATS = ("text", "image", "document")
 
 
@@ -59,7 +49,7 @@ def default_voice(owner):
     voice = Voice.objects.filter(owner=owner, default=True).first()
     if voice is None:
         voice = Voice.objects.create(owner=owner, label="Stefan", default=True)
-        VoiceVersion.objects.create(voice=voice, number=1, preferences=list(DEFAULT_PREFERENCES))
+        VoiceVersion.objects.create(voice=voice, number=1)
     return voice
 
 
@@ -118,9 +108,10 @@ def has_required_asset(format, assets):
     return any(Path(asset.file.name).suffix.lower() in extensions for asset in assets)
 
 
-def append_revision(post, voice, copy, format, sources, assets, actor=None, target=None, claims=(), date_sensitive=False, quote_hook=""):
+def append_revision(post, voice, copy, format, sources, assets, actor=None, target=None, claims=(), date_sensitive=False, quote_hook="", style=None):
     previous = post.revisions.order_by("-number").first()
     return Revision.objects.create(
+        style=style if style is not None else previous.style if previous else {},
         post=post, previous=previous, number=previous.number + 1 if previous else 1, voice=voice, creator=actor,
         copy=copy, quote_hook=quote_hook, format=format, source_ids=list(sources), asset_ids=list(assets),
         claim_candidates=list(claims), date_sensitive=date_sensitive or dated(copy), target_date=target,
@@ -133,7 +124,7 @@ def reviewer_input(revision):
         revision.copy, revision.format, revision.target_date, revision.date_sensitive,
         tuple(map(evidence_for, material_rows(owner, revision.source_ids))),
         tuple(map(evidence_for, material_rows(owner, revision.asset_ids))),
-        tuple(revision.claim_candidates),
+        tuple(revision.claim_candidates), revision.style, tuple(revision.voice.preferences), tuple(revision.voice.samples),
     )
 
 
@@ -170,6 +161,8 @@ def decide(revision, provider_name, verdict=None):
         decision, rationale = "blocked", "Attach a cleared image or PDF that matches this format."
     elif any(item.finding == "unsupported" for item in findings) and decision == "ready":
         decision, rationale = "changes_requested", "Resolve the unsupported claims before release."
+    if verdict.style_feedback and decision != "blocked":
+        decision, rationale = "changes_requested", rationale + "\n" + verdict.style_feedback
     review = Review.objects.create(revision=revision, decision=decision, rationale=rationale, provider=provider_name)
     Claim.objects.bulk_create([
         Claim(review=review, text=item.text, start=item.start, end=item.end, kind=item.kind, source_id=item.source,

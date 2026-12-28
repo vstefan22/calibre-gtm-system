@@ -46,6 +46,8 @@ class ChatGPTConnectionTests(TestCase):
         self.addCleanup(storage.cleanup)
         self.enterContext(self.settings(CHATGPT_EDITORIAL_STORAGE=storage.name))
         self.owner = get_user_model().objects.create_user("connection-operator")
+        from gtm.styles import install
+        install(self.owner, "linkedin")
         self.client = APIClient(HTTP_HOST="127.0.0.1:8000")
         self.client.force_login(self.owner)
 
@@ -151,7 +153,7 @@ class ChatGPTConnectionTests(TestCase):
                       evergreen=True) for index in range(7)]
         copy = "Write down the trade-off while everyone remembers why it matters."
         writer = dict(copy=copy, format="text", asset_ids=[], claim_candidates=[])
-        review = dict(decision="ready", rationale="Specific guidance with no material claims.", checks=[])
+        review = dict(style_feedback="", decision="ready", rationale="Specific guidance with no material claims.", checks=[])
         calls = []
 
         def responses(url, **kwargs):
@@ -191,6 +193,9 @@ class ChatGPTConnectionTests(TestCase):
         self.assertEqual(Review.objects.filter(provider=chatgpt.PROVIDER).count(), 7)
         self.assertEqual(len([body for body in calls if "tools" in body]), 1)
         self.assertEqual(len(calls), 16)
+        contexts = [json.loads(body["input"][0]["content"]) for body in calls[2:]]
+        self.assertCountEqual([c["style"] for c in contexts[:7]], [c["style"] for c in contexts[7:]])
+        self.assertTrue(all(c["style"]["instructions"] for c in contexts))
         self.assertEqual(run.steps.get(item="public-research").output["citations"][0]["status"], "suggested")
 
 
@@ -207,7 +212,7 @@ class ChatGPTContractTests(SimpleTestCase):
     def test_missing_first_person_claim_remains_blocked(self):
         provider = ChatGPTEditorialProvider(None)
         with patch.object(provider, "request", return_value=(
-            '{"decision":"ready","rationale":"Seems ready.","checks":[]}', {}, (),
+            '{"style_feedback":"","decision":"ready","rationale":"Seems ready.","checks":[]}', {}, (),
         )):
             verdict = provider.review(ReviewerInput("Last year I built a product used by every hospital.", "text",
                                                    None, False, (), ()))

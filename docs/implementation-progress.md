@@ -897,3 +897,42 @@ Checks passed with 96 PostgreSQL SaaS tests, eight frontend tests, frontend buil
 - Inspected six synthetic reference renders at mobile width. Local measurements over 30 renderer calls gave a median of 77 ms and a 95th percentile of 258 ms. The first seven renders took 459 ms combined. An authenticated loopback preview with seven ready synthetic slots generated a card in 288 ms, applied it, reviewed it and approved it. The preview, download and applied asset bytes matched.
 - All 12 Vitest tests, lint, type checking and the production build passed. The frontend tests cover rendered profile and preview controls, restoration, stale data and word counts. The browser access host was unavailable and the Safari fallback expired. The next check is to open a synthetic week in a connected browser, verify the dialog at mobile and desktop widths, use keyboard navigation and download the exact PNG. No live outbound, publishing, deployment or merge occurred.
 - All 231 Django tests passed on a fresh isolated PostgreSQL database, including reference-image comparisons, worker recovery, two concurrent requests for one render, owner isolation, approval reset and scheduled replacement. A prior repeat with `--keepdb` lacked the five seeded CRM offers. Use a fresh migrated database for the full suite so seed-dependent tests see the initial catalog.
+
+### LinkedIn weekly generation controls (28 December 2026)
+
+- Stopped the queued January 4 run in preview PostgreSQL before its first step. Weekly review now offers Stop generation while queued, running, waiting or retrying. Run now resumes unfinished work through the existing editorial worker. A stopped week stays stopped across worker scans.
+- The batch lock serializes stops with step completion. An in-flight provider request may finish externally. Its result is discarded, including after a restart, using the step status and increasing attempt number. No migration is required for stopping.
+- All 30 LinkedIn Django tests passed on isolated PostgreSQL. All 10 LinkedIn frontend tests, type checking and the frontend build passed. Next check on an offline fixture week with the worker running is to stop during writing, refresh and resume from the first unfinished draft.
+
+## 28 December 2026 · Writing libraries
+
+Applied linkedin.0003_revision_style_writingstyle to preview PostgreSQL and ran
+`./.venv/bin/python manage.py install_styles admin`. Verified three enabled
+profiles per channel and both admin voice versions advancing to v2 with the
+old guidance removed. The original versions remain intact. The stopped
+January 4 week had no steps and stays stopped. A manual resume will capture
+the current library before writing.
+
+LinkedIn Materials links the supplied feeds and five indexed public posts
+per author. Blog Materials links the four articles, with both Joel Spolsky
+pieces under one style. Analysis and optional approved samples live separately
+from evidence. Reference refresh is a manual review. Profile edits create
+owner-scoped versions. Topic matching selects one eligible profile per brief,
+with a deterministic tie break and an optional week or article override.
+The writer and reviewer share frozen style inputs. Up to two additional
+writing and checking passes can address style findings. Each connected pass
+uses provider quota.
+
+Passed 49 Django tests for Blog and LinkedIn on PostgreSQL, 20 frontend
+tests, type checking, production build, ESLint, targeted Ruff, migration
+drift and whitespace checks. Verified mocked writer and reviewer payloads,
+disabled styles, history, repeated imports, stopped-run compatibility and
+correction limits. No publishing, outbound, deployment or merge.
+
+Live tone acceptance remains open. The local admin uses the LinkedIn fixture
+and Blog subscription usage is disabled. After authorization, compare three
+unpublished versions of one synthetic brief per channel using each style
+override. Check openings, reasoning, specificity, endings, originality and
+author identity against the saved style snapshot. Inspect layout in-browser
+and verify manual reference refresh and history. Scripted fixtures cannot
+establish writing quality.
