@@ -37,7 +37,7 @@ export function Evidence({company,deal,initial='signature',reference,config}:{co
         return
       }
       const data=JSON.parse(value('data')||'{}')
-      for (const k of ['parent','prepaid','type','action','owner','result','outcome','reason','offer_ref','person','channel','message','sequence','destination']) if(value(k)) data[k]=value(k)
+      for (const k of ['parent','prepaid','type','action','owner','result','outcome','reason','offer_ref','person','channel','message','sequence','destination','mailbox','domain','receiving_provider']) if(value(k)) data[k]=value(k)
       for(const k of ['spend','recurring','fee','extras','months','hours','rate','remaining_days','value']) if(value(k)) data[k]=Number(value(k))
       for(const k of ['binding','verified','human','complete']) if(value(k)) data[k]=true
       if(value('planned_end'))data.planned_end=new Date(value('planned_end')).toISOString()
@@ -104,6 +104,11 @@ export function Evidence({company,deal,initial='signature',reference,config}:{co
         <TextField name="sequence" label="Sequence or campaign ID"/>
         {kind==='booked'&&<TextField name="message" label="Originating message reference"/>}
         {['message','linkedin_start'].includes(kind)&&<TextField type="datetime-local" name="planned_end" label="Originally planned final step" slotProps={{inputLabel:{shrink:true}}}/>}
+      </>}
+      {kind==='message'&&<>
+        <TextField name="mailbox" label="Sending mailbox"/>
+        <TextField name="domain" label="Sending domain"/>
+        <TextField name="receiving_provider" label="Receiving provider if verified"/>
       </>}
       {kind==='gmail'&&<TextField required name="rate" label="Reported Gmail spam percentage"/>}
       {kind==='cost'&&<TextField name="hours" label="Selling hours"/>}

@@ -66,3 +66,17 @@ Set first-paid-client probabilities explicitly under Planning. The form accepts 
 The original register version is 2026-12-28.1. R5 uses elapsed minutes. R5S retains staffed minutes. R7 uses the supplied 1% and 3% boundaries at 100 due units. New P and B measurements are descriptive. Earlier windows do not inherit longer-window targets. Basis codes identify the guide's inputs. C denotes a Calibre assumption, M the Gmail provider signal, and B/G/L/O/W/P source observations from Belkins, Gong, LinkedIn research, Operatix, Ebsta and Proposify. Thresholds are operating choices unless expressly identified as provider limits.
 
 An observed grade and the evidence supporting it are separate fields. A supported band requires its interval to lie inside the band. Breakdowns are exploratory. Unknown source coverage, unresolved identity and unavailable financial assumptions need investigation before using a rate for a decision.
+
+## Evidence review and troubleshooting
+
+Under **Acquisition**, use the random screening audit to recheck up to 30 previously unsampled approvals and 50 rejections. The sampling unit is a screening decision. A company may have multiple historical decisions. Check the original rule and independently establish eligibility. Record the evidence, then select Eligible or Ineligible. Review next leaves the case pending. Sampling and reviewing never rescreens, enrolls or releases a prospect.
+
+Use the mailbox, sending domain and receiving provider breakdowns to investigate submission failures. Supply mailbox, domain and receiving_provider on message records when verified. Match subsequent observations by company and message reference. Counts represent distinct submitted messages exhibiting a state. Deferral and later acceptance overlap. Unknown transport means no matched transport observation. A seed observation describes only that controlled recipient. Record a disconnected route as an incident and use the same reference on recovery. The worker waits for two clear evaluations at different times before closing route alerts.
+
+The offer close cohort begins at the first paid terms for each eligible buying unit. A matching signature on subsequent revised terms can convert that original cohort. The deadline stays anchored at the first terms. P5 shows timely payment and a separate count including late settlement of first installments. Recurring records represent positive monthly movements with direction determined by type. Expansion bookings are included in total bookings. Monthly recurring run rate and signed fees should never be added together.
+
+Experiment detail presents descriptive arm intervals. The review gate requires a closed enrollment period, complete follow-up and at least ten successes and misses per arm before suggesting replication. These checks do not establish adequate power or statistical significance. No automatic winner is declared. Compare one prespecified endpoint and treat extra breakdowns as exploratory.
+
+## Preview validation still required
+
+Reconcile source totals, individual company histories, scheduled steps and ledger allocations against a representative authorized export before relying on results. Test on desktop and mobile with the measurement worker running. Check missing feeds, response deadlines, revision replay and batch imports. Historical operational records with date-only timestamps cannot prove one-hour response performance. Report queries reconstruct history in memory. Benchmark representative volumes before enabling scheduled provider imports.

@@ -74,7 +74,7 @@ type Details = Site & {
     created_at: string
     status: string
     reason: string
-    evidence: { markers?: string[]; result?: { checks: Record<string, { label: string; status: string }> } }
+    evidence: { assessment?: string; markers?: string[]; result?: { checks: Record<string, { label: string; status: string }> } }
   }[]
   assessments: {
     id: string
@@ -108,7 +108,7 @@ function useRead<T>(url: string) {
 export function Progress({ data }: { data: Dashboard }) {
   const { counts, rows, options } = data
   const total = Object.values(counts).reduce((sum, n) => sum + n, 0)
-  const pending = ['imported', 'screening', 'retry', 'refresh', 'budget'].reduce(
+  const pending = ['imported', 'screening', 'retry', 'refresh', 'budget', 'cancelled'].reduce(
     (n, k) => n + (counts[k] || 0),
     0,
   )
@@ -295,7 +295,8 @@ function Evidence({ id, send, date }: { id: string; send: Send; date: string }) 
   const { data: c, error } = useRead<Details>('candidates/' + id + '/')
   const [action, setAction] = useState('rescreen')
   if (!c) return <p>{error ? 'Could not load evidence.' : 'Loading evidence…'}</p>
-  const decision = c.decisions.find((d) => d.evidence.result)
+  const decision = c.status === 'released' ? c.decisions[1] : c.decisions[0]
+  const currentAssessment = c.assessments.find((a) => a.id === decision?.evidence.assessment)
   return (
     <>
       <h2>{c.name || c.url}</h2>
@@ -308,6 +309,9 @@ function Evidence({ id, send, date }: { id: string; send: Send; date: string }) 
         </a>
       </p>
       {c.company && <Link to={'/companies/' + c.company + '/'}>Open company</Link>}
+      {decision?.evidence.markers && (
+        <p><strong>Generator</strong> · {decision.evidence.markers.join(' · ') || 'No explicit marker'}</p>
+      )}
       {decision?.evidence.result && (
         <>
           <h3>Qualification checks</h3>
@@ -318,7 +322,7 @@ function Evidence({ id, send, date }: { id: string; send: Send; date: string }) 
           ))}
         </>
       )}
-      {c.assessments.slice(0, 1).map((a) => (
+      {(currentAssessment ? [currentAssessment] : []).map((a) => (
         <div key={a.id}>
           <h3>AI assessment · {a.model}</h3>
           <p>{a.result.reason}</p>
@@ -605,7 +609,9 @@ export default function Drupal() {
                     <td>
                       <a href={api + 'export/?errors=' + b.id}>Row report</a> ·{' '}
                       {b.cancelled ? (
-                        'Cancelled'
+                        <button onClick={() => void send('controls/', { action: 'restart', batch: b.id })}>
+                          Restart cancelled import
+                        </button>
                       ) : (
                         <button
                           onClick={() => {

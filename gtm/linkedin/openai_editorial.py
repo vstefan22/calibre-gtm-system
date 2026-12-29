@@ -100,10 +100,99 @@ Check the angle and writing as a practitioner. A useful opinion-only draft can p
 and an explicit rationale that there are no material factual claims."""
 
 
-def parse_stream(response):
+def merge_search_event(calls, key, item):
+    previous = calls.get(key, {})
+    merged = {**previous, **item}
+    statuses = {previous.get("status"), item.get("status")}
+    if "failed" in statuses:
+        merged["status"] = "failed"
+    elif "completed" in statuses:
+        merged["status"] = "completed"
+    action = previous.get("action") or {}
+    update = item.get("action") or {}
+    merged["action"] = {**action, **update}
+    if action.get("sources") and not update.get("sources"):
+        merged["action"]["sources"] = action["sources"]
+    calls[key] = merged
+
+
+def research_result(result, events):
+    """Restore omitted search items only after the full response succeeds."""
+    calls = {}
+    messages = {}
+    annotations = {}
+    for event in events:
+        event_type = event["type"]
+        index = event.get("output_index")
+        if event_type in {"response.output_item.added", "response.output_item.done"}:
+            item = event["item"]
+            if item.get("type") == "web_search_call":
+                merge_search_event(calls, item.get("id") or index, item)
+            elif event_type == "response.output_item.done" and item.get("type") == "message":
+                messages[item.get("id") or index] = item
+        elif event_type == "response.web_search_call.completed":
+            merge_search_event(calls, event.get("item_id") or index,
+                               {"type": "web_search_call", "status": "completed"})
+        elif event_type == "response.output_text.annotation.added":
+            key = (event.get("item_id") or index, event.get("content_index", 0))
+            annotations.setdefault(key, []).append(event["annotation"])
+    output = []
+    for position, item in enumerate(result.get("output") or []):
+        key = item.get("id") or position
+        if item.get("type") == "web_search_call":
+            merge_search_event(calls, key, item)
+        elif item.get("type") == "message":
+            prior = messages.get(key, {})
+            if item.get("content"):
+                for offset, part in enumerate(item["content"]):
+                    previous = prior.get("content") or []
+                    if offset < len(previous) and not part.get("annotations"):
+                        part["annotations"] = previous[offset].get("annotations") or []
+                messages[key] = item
+            elif not prior:
+                messages[key] = item
+        else:
+            output.append(item)
+    for key, message in messages.items():
+        for offset, part in enumerate(message.get("content") or []):
+            if not part.get("annotations") and (key, offset) in annotations:
+                part["annotations"] = annotations[key, offset]
+    result["output"] = [*output, *calls.values(), *messages.values()]
+    return result
+
+
+def stream_failure(event, operation):
+    response = event.get("response") or {}
+    error = event.get("error") or response.get("error") or {}
+    code = error.get("code") or event.get("code") or error.get("type")
+    reason = (response.get("incomplete_details") or {}).get("reason")
+    # Provider messages and arbitrary codes can echo private editorial inputs.
+    if code in {
+        "subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable",
+        "rate_limit_exceeded", "insufficient_quota", "usage_limit_reached",
+    }:
+        return ProviderBlocked("ChatGPT usage is limited. Check ChatGPT Usage and retry when capacity is available.")
+    hints = {
+        "invalid_request_error": "Check the request format and model settings.",
+        "unsupported_parameter": "Check the request options supported by this model.",
+        "unsupported_value": "Check the selected model and request options.",
+        "context_length_exceeded": "Reduce the editorial input size before retrying.",
+        "max_output_tokens": "The response reached its output limit. Request a shorter result.",
+        "content_filter": "Review the editorial inputs before retrying.",
+        "model_not_found": "Check model access before retrying.",
+    }
+    for detail in (reason, code, error.get("type")):
+        if isinstance(detail, str) and detail in hints:
+            return ProviderBlocked(f"OpenAI stopped {operation} ({detail}). {hints[detail]}")
+    detail = code if code in ("server_error", "timeout", "internal_error") else event["type"]
+    return ProviderUnavailable(f"OpenAI stopped {operation} ({detail}). Retry the run.")
+
+
+def parse_stream(response, *, capture_search=False, operation="the editorial request"):
     deadline = monotonic() + 85
     data = []
     size = 0
+    events = []
     for line in response:
         size += len(line)
         if size > 1_500_000 or monotonic() > deadline:
@@ -119,14 +208,15 @@ def parse_stream(response):
         event = json.loads(event_data)
         event_type = event.get("type")
         if event_type == "response.completed":
-            return event["response"]
+            result = event["response"]
+            return research_result(result, events) if capture_search else result
+        if capture_search and event_type in {
+            "response.output_item.added", "response.output_item.done",
+            "response.web_search_call.completed", "response.output_text.annotation.added",
+        }:
+            events.append(event)
         if event_type in {"error", "response.failed", "response.incomplete"}:
-            error = event.get("error") or event.get("response", {}).get("error") or {}
-            if error.get("code", event.get("code")) in {
-                "subscription_sharing_usage_limit_exceeded", "subscription_sharing_usage_unavailable", "rate_limit_exceeded", "insufficient_quota", "usage_limit_reached",
-            }:
-                raise ProviderBlocked("ChatGPT usage is limited. Check ChatGPT Usage and retry when capacity is available.")
-            raise ProviderUnavailable("OpenAI did not complete the editorial response. Retry the run.")
+            raise stream_failure(event, operation)
     raise ProviderUnavailable("The OpenAI editorial stream ended before completion.")
 
 
@@ -205,14 +295,23 @@ class ChatGPTEditorialProvider:
         if search:
             body.update(tools=[{"type": "web_search"}], tool_choice="required",
                         include=["web_search_call.action.sources"])
-        else:
-            body["text"] = {"format": {"type": "json_object"}}
+        # Use the same plain text transport as research. BASE requests JSON
+        # and decode_output validates each contract before persisting any work.
+        operation = "public research" if search else {
+            "mine": "weekly brief generation", "write": "post writing", "review": "post review",
+        }.get(stage, stage)
         try:
             with request_openai(API + "/responses", data=body, token=token, stream=True) as response:
-                result = parse_stream(response)
+                result = parse_stream(response, capture_search=search, operation=f"{operation} on {model}")
             raw, citations, searched = result_content(result)
             if search and not searched:
-                raise ProviderBlocked("OpenAI reported no completed web search. Check web search access and retry.")
+                calls = [item for item in result["output"] if item.get("type") == "web_search_call"]
+                failed = sum(item.get("status") == "failed" for item in calls)
+                raise ProviderBlocked(
+                    f"OpenAI returned no completed web search for {model}. "
+                    f"Search calls: {len(calls)}, failed: {failed}, HTTPS references: {len(citations)}. "
+                    "Check the research model’s web search availability before retrying."
+                )
             if not raw:
                 raise ProviderBlocked(f"OpenAI returned no text for the {stage} stage. Retry the run.")
             if search and not citations:

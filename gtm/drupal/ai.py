@@ -11,7 +11,7 @@ from gtm.intake import digest
 from gtm.linkedin.chatgpt import API, request_json
 from gtm.linkedin.providers import ProviderBlocked, ProviderUnavailable
 
-from .models import Assessment, Config, Usage
+from .models import Assessment, Candidate, Config, Usage
 from .sites import Stop
 
 CET = timezone(timedelta(hours=1))
@@ -119,7 +119,7 @@ def spent(query):
 def rates(model):
     values = settings.DRUPAL_MODELS.get(model)
     if (
-        not values
+        not isinstance(values, (tuple, list))
         or len(values) != 2
         or not all(
             isinstance(x, (int, float)) and math.isfinite(x) and x > 0 for x in values
@@ -141,9 +141,9 @@ def reserve(c, key, model, at):
         cfg.paused
         or cfg.model != model
         or not settings.DRUPAL_KEY
-        or not type(c)
-        .objects.filter(pk=c.pk, lease=c.lease, batch__cancelled=False)
-        .exists()
+        or not Candidate.objects.filter(
+            pk=c.pk, lease=c.lease, batch__cancelled=False
+        ).exists()
     ):
         raise Stop("Check provider settings", "budget")
     day = at.astimezone(CET).date()
@@ -196,6 +196,8 @@ def assess(c, cfg, pages, at):
             usage.inputs = int(response["usage"]["input_tokens"])
             usage.outputs = int(response["usage"]["output_tokens"])
         except ProviderBlocked:
+            # Stop requesting assessments after an account or quota refusal.
+            Config.objects.filter(pk=cfg.mode).update(paused=True)
             usage.state = "declined"
             usage.micros = 0
             usage.save()

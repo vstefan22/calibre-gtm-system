@@ -7,7 +7,7 @@ import { QueryStatus, RecordDrawer, WriteMessage } from './ui'
 import { Evidence } from './Evidence'
 
 type Event={id:string;kind:string;company:string;reference:string;at:string;evidence:string}
-type Issue={id:string;severity:string;title:string;company:string;state:string;actual:string;owner:string;threshold:string;action:string;due:string;event?:Event;metric?:string;related:Event[];history:{action:string;at:string;actor:string;note:string}[]}
+type Issue={id:string;severity:string;title:string;company:string;state:string;actual:string;owner:string;threshold:string;action:string;due:string;event?:Event;metric?:string;sample?:number;interval?:number[]|null;window?:number|null;related:Event[];history:{action:string;at:string;actor:string;note:string}[]}
 export type Summary={count:number;critical:number;stale:boolean;first:Issue[];last:string|null}
 const link='/crm/intelligence/?view=Issues'
 
@@ -37,6 +37,7 @@ function IssueItem({issue:i}:{issue:Issue}){
   return <details className="ri-item">
     <summary><b className={'ri-'+i.severity}>{i.severity}</b> · {i.title} · {i.company} · {i.state}</summary>
     <p>{i.actual} {i.threshold&&' · Expected '+i.threshold}</p>
+    {i.sample!=null&&<p>{i.sample} eligible observations · {i.window?i.window+' day observation window':'Registry period'} · {i.interval?'95% interval '+i.interval.map(x=>x.toFixed(2)+'%').join(' – '):'Descriptive evidence only'}</p>}
     <p>{i.action}</p>
     <p>{i.owner} · Due {new Date(i.due).toLocaleString()}</p>
     {i.event&&<p>Reference {i.event.reference||i.event.id} · {i.event.evidence}</p>}

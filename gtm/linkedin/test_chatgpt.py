@@ -146,6 +146,43 @@ class ChatGPTConnectionTests(TestCase):
         self.assertIn(b"refresh_token=fixture-oauth-refresh", refresh.call_args.kwargs["data"])
         self.assertEqual(chatgpt.owner_record(self.owner)["refresh_token"], "rotated-refresh")
 
+    def test_research_uses_streamed_search_and_annotation_once(self):
+        self.enable()
+        message = {"id": "msg", "type": "message", "content": [{"type": "output_text", "text": "Theme"}]}
+        events = [
+            {"type": "response.output_item.added", "item": {"id": "ws", "type": "web_search_call",
+                                                             "status": "in_progress"}},
+            {"type": "response.web_search_call.completed", "item_id": "ws", "output_index": 0},
+            {"type": "response.output_text.annotation.added", "item_id": "msg", "content_index": 0,
+             "annotation": {"type": "url_citation", "url": "https://research.example/reference"}},
+            {"type": "response.output_item.done", "item": message},
+            {"type": "response.completed", "response": {"output": [message]}},
+        ]
+        stream = BytesIO(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+        with patch("gtm.linkedin.openai_editorial.request_openai", return_value=stream):
+            research = ChatGPTEditorialProvider(self.owner).discover(next_monday(timezone.now()))
+        self.assertEqual(research["summary"], "Theme")
+        self.assertEqual(research["citations"][0]["origin"], "inline")
+
+    def test_streamed_search_sources_survive_sparse_completion_but_not_failure(self):
+        self.enable()
+        call = {"type": "web_search_call", "id": "ws", "status": "completed",
+                "action": {"sources": [{"url": "https://research.example/reference"}]}}
+        event = {"type": "response.output_item.done", "item": call, "output_index": 0}
+        prefix = b"data: " + json.dumps(event).encode() + b"\n\n"
+        provider = ChatGPTEditorialProvider(self.owner)
+        for status in ("completed", "failed"):
+            final = completed("Theme", search_call={"type": "web_search_call", "id": "ws", "status": status})
+            with patch("gtm.linkedin.openai_editorial.request_openai", return_value=BytesIO(prefix + final.read())):
+                if status == "failed":
+                    with self.assertRaisesRegex(ProviderBlocked, "Search calls: 1, failed: 1"):
+                        provider.discover(next_monday(timezone.now()))
+                else:
+                    research = provider.discover(next_monday(timezone.now()))
+                    self.assertEqual(research["citations"][0]["origin"], "consulted")
+        with self.assertRaises(ProviderUnavailable):
+            parse_stream(BytesIO(prefix), capture_search=True)
+
     def test_research_retries_with_consulted_sources_without_inline_annotations(self):
         self.enable()
         at = timezone.now()
@@ -178,6 +215,23 @@ class ChatGPTConnectionTests(TestCase):
                 with self.assertRaisesRegex(ProviderBlocked, error):
                     provider.discover(next_monday(timezone.now()))
 
+    def test_brief_request_error_keeps_research_and_redacts_provider_message(self):
+        self.enable()
+        at = timezone.now()
+        run = queue_week(self.owner, next_monday(at), manual=True)
+        rejected = {"type": "response.failed", "response": {"error": {
+            "code": "unsupported_parameter", "message": "private input",
+        }}}
+        streams = [completed("A public theme.", public=True), BytesIO(f"data: {json.dumps(rejected)}\n\n".encode())]
+        with patch("gtm.linkedin.openai_editorial.request_openai", side_effect=streams):
+            self.assertTrue(advance(run.batch_id, at))
+            self.assertFalse(advance(run.batch_id, at))
+        run.refresh_from_db()
+        self.assertEqual(run.status, "failed")
+        self.assertIn("weekly brief generation on gpt-6.2-sol (unsupported_parameter)", run.error)
+        self.assertNotIn("private input", run.error)
+        self.assertTrue(run.steps.get(item="public-research", status="done").output["citations"])
+
     def test_three_stages_use_catalog_restore_progress_and_stop_on_quota(self):
         self.enable()
         at = timezone.now()
@@ -200,6 +254,8 @@ class ChatGPTConnectionTests(TestCase):
             if "tools" in body:
                 self.assertEqual(body["model"], "gpt-6.2-sol")
                 return completed("A useful new public theme.", public=True)
+            self.assertNotIn("text", body)
+            self.assertIn("single JSON object", body["instructions"])
             if '"ideas"' in body["instructions"]:
                 return completed(json.dumps({"ideas": ideas}))
             if '"asset_ids"' in body["instructions"]:
@@ -234,6 +290,17 @@ class ChatGPTConnectionTests(TestCase):
 
 
 class ChatGPTContractTests(SimpleTestCase):
+    def test_incomplete_reason_and_transient_failure_are_safe(self):
+        incomplete = {"type": "response.incomplete", "response": {
+            "incomplete_details": {"reason": "max_output_tokens"},
+        }}
+        with self.assertRaisesRegex(ProviderBlocked, "post writing.*max_output_tokens"):
+            parse_stream(BytesIO(f"data: {json.dumps(incomplete)}\n\n".encode()), operation="post writing")
+        with self.assertRaises(ProviderUnavailable) as failure:
+            parse_stream(BytesIO(b'data: {"type":"error","code":"private","message":"secret"}\n\n'))
+        self.assertNotIsInstance(failure.exception, ProviderBlocked)
+        self.assertEqual(str(failure.exception), "OpenAI stopped the editorial request (error). Retry the run.")
+
     def test_errors_and_incomplete_streams_fail_closed(self):
         raw = b'data: {"type":"error","code":"subscription_sharing_usage_limit_exceeded"}\n\n'
         with self.assertRaises(ProviderBlocked):

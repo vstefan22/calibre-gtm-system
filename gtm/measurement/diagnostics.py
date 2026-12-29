@@ -46,22 +46,33 @@ def comparisons(rows, at):
 def diagnostics(h):
     # These counts describe observed evidence only. They never imply inbox placement.
     groups = defaultdict(Counter)
+    outcomes = defaultdict(dict)
+    for kind in (
+        "rejected",
+        "deferred",
+        "accepted",
+        "bounce",
+        "human_reply",
+        "seed_inbox",
+        "seed_spam",
+        "auth_failure",
+    ):
+        for x in h.index[kind]:
+            if x.ref:
+                outcomes[x.unit, x.ref][kind] = x.at
     for e in h.index["message"]:
-        bucket = groups[("Mailbox", e.data.get("mailbox") or "Unknown")]
-        bucket["submitted"] += 1
-        for kind in (
-            "rejected",
-            "deferred",
-            "accepted",
-            "bounce",
-            "human_reply",
-            "seed_inbox",
-            "seed_spam",
-            "auth_failure",
+        result = outcomes[e.unit, e.ref]
+        observed = {kind: 1 for kind, stamp in result.items() if stamp >= e.at}
+        if not {"accepted", "rejected", "bounce", "deferred"} & observed.keys():
+            observed["transport_unknown"] = 1
+        for label, key in (
+            ("Mailbox", "mailbox"),
+            ("Sending domain", "domain"),
+            ("Receiving provider", "receiving_provider"),
         ):
-            bucket[kind] += int(
-                any(x.ref == e.ref and x.at >= e.at for x in h.by[e.unit][kind])
-            )
+            bucket = groups[(label, str(e.data.get(key) or "Unknown"))]
+            bucket["submitted"] += 1
+            bucket.update(observed)
     for e in h.index["dial"]:
         bucket = groups[("Caller", e.data.get("number") or "Unknown")]
         bucket["initiated"] += 1
@@ -76,7 +87,7 @@ def diagnostics(h):
             bucket[key] += int(bool(e.data.get(key)))
         for key in ("value", "ask", "objection", "line_type"):
             if e.data.get(key):
-                bucket[e.data[key]] += 1
+                bucket[f"{key} · {e.data[key]}"] += 1
     return [
         dict(dimension=k, label=v, counts=counts) for (k, v), counts in groups.items()
     ]

@@ -193,7 +193,12 @@ class Intelligence(CRMView):
         funnel = {}
         for k in "identified screened approved contactable ready scheduled attempt message dial reactivation interest booked held buyer_action qualified paid_offer first_paid first_build".split():
             entries = [e for e in h.index[k] if r.match(e)]
-            funnel[k] = dict(units=len({e.unit for e in entries}), events=len(entries))
+            funnel[k] = dict(
+                units=len({e.unit for e in entries if e.unit}),
+                events=len(entries),
+                people=len({e.data["person"] for e in entries if e.data.get("person")}),
+                unidentified=sum(not e.data.get("person") for e in entries),
+            )
         return Response(
             dict(
                 as_of=at,

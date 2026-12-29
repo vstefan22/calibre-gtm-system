@@ -108,6 +108,52 @@ class EvidenceTests(TestCase):
             experiment_review({**arms, "B": dict(row, mature=49)}, AT, END),
         )
 
+    def test_transport_and_revised_offer(self):
+        from .events import Event
+        from .diagnostics import diagnostics
+        from .metrics import Report
+        from .issues import findings
+
+        events = [
+            Event(
+                "message",
+                "u",
+                AT,
+                "m",
+                {"domain": "sender.invalid", "receiving_provider": "fixture"},
+                "m",
+            ),
+            Event("deferred", "u", AT, "d", ref="m"),
+            Event("deferred", "u", AT, "d2", ref="m"),
+            Event("accepted", "u", AT, "a", ref="m"),
+            Event("message", "v", AT, "n", ref="n"),
+            Event("wait", "u", AT, "w", ref="w", due=AT + timedelta(days=2)),
+            Event("buyer_action", "u", AT + timedelta(days=1), "act"),
+            Event("paid_offer", "u", AT, "t", ref="t"),
+            Event("paid_offer", "u", AT + timedelta(days=2), "t2", ref="t2"),
+            Event(
+                "signature",
+                "u",
+                AT + timedelta(days=3),
+                "s",
+                {"offer_ref": "t2", "type": "pilot"},
+                "s",
+            ),
+        ]
+        h = History(END, events)
+        grouped = {
+            (r["dimension"], r["label"]): dict(r["counts"]) for r in diagnostics(h)
+        }
+        self.assertEqual(
+            grouped["Receiving provider", "fixture"],
+            {"submitted": 1, "deferred": 1, "accepted": 1},
+        )
+        self.assertEqual(grouped["Sending domain", "Unknown"]["transport_unknown"], 1)
+        report = Report(h)
+        metric = report.metric("P4")
+        self.assertEqual((metric["top"], metric["bottom"]), (1, 1))
+        self.assertNotIn("wait:w", findings(report))
+
     def test_register(self):
         from .metrics import Report, RULES
         from .stats import wilson, required

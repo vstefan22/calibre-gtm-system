@@ -20,7 +20,7 @@ type Data={as_of:string;issues:Summary;config:Record<string,unknown>;metrics:Met
   responses:{name:string;ref:string;answered:boolean;elapsed:number;staffed:number}[]
   diagnostics:{label:string;dimension:string;counts:Record<string,number>}[]
   plan:{mode:string;day:number;remaining:number;signatures:number;expired:boolean;attempted:number;actual_pace:number|null;first?:Entry;scenarios:Record<string,Scenario>;active:{company:string;name:string;stage:string;age:number;due:string}[];excluded:{name:string;reason:string}[]}
-  funnel:Record<string,{events:number;units:number}>
+  funnel:Record<string,{events:number;units:number;people:number;unidentified:number}>
   finance:{recurring:number|null;expansion:number;first_payment:Entry|null;first_delivery:Entry|null;first_50k:Entry|null;booked:number;collected:number;outstanding:number;annual:number;target:number;refunds:number;cost:number;contribution:number|null;delivery_cost:number;invoiced:number;cancellations:number}}
 const views=['Overview','Issues','Funnel','Acquisition','Opportunities','Financials','Measurement health']
 const pct=(v:number|null)=>v==null?'—':Number(v.toFixed(3))+'%'
@@ -165,7 +165,7 @@ export function Intelligence(){
       {d.gaps.map((x,i)=><p key={i}>{x}</p>)}<History/>
     </>}
     {view==='Acquisition'&&<Audits/>}
-    {view==='Acquisition'&&<details className="ri-item" open><summary>Activity and distinct companies</summary>{Object.entries(d.funnel).map(([k,v])=><div className="ri-line" key={k}><span>{title(k)}</span><span>{v.events} events · {v.units} companies</span></div>)}</details>}
+    {view==='Acquisition'&&<details className="ri-item" open><summary>Activity and distinct companies</summary>{Object.entries(d.funnel).map(([k,v])=><div className="ri-line" key={k}><span>{title(k)}</span><span>{v.events} events · {v.units} companies{k==='attempt'&&<> · {v.people} identified people · {v.unidentified} attempts without person IDs</>}</span></div>)}</details>}
     {view==='Acquisition'&&<>
       <details className="ri-item"><summary>Mailbox and calling evidence</summary>
         {d.diagnostics.map(row=><p key={row.dimension+row.label}><b>{row.dimension} · {row.label}</b><br/>{Object.entries(row.counts).map(([k,v])=>v+' '+title(k)).join(' · ')}</p>)}

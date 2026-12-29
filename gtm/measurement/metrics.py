@@ -201,7 +201,12 @@ class Report:
                     if code == "Q1":
                         return x.data.get("result") == "pass"
                     if code == "P4":
-                        return x.data.get("offer_ref") == e.ref
+                        return any(
+                            terms.ref
+                            and terms.ref == x.data.get("offer_ref")
+                            and e.at <= terms.at <= x.at
+                            for terms in h.by[u]["paid_offer"]
+                        )
                     if code == "F3" and x.data.get("chain"):
                         return x.data["chain"] == e.ref
                     return True

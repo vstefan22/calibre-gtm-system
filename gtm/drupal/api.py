@@ -131,16 +131,21 @@ class Control(WorkspaceAPI):
                 s.candidates().filter(status="budget").update(
                     status="imported", due=None
                 )
-        elif action == "cancel":
+        elif action in ("cancel", "restart"):
             batch = get_object_or_404(
                 batches().select_for_update(),
                 id=serializers.UUIDField().run_validation(request.data.get("batch")),
             )
-            batch.cancelled = True
+            batch.cancelled = action == "cancel"
             batch.save(update_fields=["cancelled"])
-            s.candidates().filter(batch=batch, status__in=s.ACTIVE + ["budget"]).update(
-                status="cancelled", lease=None, reason="Import cancelled"
-            )
+            if batch.cancelled:
+                s.candidates().filter(
+                    batch=batch, status__in=s.ACTIVE + ["budget"]
+                ).update(status="cancelled", lease=None, reason="Import cancelled")
+            else:
+                s.candidates().filter(batch=batch, status="cancelled").update(
+                    status="imported", due=None, reason="Import restarted"
+                )
         else:
             return Response({"detail": "Unknown action"}, status=400)
         cfg.save()

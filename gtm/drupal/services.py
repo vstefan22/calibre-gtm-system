@@ -48,26 +48,28 @@ def domains(c):
     )
 
 
-def existing(c):
+def check_identity(c):
     hosts = domains(c)
     keys = {key for h in hosts for key in (h, "domain:" + h, "www." + h, h + ".")}
     if c.identity:
         keys.add("drupal:" + c.identity)
     if Suppression.objects.filter(scope="company", key__in=keys).exists():
-        return "Permanently suppressed"
+        raise Stop("Permanently suppressed", "excluded")
     matches = Company.objects.filter(
         Q(identity_key__in=keys) | Q(aliases__key__in=keys) | Q(domain__in=keys)
     ).distinct()
     if matches.exists():
-        return "Already in Calibre"
+        raise Stop("Already in Calibre", "excluded")
     for h in hosts:
         if Prospect.objects.filter(
             website__iregex=rf"^(https?://)?(www\.)?{re.escape(h)}\.?(:[0-9]+)?([/?#]|$)"
         ).exists():
-            return "Existing CRM company"
-    if c.identity and Release.objects.filter(identity=c.identity).exists():
-        return "Organization already released"
-    return ""
+            raise Stop("Existing CRM company", "excluded")
+    if c.identity and (
+        Company.objects.filter(name__iexact=c.name, country=c.country).exists()
+        or Prospect.objects.filter(unresolved_company_name__iexact=c.name).exists()
+    ):
+        raise Stop("Review possible existing organization with another domain")
 
 
 @transaction.atomic
@@ -106,15 +108,14 @@ def manual(c, at):
 
 
 def classify(c, cfg, e, at):
-    reason = existing(c)
-    if reason:
-        raise Stop(reason, "excluded")
+    c.identity = ""
+    check_identity(c)
     corrections = manual(c, at)
     e["manual"] = corrections
     pages = Reader(c, cfg).collect(e, corrections.get("property"))
     c.final = e["url"]
-    if c.final != c.url and (reason := existing(c)):
-        raise Stop(reason, "excluded")
+    if c.final != c.url:
+        check_identity(c)
     assessment = ai.assess(c, cfg, pages, at)
     e["assessment"] = str(assessment.pk)
     r = assessment.result
@@ -150,9 +151,7 @@ def classify(c, cfg, e, at):
     if not c.name or result["status"] != "pass":
         raise Stop("Verify operator, headquarters or website content")
     c.identity = digest([cfg.mode, c.country, re.sub(r"\W+", "", c.name.casefold())])
-    reason = existing(c)
-    if reason:
-        raise Stop(reason, "excluded")
+    check_identity(c)
     return "qualified", "Verified Drupal 7 organization"
 
 
@@ -296,6 +295,8 @@ def release(at, manual_run=False):
         return 0
     serialize_intake()
     available = 10 - Release.objects.filter(day=day).count()
+    if available <= 0:
+        return 0
     pool = candidates().filter(batch__cancelled=False)
     # Initial processing of every imported row must finish before its batch can release.
     unfinished = pool.filter(
@@ -313,10 +314,12 @@ def release(at, manual_run=False):
     ):
         if count + waiting >= available:
             break
-        reason = existing(c)
-        if reason:
-            record(c, "excluded", reason, {})
-        elif c.checked < at - FRESH:
+        try:
+            check_identity(c)
+        except Stop as exc:
+            record(c, exc.status, str(exc), {})
+            continue
+        if c.checked < at - FRESH:
             record(c, "refresh", "Refresh seven-day evidence", {})
             waiting += 1
         else:
@@ -335,6 +338,8 @@ def drain(limit=80):
     cfg = config()
     if cfg.paused:
         return
+    if cfg.mode == "controlled" and settings.CALIBRE_PREVIEW_TIME:
+        raise RuntimeError("Controlled Drupal screening requires the real clock.")
     stage()
     at = now()
     release(at)

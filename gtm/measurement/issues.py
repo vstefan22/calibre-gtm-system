@@ -114,6 +114,12 @@ def findings(report):
         ),
     ]:
         for e in h.index[kind]:
+            if kind == "wait" and any(
+                x.at > e.at
+                for k in ("wait", "buyer_action", "inquiry", "signature", "closed")
+                for x in h.by[e.unit][k]
+            ):
+                continue
             if e.due >= at or any(
                 x.at >= e.at
                 and (
@@ -393,6 +399,7 @@ def findings(report):
                 threshold=f"{rule['green_when']} {rule['green_boundary_pct']}%",
                 metric=code,
                 sample=result["sample"],
+                window=result["window"],
                 interval=result["interval"],
             )
     return items

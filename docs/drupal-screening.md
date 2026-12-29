@@ -12,7 +12,7 @@ npm --prefix frontend run build
 .venv/bin/python manage.py runworker --drupal --loop
 ```
 
-Without `--loop` the worker runs one cycle. Each cycle stages up to 5,000 rows, processes up to 80 due website jobs and checks CRM release before and after screening. The browser can close during processing. Pause stops new work after claims in progress. Resume retries the AI queue. Cancellation retains prior decisions and stops the import from releasing companies.
+Without `--loop` the worker runs one cycle. Each cycle stages up to 5,000 rows, processes up to 80 due website jobs and checks CRM release before and after screening. The browser can close during processing. Pause stops new work after claims in progress. Resume retries the AI queue. Cancellation retains prior decisions and stops the import from releasing companies. Use **Restart cancelled import** on the Imports tab to continue without uploading the file again.
 
 The default simulation accepts only reserved .example domains. It uses local HTML fixtures and scripted classifications. Neither credentials nor an external connection are needed. Try this CSV or paste the URLs one per line.
 
@@ -51,7 +51,7 @@ Each release creates a Main CRM company lead and preserves the Drupal offer and 
 
 ## Controlled pilot prerequisites
 
-Keep simulation for preview. For a separately approved public-site pilot use a separate database, real clock and the same environment on the web and worker processes. Leave release disabled while validating. Do not store secrets in the repository.
+Keep simulation for preview. For a separately approved public-site pilot use a separate database, real clock and the same environment on the web and worker processes. A fixed preview clock blocks the controlled worker. Leave release disabled while validating. Do not store secrets in the repository.
 
 | Environment setting | Purpose |
 |---|---|
@@ -60,6 +60,6 @@ Keep simulation for preview. For a separately approved public-site pilot use a s
 | CALIBRE_DRUPAL_MODELS | JSON object mapping each approved pinned model ID to two positive numbers, USD per million input and output tokens, in that order |
 | OPENAI_API_KEY | Existing provider credential from the approved runtime environment |
 
-Choose a configured model in Settings and set positive daily and per-import limits in USD. Both default to zero. Verify model prices before approval. The preview displays a conservative first-pass ceiling per upload. The worker reserves a ceiling for each request and accounts for reported tokens at configured rates. Refreshes with changed input can incur additional cost. On exhaustion, use **Retry AI queue** after capacity is available. Unknown outcomes retain the reservation. Check provider records before using **Confirm AI request reconciled**, which permits another call and retains the conservative charge.
+Choose a configured model in Settings and set positive daily and per-import limits in USD. Both default to zero. Verify model prices before approval. The preview displays a conservative first-pass ceiling per upload. The worker reserves a ceiling for each request and accounts for reported tokens at configured rates. Refreshes with changed input can incur additional cost. On exhaustion, use **Retry AI queue** after capacity is available. A provider refusal pauses screening. Check the configured model and account before resuming. Unknown outcomes retain the reservation. Check provider records before using **Confirm AI request reconciled**, which permits another call and retains the conservative charge.
 
 Before bulk use, audit around 100 independently labeled properties across passes, failures, hidden versions, redirects and subsites. Compare quotes with source pages, examine false approvals and rejections, verify cost and inventory yield, then decide whether to enable scheduled release. Automatic discovery, contact enrichment and outbound activation remain separate.
