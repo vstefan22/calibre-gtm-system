@@ -52,7 +52,7 @@ def normalize(value, allowed):
 def destination(item, mode):
     enrollment = item.message.enrollment
     contact = enrollment.slot.contact
-    synthetic = enrollment.company.domain.endswith(".example") and contact.apollo_id.startswith("sim-")
+    synthetic = enrollment.company.domain.endswith(".example") and (contact.apollo_id or "").startswith("sim-")
     if mode == "simulation":
         if synthetic and SYNTHETIC_PHONE.fullmatch(contact.phone):
             return contact.phone

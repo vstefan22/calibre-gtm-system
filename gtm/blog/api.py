@@ -235,7 +235,7 @@ class ArticleActionAPI(BlogAPI):
 
 class MeasurementAPI(BlogAPI):
     def post(self, request, publication_id):
-        item = get_object_or_404(Publication, pk=publication_id, article__brief__owner=request.user)
+        item = get_object_or_404(Publication, pk=publication_id, article__in=Article.objects.all(), article__brief__owner=request.user)
         data = services.validate(MeasurementInput, request.data)
         entry = handoff.record_measurement(item, request.user, data, today())
         return Response({"id": entry.pk}, status=201)
@@ -243,7 +243,7 @@ class MeasurementAPI(BlogAPI):
 
 class ExportAPI(BlogAPI):
     def get(self, request, export_id):
-        item = get_object_or_404(Export.objects.select_related("revision"), pk=export_id,
+        item = get_object_or_404(Export.objects.select_related("revision"), pk=export_id, revision__article__in=Article.objects.all(),
                                  revision__article__brief__owner=request.user)
         response = HttpResponse(item.contents, content_type="text/markdown; charset=utf-8")
         response["Content-Disposition"] = f'attachment; filename="{item.revision.copy["slug"]}-{item.mode}-v{item.revision.number}.md"'
@@ -253,7 +253,7 @@ class ExportAPI(BlogAPI):
 
 class RunAPI(BlogAPI):
     def get(self, request, run_id):
-        return Response(run_data(get_object_or_404(Run, pk=run_id, owner=request.user), detail=True))
+        return Response(run_data(get_object_or_404(Run.objects.current(), pk=run_id, owner=request.user), detail=True))
 
     def post(self, request, run_id):
         return Response(run_data(jobs.retry(request.user, run_id)), status=202)

@@ -7,12 +7,11 @@ from django.utils.dateparse import parse_date
 from .models import Access, Claim, Review, Source, Suitability
 
 OFFER_STAGES = {"prebuilt": "interest_only", "fit": "service", "drupal": "service",
-                "adobe": "service", "rescue": "service"}
+                "rescue": "service"}
 OFFER_FACTS = {
     "fit": "The Free Fit Check assesses whether a named workflow is worth investigating for a client-owned replacement. Savings depend on removable spend and retained dependencies.",
     "prebuilt": "The Prebuilt SaaS Shortlist is at the interest-validation stage. Invite readers to express interest. Do not promise availability, features, delivery dates or pricing.",
     "drupal": "Calibre offers Drupal 7 migration. Treat version, scope and cutover assumptions as inputs to verify.",
-    "adobe": "Calibre offers Adobe Commerce migration. Verify the edition and operating dependencies before recommending a path.",
     "rescue": "Calibre offers Software Rescue. Diagnosis comes before a decision to stabilize, rebuild or replace.",
 }
 FINDINGS = {"supported", "needs_qualification", "unsupported", "needs_author_confirmation"}

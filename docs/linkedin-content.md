@@ -130,3 +130,9 @@ A manual selection applies to the whole new LinkedIn week or a single Blog
 article. The saved draft shows its writing instructions. Profile edits apply
 to future runs. The independent reviewer can request up to two style
 corrections before the draft is held. Review factual findings separately.
+
+## Resuming a saved week
+
+When a failed or stopped week has completed steps, **Resume generation** continues the same run. The worker skips completed items. A Writer entry after a review can be a requested revision. It retains the original copy and review. The new revision requires its own review, and unfinished drafts still need review. These remaining requests can consume subscription usage.
+
+The worker handles single JSON code fences, literal paragraph breaks and trailing commas locally. It ignores commentary when reading the final answer. If the result is still malformed or fails the required field checks, the worker pauses for a manual retry. Restart an older editorial worker before resuming so it loads the updated parser. Use Ctrl+C in the worker terminal and run `./.venv/bin/python manage.py runworker --editorial --loop`.

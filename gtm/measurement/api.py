@@ -108,7 +108,7 @@ class Intelligence(CRMView):
             from .models import Fact
 
             pending = Fact.objects.filter(
-                source="audit", replacement=None, data__result="unknown"
+                source="audit", replacement=None, data__result="unknown", offer__in=["", *GATES]
             ).order_by("created_at")
             return Response(
                 list(

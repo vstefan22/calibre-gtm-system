@@ -118,7 +118,9 @@ class ProspectAPI(CRMView):
             )
         return Response({
             **ProspectForm(prospect).data,
-            "message_assignments": list(prospect.message_assignments.exclude(variant=None).values("channel", "variant_id")),
+            "message_assignments": list(prospect.message_assignments.exclude(variant=None).exclude(
+                variant__campaign__retired=True,
+            ).values("channel", "variant_id")),
             "activity": ActivityForm(Activity.objects.filter(prospect=prospect).select_related(
                 "campaign_ref", "experiment",
             ).order_by("-date", "-occurred_at")[:30], many=True).data,

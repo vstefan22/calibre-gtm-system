@@ -51,6 +51,9 @@ function WeeklyReview() {
   const choices = [...new Set([week.current, week.upcoming, week.monday, ...week.weeks])]
   const hasSlots = week.slots.some(slot => slot.id)
   const busy = ['queued', 'running'].includes(week.run?.status ?? '')
+  const saved = week.run?.steps.filter(step => step.status === 'done').length ?? 0
+  const resume = saved > 0 && ['failed', 'stopped', 'retry'].includes(week.run?.status ?? '')
+  const correction = week.run?.steps.some(step => step.stage === 'write' && step.item.includes(':') && step.status !== 'done')
   const lastDay = week.slots.at(-1)?.day ?? week.monday
   return <Stack gap={2.5}>
     <ChatGPTConnection/>
@@ -89,7 +92,7 @@ function WeeklyReview() {
             onClick={() => write.mutate({path: 'week/', data: {action: 'open', monday: week.monday}})}>Open week</Button>}
           {!week.released_at && !busy && <Button disabled={write.isPending || week.provider === 'disabled'} onClick={() => write.mutate({
             path: 'week/', data: {monday: week.monday, style, ...(voice && !week.run ? {voice_id: voice} : {})},
-          })}>{week.run ? 'Run now' : 'Prepare week'}</Button>}
+          })}>{resume ? 'Resume generation' : week.run ? 'Run now' : 'Prepare week'}</Button>}
           {!week.released_at && canStop(week.run?.status) && <Button color="error" disabled={write.isPending}
             onClick={() => write.mutate({path: 'week/', data: {action: 'stop', monday: week.monday}})}>
             Stop generation
@@ -101,6 +104,10 @@ function WeeklyReview() {
         <Alert severity="warning">This week contains sample content. Choose an unused week for ChatGPT.</Alert>}
       {week.run && <Box sx={{mt: 1}}>
         <Typography role="status">{editorialLabel(week.run.status)} · {editorialLabel(week.run.stage)}</Typography>
+        {resume && <Typography>
+          {saved} completed steps saved. {correction ? 'Next up is a draft revision.' : 'Generation will continue from the unfinished step.'}
+          {' '}Only remaining work can use additional credits.
+        </Typography>}
         {week.run.error && <Alert severity="warning" action={week.run.error.startsWith('ChatGPT usage is limited') ?
           <Button href={chatGPTUsage} target="_blank" rel="noreferrer">Manage usage</Button> : undefined}>{week.run.error}</Alert>}
         {!!week.run.steps.length && <details><summary>Run history and feedback used</summary>

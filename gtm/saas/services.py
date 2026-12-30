@@ -329,7 +329,7 @@ def local_exclusion(run, row, *, reviewing=None):
     if matched:
         company = matched[0]
         if hasattr(company, "assignment"):
-            return f"Already assigned to {Offer(company.assignment.offer).label}"
+            return f"Already assigned to {company.assignment.get_offer_display()}"
         if company.screenings.exists():
             return "Existing Calibre company with screening history"
         return "Existing Calibre company"
@@ -406,6 +406,9 @@ class Decisions:
             ):
                 if model in self.rows:
                     model.objects.bulk_create(self.rows[model])
+        if OfferAssignment in self.rows:
+            from gtm.contacts.intake import queue
+            queue(self.rows[OfferAssignment])
 
 
 @transaction.atomic
@@ -839,6 +842,12 @@ def settle_batch(run, work):
                 status, reason = Candidate.Status.REVIEW, review_reason(result)
             elif rejected:
                 status, reason = Candidate.Status.REJECTED, rejected
+            elif all(result.get("signals", {}).get(key, {}).get("status") == "detected"
+                     for key in ("salesforce", "monday")) and not crossover_facts(
+                         row, source, Offer.PREBUILT if source == Offer.FIT else Offer.FIT)[1]:
+                missing, _ = crossover_facts(row, source, Offer.PREBUILT if source == Offer.FIT else Offer.FIT)
+                route_state = OfferRoute.State.REVIEW if missing else OfferRoute.State.PAIR
+                reason = "Confirm dual eligibility." if missing else "Awaiting balanced SaaS pair."
             elif missing or counts[destination] >= target(run, destination):
                 route_state = OfferRoute.State.REVIEW if missing else OfferRoute.State.READY
                 reason = "Awaiting manual company review." if missing else f"Saved for {Offer(destination).label}."
@@ -871,6 +880,55 @@ def settle_batch(run, work):
             changed[observation.pk] = observation
     records.flush()
     update_rows(changed.values(), ["processed_run", "decision", "state", "reason"])
+    return settle_pairs(run, counts) if any(r.state == OfferRoute.State.PAIR for r in records.rows.get(OfferRoute, [])) else counts
+
+
+@transaction.atomic
+def settle_pairs(run, counts=None):
+    from random import SystemRandom
+    from gtm.models import ExperimentPair
+    guard(run, lock=True)
+    serialize_intake()
+    counts = counts or totals(run)
+    capacity = min(target(run, offer) - counts[offer] for offer in OFFERS)
+    if capacity <= 0:
+        return counts
+    waiting = OfferRoute.objects.select_for_update(of=("self",)).filter(
+        state=OfferRoute.State.PAIR, verification__scope=run.scope
+    ).select_related("source__page").order_by("created_at","pk")
+    members = []
+    for route in waiting:
+        item = route.source
+        row = unpack(item)
+        prior = ownership.prior_for(item)
+        if local_exclusion(run, row, reviewing=prior) or ownership.blocked(run,row):
+            continue
+        members.append((route,item,row,prior))
+        if len(members) < 2:
+            continue
+        SystemRandom().shuffle(members)
+        pair = ExperimentPair.objects.create()
+        records = Decisions()
+        for offer,(route,item,row,prior) in zip(OFFERS,members,strict=True):
+            candidate = stage_decision(records,run,row,offer,Candidate.Status.QUALIFIED,
+                "Balanced SaaS pair",route.evidence,item.page.offer,prior=prior)
+            records.rows[OfferAssignment][-1].pair = pair
+            route.candidate = item.decision = candidate
+            route.destination = offer
+            route.state = OfferRoute.State.CLOSED
+            item.processed_run = run
+            counts[offer] += 1
+        records.flush()
+        for route,item,row,prior in members:
+            if prior:
+                prior.save()
+            route.save(update_fields=["candidate","destination","state"])
+            item.save(update_fields=["processed_run","decision"])
+            mark_item(item,ApolloCompany.State.SCREENED,"Balanced SaaS pair")
+        members.clear()
+        capacity -= 1
+        if not capacity:
+            break
     return counts
 
 
@@ -1064,6 +1122,8 @@ def page_allowance(run, offer):
 
 
 def process_offer(run, offer, apollo, verification):
+    if offer == Offer.FIT and OfferRoute.objects.filter(verification__scope=run.scope,state=OfferRoute.State.PAIR).exists():
+        settle_pairs(run)
     cursor = run.checkpoints.setdefault(offer, {"page": 1, "exhausted": False})
     expected = apollo.technology_uids[offer]
     ready = OfferRoute.objects.filter(verification__scope=run.scope, destination=offer, state=OfferRoute.State.READY).exclude(source__state="ownership")

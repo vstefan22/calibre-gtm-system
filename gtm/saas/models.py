@@ -168,6 +168,7 @@ class CandidateIdentity(models.Model):
 
 class OfferRoute(Record):
     class State(models.TextChoices):
+        PAIR = "pair", "Awaiting balanced pair"
         READY = "ready", "Ready for destination offer"
         REVIEW = "review", "Manual company review"
         CLOSED = "closed", "Closed"

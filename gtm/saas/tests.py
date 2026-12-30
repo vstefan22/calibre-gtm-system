@@ -90,7 +90,9 @@ class LocalEnvironmentTests(SimpleTestCase):
                     self.assertNotIn("CALIBRE_SAAS_MODE", environ)
 
 
-def fixture(slug, *, offers=(Offer.FIT, Offer.PREBUILT), technology=("salesforce", "monday"), **kwargs):
+def fixture(slug, *, offers=(Offer.FIT, Offer.PREBUILT), technology="source", **kwargs):
+    if technology == "source":
+        technology = ("salesforce",) if offers[0]==Offer.FIT else ("monday",)
     return SimulatedCompany.objects.create(
         **{
             "organization_id": slug,
@@ -658,7 +660,7 @@ class IntakeTests(TestCase):
         Suppression.objects.create(scope="company", key="03-suppressed.example", reason="Opt-out")
         for number in range(23):
             # Each page must have fresh inventory alongside the duplicate companies.
-            fixture(f"overlap-{number:02}", offers=(Offer.FIT,) if number < 9 else (Offer.FIT, Offer.PREBUILT))
+            fixture(f"overlap-{number:02}", technology=("salesforce",) if number < 10 else ("monday",), offers=(Offer.FIT,) if number < 9 else (Offer.FIT, Offer.PREBUILT))
         self.client.force_login(get_user_model().objects.create_user(username="operator"))
         with patch("gtm.saas.api.now", return_value=AT):
             response = self.client.post(reverse("api-saas-intake"), {}, content_type="application/json")
@@ -989,24 +991,26 @@ class IntakeTests(TestCase):
         self.assertEqual(candidate.offer, Offer.PREBUILT)
         self.assertEqual(candidate.evidence["source_offer"], Offer.PREBUILT)
 
-    def test_dual_signals_route_both_directions_and_dual_matches_keep_the_search_offer(self):
+    def test_dual_signals_route_both_directions_and_balance_dual_matches(self):
         fixture("fit-monday", offers=(Offer.FIT,), technology=("monday",))
         fixture("prebuilt-salesforce", offers=(Offer.PREBUILT,), technology=("salesforce",))
-        fixture("fit-both", offers=(Offer.FIT,))
-        fixture("prebuilt-both", offers=(Offer.PREBUILT,))
+        fixture("fit-both", offers=(Offer.FIT,), technology=("salesforce","monday"))
+        fixture("prebuilt-both", offers=(Offer.PREBUILT,), technology=("salesforce","monday"))
         fixture("fit-neither", offers=(Offer.FIT,), technology=[])
         with patch.object(self.theirstack, "lookup_batch", wraps=self.theirstack.lookup_batch) as requests:
             run = self.run_intake()
         self.assertEqual(requests.call_count, 2)
         self.assertEqual(
-            dict(run.candidates.filter(status="qualified").values_list("name", "offer")),
+            dict(run.candidates.filter(status="qualified",company__assignment__pair=None).values_list("name", "offer")),
             {
                 "fit-monday": Offer.PREBUILT,
                 "prebuilt-salesforce": Offer.FIT,
-                "fit-both": Offer.FIT,
-                "prebuilt-both": Offer.PREBUILT,
+
             },
         )
+        pair = OfferAssignment.objects.exclude(pair=None)
+        self.assertEqual(pair.values("pair").distinct().count(),1)
+        self.assertCountEqual(pair.values_list("offer",flat=True), ["fit","prebuilt"])
         self.assertEqual(run.candidates.get(name="fit-neither").status, Candidate.Status.REVIEW)
         fit_monday = run.candidates.get(name="fit-monday")
         self.assertEqual(fit_monday.evidence["source_offer"], Offer.FIT)

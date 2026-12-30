@@ -1,5 +1,15 @@
 # Implementation progress
 
+## 2026-12-29 · Four built-in offers
+
+Retired Adobe Commerce from screening, simulated enrollment, CRM, reporting and Blog. Free Fit Check, Prebuilt and Drupal retain simulator mappings. Rescue remains unmapped. The sourcing target is 40 companies across four offers. The 50-call target does not cap due US work. Custom offers remain unrestricted.
+
+Applied blog 0005, crm 0016, gtm 0006 and saas 0012 after backing up local PostgreSQL and pausing the two workspace workers. Both resumed after migration. The unused campaign was removed. On databases with linked history the migration keeps those links under a retired campaign and disables its scripts. Existing assignments and screening evidence remain intact. Blog keeps six launch articles under their original keys.
+
+Fresh and upgraded databases both reported four built-ins. All 292 Django tests passed on a fresh PostgreSQL database, including linked campaign and Blog migration checks. The simulator replay passed three balanced pairs, 63 US calls, zero UK calls, late acceptance, reply cancellation and suppression on re-entry. Django checks, migration drift checks, Ruff, frontend lint, type checking, build and 27 frontend tests passed. Vite reported a large bundle. Authenticated HTTP checks covered the workspace routes and offer data, including company detail and Blog. No live outreach or deployment.
+
+The browser host was unavailable. Next, visually verify the CRM offer list, screening filters, Operations, company detail, reporting and Blog destinations in the simulated preview when browser access returns. Restart long-running processes with simulation settings before using the updated worker code.
+
 ## Prebuilt Monday.com discovery
 
 Prebuilt now posts the dotted `monday.com` technology value, 300–1,000 employee range, four locations including UK, dynamic list exclusions and pagination in the Company Search JSON body. GTM requests the company fields needed for screening and keeps 100 records per page. Archived `monday_com` searches remain eligible for local reuse. All 54 SaaS tests passed on PostgreSQL with simulated providers, including the intercepted HTTP payload and legacy queue checks. Next, restart the worker and inspect the first authorized Prebuilt search for returned count, headquarters and employee coverage. Live yield remains unverified.
@@ -978,3 +988,10 @@ Next run the sample in the operator guide with `.venv/bin/python manage.py runwo
 PostgreSQL confirmed that the January 4 ChatGPT run saved five research links. The weekly brief request failed three times before writing. The original provider reason was discarded. LinkedIn now asks for JSON in the prompt without the separate JSON mode option and still validates all outputs locally. Stream failures report the operation, model and recognized error categories without storing raw provider messages. This compatibility change remains unverified against the live account.
 
 All 58 LinkedIn and Blog tests passed on isolated PostgreSQL with mocked requests, including checkpoint reuse, quota handling and error redaction. Ruff and whitespace checks passed. No live retry or publishing. After approval for subscription use, restart the existing editorial loop with `./.venv/bin/python manage.py runworker --editorial --loop` and resume January 4 with **Run now**. Verify the saved research stays at three attempts and check brief and draft counts.
+
+### LinkedIn writer recovery (29 December 2026)
+
+- Paused the January 4 automatic retry by marking the run failed while retaining its failed step and 19 completed records. PostgreSQL confirmed nine drafts, eight reviews and only the first style revision for draft eight remaining in the writing stage. The original malformed response was discarded, so its exact syntax is unknown.
+- The writer requests a full replacement object for revisions. The parser handles common formatting errors locally, ignores commentary and pauses on unrecoverable JSON or contract errors. Weekly review shows the saved count and Resume generation. The existing worker selects unfinished items.
+- All 44 LinkedIn Django tests passed on isolated PostgreSQL, including a simulated resume with 19 unchanged checkpoints and only one revision and two remaining reviews requested. All 13 LinkedIn frontend tests passed. Build, type checking, Ruff and whitespace checks passed with a Vite bundle size warning. No live retry was made.
+- Restart the editorial loop to load the new code and use Resume generation for January 4 when ready to use subscription capacity for remaining work.

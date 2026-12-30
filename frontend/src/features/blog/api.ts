@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { request } from '../../shared/http'
 
 export const offers = { fit: 'Free Fit Check', prebuilt: 'Prebuilt SaaS Shortlist', drupal: 'Drupal 7 migration',
-  adobe: 'Adobe Commerce migration', rescue: 'Software Rescue' }
+  rescue: 'Software Rescue' }
 export const categories = { decision: 'Decision guide', engineering: 'Engineering guide', industry: 'Industry guide' }
 export const statuses = { brief: 'Brief', drafting: 'Drafting', checking: 'Fact-checking', needs_input: 'Needs input',
   review: 'Ready for review', approved: 'Approved', ready: 'Ready to export', live: 'Recorded live', rechecks: 'Recheck due' }

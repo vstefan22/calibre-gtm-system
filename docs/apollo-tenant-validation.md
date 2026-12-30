@@ -6,7 +6,7 @@ No live Apollo capabilities have been verified in this repository. Local checks 
 
 - Tenant and subscription, restricted API access and endpoint permissions, rate and credit ceilings, authorized operator and task assignee, and an isolated tenant or isolated sequences and sender.
 - Consenting controlled inboxes and managed contacts for US and UK cases, a US test phone, and a controlled LinkedIn profile. Capture a baseline of sequence memberships, messages, tasks and opt-outs.
-- Four approved copy drafts and explicit mappings from approved offers to sequence ID, copy version, sender account ID and first step ID when observable. Obtain the founder's prebuilt scope and the decision for any offer without a sequence.
+- Three approved copy drafts and explicit mappings from approved offers to sequence ID, copy version, sender account ID and first step ID when observable. Obtain the founder's prebuilt scope and the decision for any offer without a sequence.
 - Approved jurisdiction and channel rules, sender limits and reserved capacity, call and LinkedIn delays, local windows, and escalation owner. Use test-only sender limits and remove native call steps and call-generating rules on the test sequences.
 - Authorization for read-only access to the intended mailboxes if Apollo cannot show stable send or reply evidence. Supply mailbox provider, participant scope, and correlation fields.
 

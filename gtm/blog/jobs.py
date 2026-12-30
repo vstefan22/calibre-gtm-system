@@ -159,7 +159,7 @@ def mark(run, status, message=""):
 @transaction.atomic
 def claim(at, provider):
     providers = [provider, "openai"] if provider == "openai_chatgpt" else [provider]
-    run = Run.objects.select_for_update(skip_locked=True).filter(provider__in=providers).filter(
+    run = Run.objects.current().select_for_update(skip_locked=True).filter(provider__in=providers).filter(
         Q(status="queued") | Q(status="running", lease__lte=at),
     ).order_by("created_at").first()
     if not run:
@@ -313,7 +313,7 @@ def fail(claimed, attempt, status, message):
 
 @transaction.atomic
 def retry(owner, run_id):
-    run = Run.objects.filter(owner=owner, pk=run_id).first()
+    run = Run.objects.current().filter(owner=owner, pk=run_id).first()
     if not run:
         raise ValidationError("Choose one of your Blog runs.")
     article = locked_article(owner, run.article_id) if run.article_id else None

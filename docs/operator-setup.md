@@ -12,7 +12,7 @@ A private, Git-ignored `.env` was prepared in this checkout. It uses `calibre-gt
 4. Apply any pending SaaS migration before using the current intake controls. You can work in the existing CRM while deferring that migration.
 5. Set `CALIBRE_SAAS_MODE=live` when the credentials and budgets are ready. Restart the Django process on port 8000 and start `.venv/bin/python manage.py runworker --saas --loop` in a separate terminal. Both commands load the SaaS settings from the local `.env` automatically. Each SaaS loop cycle starts a fresh process. A failed batch stops the run until manual resume. Explicit shell variables override the file.
 
-## 2. Source the five offers
+## 2. Source the four offers
 
 ### Free Fit Check and Prebuilt
 
@@ -21,13 +21,6 @@ A private, Git-ignored `.env` was prepared in this checkout. It uses `calibre-gt
 3. Both searches send the current Apollo company-list IDs directly as exclusions. Calibre also checks its own company history. Keep unscreened companies out of company lists if you want the worker to consider them. Review **Main CRM**, **Screening results**, and **Excluded companies**. Apollo sync manages **Calibre · Qualified**, **Calibre · Rejected**, and **Calibre · Needs more info**.
 4. Check the Sales department filter against a sample from your Apollo saved search. The request was tested offline. Its live behavior and real qualification volume still need confirmation. A manual run requires 10 newly qualified companies per offer for completion and reports shortfalls. After a completed run you can qualify another manual batch on the same date. **Cancel screening** stops further requests and preserves fetched company data in **Apollo candidates**.
 5. Set `CALIBRE_SAAS_SCHEDULE=1` and restart Django and the worker when you want scheduled runs at **10:00 CET weekdays**, fixed UTC+1.
-
-### Adobe Commerce migration
-
-1. Start with a customer or technology export containing company names and storefront URLs. Your existing export is the input for this offer.
-2. Open the final live storefront and identify the actual operating company. Save the observed URL, date and evidence that distinguishes **Adobe Commerce** from **Magento Open Source**. Hold Magento-family matches with an unresolved edition.
-3. Record scoping signals such as multiple storefronts, B2B, custom checkout or subscriptions. Enter verified companies in **CRM → Main CRM → New lead** and assign **Adobe Commerce migration**, or use the CRM import flow for a batch. Add the verification evidence and next action to the lead.
-4. Keep buyer requests to migrate *to* Adobe Commerce in a separate follow-up queue. This offer currently uses operator verification and CRM entry. The daily Apollo worker does not source it.
 
 ### Drupal 7 migration
 

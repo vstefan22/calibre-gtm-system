@@ -93,6 +93,9 @@ def decide(candidate, at):
             candidate=candidate, fingerprint=digest([fingerprint, str(latest.pk) if latest else ""]),
             checked_on=today, status=status, details={**snapshot, "input_fingerprint": fingerprint},
         )
+    if candidate.company_id:
+        from gtm.contacts.intake import rescue
+        rescue(candidate.company, candidate.decisions.order_by("-created_at","-pk").first(), at)
     candidate.status, candidate.checked_on = status, today
     candidate.save(update_fields=["company", "status", "checked_on"])
     return status

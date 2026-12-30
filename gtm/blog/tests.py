@@ -74,11 +74,44 @@ class BlogTests(TestCase):
         self.assertEqual(self.action(article, "publication", params)["id"], live["id"])
         return live, export
 
+    def test_retirement_clears_fixture_sources_and_settings(self):
+        from importlib import import_module
+        from django.apps import apps
+        from django.db import connection
+        from .models import Brief
+
+        brief = Brief.objects.create(owner=self.owner, key="launch-4", offer="adobe", fixture=True)
+        source = Source.objects.create(owner=self.owner, kind="offer", fixture=True)
+        brief.sources.add(source)
+        config = services.configuration(self.owner)
+        config.destinations = {"adobe": {}, "fit": {}}
+        config.source_ids = [str(source.pk)]
+        config.save()
+        migration = import_module("gtm.blog.migrations.0005_retire_commerce_offer")
+        migration.retire_blog_content(apps, connection.schema_editor())
+        config.refresh_from_db()
+        self.assertEqual(config.destinations, {"fit": {}})
+        self.assertFalse(config.source_ids)
+        self.assertFalse(Source.objects.filter(pk=source.pk).exists())
+        self.assertTrue(Source._base_manager.filter(pk=source.pk).exists())
+
+    def test_retired_launch_slot_is_skipped_on_reseed(self):
+        from .models import Brief
+
+        old = Brief.objects.create(owner=self.owner, key="launch-4", offer="adobe", fixture=True)
+        article = Article.objects.create(brief=old)
+        first = fixtures.seed(self.owner, DATE)
+        self.assertEqual(first, fixtures.seed(self.owner, DATE))
+        self.assertEqual([item.brief.key for item in first], [f"launch-{n}" for n in (1, 2, 3, 5, 6, 7)])
+        self.assertEqual(first[3].brief.offer, "rescue")
+        self.assertEqual(len(self.client.get(BASE).json()["articles"]), 6)
+        self.assertEqual(self.client.get(BASE + f"articles/{article.pk}/").status_code, 404)
+
     def test_seed_draft_approval_and_mock_publication_with_edit(self):
         article = self.draft(approve=True)
-        self.assertEqual(len(fixtures.seed(self.owner, DATE)), 7)
+        self.assertEqual(len(fixtures.seed(self.owner, DATE)), 6)
         queue = self.client.get(BASE).json()
-        self.assertEqual({item["brief"]["offer"] for item in queue["articles"]}, {"fit", "prebuilt", "adobe", "drupal", "rescue", ""})
+        self.assertEqual({item["brief"]["offer"] for item in queue["articles"]}, {"fit", "prebuilt", "drupal", "rescue", ""})
         self.assertFalse(queue["settings"]["site_ready"])
         self.assertEqual(queue["settings"]["launch_batch"], 3)
         self.action(article, "approval")
@@ -278,7 +311,7 @@ class BlogTests(TestCase):
 
     def test_discovery_duplicate_and_one_scheduled_operation_per_window(self):
         fixtures.seed(self.owner, DATE)
-        note = {"note": fixtures.SLATE[0][2], "urls": ["https://example.test/worksheet"]}
+        note = {"note": fixtures.SLATE[0][3], "urls": ["https://example.test/worksheet"]}
         first = self.post("topics/", note, 202)
         self.assertEqual(first["id"], self.post("topics/", note, 202)["id"])
         jobs.drain(AT)

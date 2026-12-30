@@ -435,6 +435,37 @@ class CampaignCatalogTests(CRMFixture):
         self.assertEqual(response.status_code, 201, response.data)
         return Campaign.objects.get(pk=response.data["id"])
 
+    def test_retirement_keeps_historical_links_out_of_the_catalog(self):
+        from importlib import import_module
+        from django.apps import apps
+        from django.db import connection
+        from gtm.dialer.models import CallScript
+
+        migration = import_module("gtm.crm.migrations.0016_retire_commerce_offer")
+        before = self.get("offers/")
+        old = Campaign.objects.create(name="Adobe Commerce migration", built_in_offer="adobe")
+        prospect = Prospect.objects.create(company=self.company, campaign_ref=old)
+        script = CallScript.objects.create(scope="preview", campaign=old, enabled=True, preview_only=True)
+        migration.retire_campaign(apps, connection.schema_editor())
+        prospect.refresh_from_db()
+        script.refresh_from_db()
+        self.assertEqual(prospect.campaign_ref_id, old.pk)
+        self.assertTrue(prospect.campaign_ref.retired)
+        self.assertFalse(script.enabled)
+        self.assertFalse(Campaign.objects.filter(pk=old.pk).exists())
+        self.assertEqual(self.get("offers/"), before)
+        self.assertIsNone(self.create_campaign(old.name).built_in_offer)
+
+    def test_retired_name_is_available_to_custom_campaigns_and_imports(self):
+        from .importer import historical_campaign
+
+        self.assertEqual(set(Offer.values), {"fit", "prebuilt", "drupal", "rescue"})
+        self.assertFalse(Campaign._base_manager.filter(built_in_offer="adobe").exists())
+        custom = self.create_campaign("Adobe Commerce migration")
+        self.assertIsNone(custom.built_in_offer)
+        self.assertEqual(historical_campaign(custom.name), custom)
+        self.assertIsNone(historical_campaign("Adobe Commerce").built_in_offer)
+
     def test_builtin_offers_are_listed_with_current_screening_criteria(self):
         rows = {item["name"]: item for item in self.get("offers/")}
         self.assertEqual(set(rows), set(Offer.labels))

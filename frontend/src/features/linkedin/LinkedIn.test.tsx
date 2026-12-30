@@ -7,13 +7,13 @@ import { LinkedIn } from './LinkedIn'
 
 vi.mock('./ChatGPTConnection', () => ({ChatGPTConnection: () => null}))
 
-function renderWeek(status: string, provider = 'openai_chatgpt', delayed = false) {
+function renderWeek(status: string, provider = 'openai_chatgpt', delayed = false, steps: object[] = []) {
   const client = new QueryClient()
   const monday = '2027-01-04'
   client.setQueryData(editorialQuery('week/').queryKey, {
     provider, monday, upcoming: monday, current: '2026-12-28', weeks: [], slots: [], held: [],
     cutoff: '2027-01-02T08:00:00Z', released_at: status === 'complete' ? monday : null,
-    run: {status, worker_delayed: delayed, stage: 'mine', steps: []},
+    run: {status, worker_delayed: delayed, stage: 'mine', feedback_used: [], steps},
   })
   return renderToStaticMarkup(<QueryClientProvider client={client}>
     <MemoryRouter><LinkedIn/></MemoryRouter>
@@ -42,4 +42,16 @@ it.each([
   const html = renderWeek(status)
   expect(html.includes('Run now')).toBe(start)
   expect(html.includes('Stop generation')).toBe(stop)
+})
+
+it('shows a saved correction as resumable work', () => {
+  const html = renderWeek('failed', 'openai_chatgpt', false, [
+    {stage: 'write', item: 'draft', status: 'done', attempts: 1},
+    {stage: 'review', item: 'draft', status: 'done', attempts: 1},
+    {stage: 'write', item: 'draft:1', status: 'failed', attempts: 1},
+  ])
+  expect(html).toContain('Resume generation')
+  expect(html).toContain('2 completed steps saved')
+  expect(html).toContain('Next up is a draft revision')
+  expect(html).not.toContain('Run now')
 })

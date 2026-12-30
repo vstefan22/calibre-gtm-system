@@ -5,13 +5,13 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 import re
 from django.conf import settings
-from gtm.models import Company, OfferAssignment, RosterSlot, TouchEvent, WorkItem
+from gtm.models import Company, Offer, OfferAssignment, RosterSlot, TouchEvent, WorkItem
 from gtm.crm.models import Activity, Deal, Prospect
 from gtm.dialer.models import Attempt
 from gtm.saas.models import Candidate
 from gtm.rescue.models import Decision
 from .models import Fact
-from .registry import IMPLEMENTATION
+from .registry import GATES, IMPLEMENTATION
 
 ZONE = ZoneInfo("Europe/Amsterdam")
 UTC = timezone.utc
@@ -79,7 +79,7 @@ class Event:
 
 
 def manual(at, known=None):
-    q = Fact.objects.filter(occurred__lte=at)
+    q = Fact.objects.filter(occurred__lte=at, offer__in=["", *GATES])
     if known:
         q = q.filter(created_at__lte=known).exclude(replacement__created_at__lte=known)
     else:
@@ -118,7 +118,7 @@ def operational(at, gaps):
     for screen in Screening.objects.select_related("evidence").filter(
         evidence__observed_at__lte=at, reason__in=["import", "drupal"]
     ):
-        for offer, observation in screen.results.items():
+        for offer, observation in screen.current_results.items():
             if not isinstance(observation, dict):
                 continue
             yield Event(
@@ -134,7 +134,7 @@ def operational(at, gaps):
                 ),
                 evidence=str(screen.evidence_id),
             )
-    for c in Candidate.objects.filter(created_at__lte=at):
+    for c in Candidate.objects.filter(created_at__lte=at, offer__in=Offer.values):
         uid = str(c.company_id or "candidate:" + str(c.pk))
         e = Event(
             "identified",
@@ -170,7 +170,11 @@ def operational(at, gaps):
             yield replace(event, kind="approved")
     from gtm.models import Enrollment
 
-    for enrollment in Enrollment.objects.filter(created_at__lte=at).select_related(
+    from gtm.contacts.models import Event as BuyerEvent
+    for change in BuyerEvent.objects.filter(kind="ready",at__lte=at).select_related("job__assignment"):
+        yield Event("ready",str(change.job.assignment.company_id),change.at,str(change.pk),change.data)
+        yield Event("contactable",str(change.job.assignment.company_id),change.at,str(change.pk),change.data)
+    for enrollment in Enrollment.objects.filter(created_at__lte=at, assignment__offer__in=Offer.values).select_related(
         "assignment"
     ):
         event = Event(
@@ -189,11 +193,11 @@ def operational(at, gaps):
             yield replace(event, kind="reactivation")
         if enrollment.state in ("scheduled", "active"):
             yield replace(event, kind="ready")
-    for a in OfferAssignment.objects.filter(created_at__lte=at):
+    for a in OfferAssignment.objects.filter(created_at__lte=at, offer__in=Offer.values):
         yield Event(
             "approved", str(a.company_id), a.created_at, str(a.pk), {"offer": a.offer}
         )
-    for slot in RosterSlot.objects.filter(verified_at__lte=at).select_related(
+    for slot in RosterSlot.objects.filter(verified_at__lte=at,recommendation__isnull=True).select_related(
         "contact"
     ):
         if slot.contact.email or slot.contact.phone:

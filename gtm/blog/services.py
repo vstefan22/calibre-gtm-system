@@ -61,7 +61,7 @@ def exclude_old_briefs(owner, question, title, *, exclude=None):
     def words(value):
         return set(re.findall(r"\w+", value.casefold())) - {"how", "to", "a", "the", "what", "you", "should"}
 
-    for row in Brief.objects.filter(owner=owner).exclude(pk=exclude).select_related("article").order_by("created_at"):
+    for row in Brief.objects.filter(owner=owner, offer__in=["", *OFFER_STAGES]).exclude(pk=exclude).select_related("article").order_by("created_at"):
         for new, old in [(question, row.question), (title, row.title)]:
             left, right = words(new), words(old)
             if slugify(new) == slugify(old) or (left and right and len(left & right) / len(left | right) >= .7):
@@ -79,6 +79,8 @@ def add_brief(owner, data, *, key="", linkedin=None, fixture=False):
     key = key or f"manual-{digest}"
     previous = Brief.objects.filter(owner=owner, key=key).select_related("article").first()
     if previous:
+        if previous.offer and previous.offer not in OFFER_STAGES:
+            raise ValidationError("This brief belongs to a retired offer.")
         return previous.article
     overlap = exclude_old_briefs(owner, values["question"], values["title"])
     brief = Brief.objects.create(owner=owner, key=key, overlap=overlap, linkedin=linkedin, fixture=fixture,

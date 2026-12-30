@@ -26,9 +26,12 @@ class AssignmentForm(OperationForm):
     channel = serializers.ChoiceField(choices=MessageVariant.Channel)
 
 
+AVAILABLE_VARIANTS = MessageVariant.objects.exclude(campaign__retired=True)
+
+
 class VariantsAPI(CRMView):
     def get(self, request):
-        variants = MessageVariant.objects.select_related("campaign").annotate(
+        variants = AVAILABLE_VARIANTS.select_related("campaign").annotate(
             assigned=Count("lead_assignments", distinct=True),
             touches=Count("activity", filter=Q(activity__kind__iexact="outbound touch"), distinct=True),
             replies=Count("activity", filter=Q(activity__kind__in=["Reply", "Reply Received"]), distinct=True),
@@ -50,7 +53,7 @@ def assign_message_variant(prospect_id, data, actor, at):
     def apply():
         prospect = get_object_or_404(Prospect.objects.select_for_update(), pk=prospect_id)
         variant_id, channel = data["variant"], data["channel"]
-        variant = get_object_or_404(MessageVariant, pk=variant_id) if variant_id else None
+        variant = get_object_or_404(AVAILABLE_VARIANTS, pk=variant_id) if variant_id else None
         if variant and (
             variant.channel != channel or (variant.campaign_id and variant.campaign_id != prospect.campaign_ref_id)
         ):

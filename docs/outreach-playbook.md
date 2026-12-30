@@ -8,13 +8,13 @@ Use **Apollo** to send emails, look up contact details, and display tasks. Use *
 
 | Measure | Operating target |
 |---|---|
-| New qualified companies | **10 per offer per workday** across five offers. Count each distinct buying company once. Track qualification, outreach readiness, and confirmed scheduling separately. |
-| Email | Start with **four Apollo sequences**. Schedule each ready account whose offer has an approved sequence mapping and available mailbox capacity. |
+| New qualified companies | **10 per offer per workday** across four offers, for 40 total. Count each distinct buying company once. Track qualification, outreach readiness, and confirmed scheduling separately. |
+| Email | Start with **three Apollo sequences**. Schedule each ready account whose offer has an approved sequence mapping and available mailbox capacity. |
 | Manual outreach | **50 calls and 50 LinkedIn actions per workday** from earlier outreach cohorts. These are execution targets. Every eligible call task is created when due, including when the existing backlog exceeds 50. |
 | Markets | Source in the **US, UK, Canada, and Australia**. Review live buyer requests daily alongside proactive sourcing. |
 | Data costs | Start with free sources outside Apollo and OpenAI. Use permitted public feeds and avoid relying on paid exports or review coverage unless separately approved. |
 
-**Before activation:** enter the four offer-to-sequence mappings after the Google Docs copy is approved, confirm the prebuilt product scope, verify Apollo plan access, and set mailbox limits and task delays. Keep email enrollment disabled for any offer without an approved mapping. The sourcing target still applies. Track expected volume and actual shortfalls without weakening screening rules.
+**Before activation:** enter the three offer-to-sequence mappings after the Google Docs copy is approved, confirm the prebuilt product scope, verify Apollo plan access, and set mailbox limits and task delays. Keep email enrollment disabled for any offer without an approved mapping. The sourcing target still applies. Track expected volume and actual shortfalls without weakening screening rules.
 
 ## 2. Source and screen by offer
 
@@ -30,12 +30,6 @@ The Apollo company intake screens Free Fit Check before Prebuilt. Both searches 
 | **Prebuilt shortlist** | Apollo finds Monday.com and 300–1,000 employees. TheirStack confirms Monday.com use. |
 
 Qualify ten new companies per offer per weekday. Save the first qualified opening offer before running the next offer. Qualified companies enter the CRM. Rejected and needs-more-info results stay in the company screening log. The screening worker never starts outreach. Confirm workflow, spend and switching constraints during sales discovery.
-
-### Adobe Commerce migration
-
-Import the Adobe Commerce customer export and release batches after deduplication. Recheck the live storefront, confirm evidence for Adobe Commerce, and match the store to its operator. Keep confirmed stores in the list. Tag multiple storefronts or regions, B2B workflows, subscriptions, integrations, and bespoke checkout to guide scoping and delivery assessment.
-
-Store version, edition details and Cloud status as unknown when unverified. Only use version- or Cloud-specific claims in outreach when the evidence supports them. Requests to move **to** Adobe Commerce go through §3.
 
 ### Drupal 7 migration
 
@@ -77,7 +71,7 @@ and [Tavily API credits](https://docs.tavily.com/documentation/api-credits).
 
 ## 3. Monitor live buyer requests
 
-Track rescue or stabilization, legacy modernization, version upgrades, SaaS purchase or renewal, and migration from Shopify or Magento Open Source **to** Adobe Commerce.
+Track rescue or stabilization, legacy modernization, version upgrades, and SaaS purchase or renewal.
 
 | Market | Collection guide |
 |---|---|
@@ -100,7 +94,6 @@ Record buyer, original notice, scope and direction, publication date, deadline, 
 |---|---|---|
 | Free Fit Check | Workflow or tool owner | Finance or Operations and the required executive |
 | Prebuilt | Lead accountable for the target workflow | Technical or Operations owner of a switch and the required executive |
-| Adobe Commerce | Ecommerce or Digital Commerce lead | Technical commerce lead or COO and the required executive |
 | Drupal 7 | Web, Digital, Marketing or Membership owner | IT or program owner and the required executive |
 | Rescue | Founder or affected Product lead | Product, Engineering or Operations counterparts, including the executive if they are not first |
 
@@ -110,7 +103,7 @@ Record buyer, original notice, scope and direction, publication date, deadline, 
 
 | Workflow | Operating guide |
 |---|---|
-| **Email** | Apollo sends the four approved email-only sequences. Keep one active cold sequence per company. The worker enrolls buyer one against the saved mapping and records prior activity, mailbox availability and confirmed enrollment. Apply country and channel eligibility and suppression at scheduling. |
+| **Email** | Apollo sends the three approved email-only sequences. Keep one active cold sequence per company. The worker enrolls buyer one against the saved mapping and records prior activity, mailbox availability and confirmed enrollment. Apply country and channel eligibility and suppression at scheduling. |
 | **Calls** | **Use standalone Apollo tasks.** Once Apollo records Email 1 as sent and the configured delay passes, the worker creates a task for each due action if the company has verified US HQ, the contact has a usable Apollo phone, and there is no reply, hold or suppression. Assign a suitable local calling window. Task creation ignores queue size. If 63 calls are due, create 63 tasks and carry unfinished work forward. Non-US and unknown-HQ accounts generate zero call tasks. |
 | **LinkedIn** | Create a standalone task for each eligible due action with a verified profile, the reason for contact and supporting link. Execute manually. As a starting default, avoid placing two manual channels on the same company on the same day. |
 | **Next buyer** | On silence, advance two business days after the previous cadence finishes with confirmed sends. Recheck role and eligibility. A referral or hard bounce with no useful alternate channel can accelerate handoff. Snooze out-of-office replies. A substantive reply or live conversation pauses cold outreach. Apply opt-outs and company-wide rejection at the appropriate scope and cancel affected queued work. |
@@ -118,7 +111,7 @@ Record buyer, original notice, scope and direction, publication date, deadline, 
 
 **Apollo setup:** omit native Call steps from the shared sequences and disable any unnecessary call-generating rules on those sequences. Apollo creates native tasks when contacts reach a manual step, and that step can hold subsequent email. The worker triggers standalone tasks from actual sent-email activity, so no change to Apollo’s native sequence behavior is required. Reconcile any pre-existing call tasks when switching. Enable Apollo’s same-account email reply protection and use a worker-level hold for cross-channel outcomes. [Apollo task behavior](https://knowledge.apollo.io/hc/en-us/articles/28705458602125-Tasks-Overview) · [Sent-email lookup](https://docs.apollo.io/reference/search-for-outreach-emails) · [Create Task](https://docs.apollo.io/reference/create-a-task) · [Skip Task](https://docs.apollo.io/reference/skip-a-task) · [Sequence rulesets](https://knowledge.apollo.io/hc/en-us/articles/4409396858509-Manage-Sequence-Rulesets)
 
-**Email capacity:** reserve scheduled follow-ups before enrolling new contacts. At 50 new companies per workday and three email steps, the steady-state ceiling is up to **150 daily sends** for one buyer per company or **450** for three. At 40 total sends per mailbox, that is **4 or 12 mailboxes** respectively before headroom. These are planning ceilings. Actual launch volume depends on the four mappings, available mailboxes and account outcomes. Forecast US call inventory separately from total sourcing volume.
+**Email capacity:** reserve scheduled follow-ups before enrolling new contacts. At 30 new companies per workday across the three mapped offers and three email steps, the steady-state ceiling is up to **90 daily sends** for one buyer per company or **270** for three. At 40 total sends per mailbox, that is **3 or 7 mailboxes** respectively before headroom. These are planning ceilings. Actual launch volume depends on the three mappings, available mailboxes and account outcomes. Forecast US call inventory separately from total sourcing volume.
 
 ## 6. Daily operation and audit
 
@@ -141,12 +134,12 @@ Use the [Google Sheets CRM](https://docs.google.com/spreadsheets/d/1oqZRGjR12Q9H
 | Order | Acceptance check |
 |---|---|
 | **1. Identity and audit** | A duplicate import, company alias, or re-screen cannot change an assigned offer. Apollo company intake prioritizes Free Fit Check and fixture intake preserves balanced pairs. Every disposition is traceable to a versioned screening record. |
-| **2. Existing feeds and execution** | Verify Apollo API access, task permissions, and status readback. Preview contact imports and confirm the four approved mappings on controlled records. A US task becomes due even with 50+ calls open. A UK account receives zero call tasks and continues its email sequence. An uncertain write cannot duplicate a task. |
+| **2. Existing feeds and execution** | Verify Apollo API access, task permissions, and status readback. Preview contact imports and confirm the three approved mappings on controlled records. A US task becomes due even with 50+ calls open. A UK account receives zero call tasks and continues its email sequence. An uncertain write cannot duplicate a task. |
 | **3. Drupal and buyer requests** | Pilot about 100 Drupal properties. Confirm that personal and truly minimal sites fail, content-rich informational sites pass when Drupal 7 is verified, and qualifying live subsites survive. Check duplicate and amended notices and their routing. |
 | **4. Rescue discovery** | Compare roughly 100 unique Web SaaS products per discovery lane, with mobile measured separately. Log products with usable dated evidence, ICP passes, matched buying companies and verified rosters. At 5% end-to-end yield, ten ready companies require 200 fresh candidates a day. At 2%, they require 500. Measure free-source yield before depending on it. |
 | **5. Re-engagement and launch** | Verify replies and holds stop cold outreach, opt-outs survive re-screening, and a returning executive keeps their assignment. Preview the full pipeline, then release small batches and raise volume as data and mailbox capacity allow. |
 
-**Status:** operating design. The updated Google Docs copy and four Apollo mappings are pending. Lead yield, mailbox capacity and account-specific integrations require live validation. OpenAI API billing is separate from the ChatGPT subscription. [OpenAI billing documentation](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
+**Status:** operating design. The updated Google Docs copy and three Apollo mappings are pending. Lead yield, mailbox capacity and account-specific integrations require live validation. OpenAI API billing is separate from the ChatGPT subscription. [OpenAI billing documentation](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform)
 
 ### Operating Drupal 7 inventory
 

@@ -20,7 +20,7 @@ ROOT_URLCONF = "calibre.urls"
 INSTALLED_APPS = [
     "django.contrib.admin", "django.contrib.auth", "django.contrib.contenttypes",
     "django.contrib.sessions", "django.contrib.messages", "django.contrib.staticfiles", "rest_framework", "gtm", "gtm.crm", "gtm.linkedin", "gtm.dialer", "gtm.networking", "gtm.blog",
-    "gtm.drupal", "gtm.rescue", "gtm.saas", "gtm.measurement",
+    "gtm.drupal", "gtm.rescue", "gtm.saas", "gtm.measurement", "gtm.contacts",
 
 ]
 MIDDLEWARE = [

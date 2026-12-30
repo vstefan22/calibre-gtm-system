@@ -141,7 +141,7 @@ class IntakeAPI(WorkspaceAPI):
 
 class ApolloCandidatesAPI(WorkspaceAPI):
     def get(self, request, candidate_id=None):
-        items = ApolloCompany.objects.filter(page__run__scope=scope()).select_related("page__run")
+        items = ApolloCompany.objects.filter(page__run__scope=scope(), page__offer__in=OFFERS).select_related("page__run")
         if candidate_id:
             item = get_object_or_404(items, pk=candidate_id)
             return Response(

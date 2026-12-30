@@ -31,11 +31,6 @@ RULES = {
     Offer.PREBUILT: {
         "named_product": "The evidence identifies the target SaaS product by name for this company.",
     },
-    Offer.ADOBE: {
-        "live": "The storefront is publicly reachable and operating at the observed URL.",
-        "operator": "The evidence identifies the company operating that storefront.",
-        "adobe": "The evidence identifies the storefront edition as Adobe Commerce.",
-    },
     Offer.DRUPAL: {
         "live": "The evidence verifies the live production site or subsite at the final URL after redirects.",
         "drupal7": "A direct marker or current owner documentation identifies Drupal 7 on that exact site or subsite.",
@@ -95,7 +90,7 @@ def evaluate(evidence):
     common = {"market": facts["country"] in MARKETS if facts["country"] else None}
     lanes = facts["offers"]
     results = {}
-    applicable = set(lanes)
+    applicable = set(lanes).intersection(Offer.values)
     if applicable & {Offer.FIT, Offer.PREBUILT}:
         applicable.update({Offer.FIT, Offer.PREBUILT})
     for offer in sorted(applicable):
@@ -136,12 +131,12 @@ CURRENT_SCREEN_ORDER = ("-evidence__observed_at", "-created_at")
 
 
 def current_import_screens():
-    return Screening.objects.filter(Q(reason="import", version=VERSION) | Q(reason="drupal"))
+    return Screening.objects.filter(Q(reason="import", version=VERSION) | Q(reason__in=["drupal","apollo_saas","rescue"]))
 
 
 def latest_screen(company):
     return Screening.objects.filter(company=company).filter(
-        Q(reason="import", version=VERSION) | Q(reason__in=["apollo_saas", "drupal"]),
+        Q(reason="import", version=VERSION) | Q(reason__in=["apollo_saas", "drupal", "rescue"]),
     ).select_related("evidence").order_by(*CURRENT_SCREEN_ORDER).first()
 
 
@@ -150,7 +145,7 @@ def latest_evidence(company):
 
 
 def preview_route(screening):
-    statuses = {offer: data["status"] for offer, data in screening.results.items()}
+    statuses = {offer: data["status"] for offer, data in screening.current_results.items()}
     if any(status in (Result.UNKNOWN, Result.CONFLICT) for status in statuses.values()):
         return []
     if screening.evidence.facts.get("formal_bid"):
@@ -186,7 +181,7 @@ def rescreen_existing():
     serialize_intake()
     for company in Company.objects.select_for_update().order_by("pk"):
         evidence = latest_evidence(company)
-        if evidence and evidence.source_run.source not in {"Apollo Companies", "Simulated Apollo Companies", "Drupal 7 CSV"}:
+        if evidence and evidence.source_run.source not in {"Apollo Companies", "Simulated Apollo Companies", "Drupal 7 CSV", "Rescue decision"}:
             screen(evidence)
     allocate()
 

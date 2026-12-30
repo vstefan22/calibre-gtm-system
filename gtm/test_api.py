@@ -53,6 +53,23 @@ class WorkspaceAPITests(TestCase):
             reverse(f"api-work-{action}", args=[self.item.pk]), data, format="json", HTTP_X_CSRFTOKEN=self.csrf,
         )
 
+    def test_history_only_displays_and_routes_current_offers(self):
+        from .intake import preview_route
+
+        self.signed_in()
+        screen = self.item.message.enrollment.assignment.screening
+        screen.results["adobe"] = {"status": "conflict", "checks": {}}
+        screen.save(update_fields=["results"])
+        self.assertEqual(preview_route(screen), [Offer.FIT])
+        path = reverse("api-screening")
+        self.assertEqual(self.client.get(path, {"offer": "adobe"}).status_code, 400)
+        queue = self.client.get(path, {"history": "1", "result": ""}).json()
+        self.assertEqual(len(queue["rows"][0]["offers"]), 2)
+        detail = self.client.get(reverse("api-company", args=[screen.company_id])).json()
+        self.assertEqual({r["code"] for r in detail["screens"][0]["offers"]}, {"fit", "prebuilt"})
+        screen.refresh_from_db()
+        self.assertIn("adobe", screen.results)
+
     def test_screening_queue_filters_failed_offer_and_keeps_history(self):
         path = reverse("api-screening")
         self.assertEqual(self.client.get(path).status_code, 403)

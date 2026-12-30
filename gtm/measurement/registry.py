@@ -141,7 +141,6 @@ GATES = {
         "Integrations",
         "Price tier",
     ],
-    "adobe": ["Edition", "Integration dependencies", "Downtime", "Migration scope"],
     "drupal": ["Production version", "Site significance", "Migration scope", "Sponsor"],
     "rescue": [
         "Current failure",

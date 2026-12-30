@@ -17,7 +17,7 @@ from rest_framework.test import APIClient
 from . import chatgpt
 from .jobs import advance, queue_week
 from .models import Review
-from .openai_editorial import ChatGPTEditorialProvider, parse_stream
+from .openai_editorial import ChatGPTEditorialProvider, WritingOutput, decode_output, parse_stream, result_content
 from .providers import ProviderBlocked, ProviderUnavailable, ReviewerInput
 from .services import next_monday
 
@@ -232,6 +232,53 @@ class ChatGPTConnectionTests(TestCase):
         self.assertNotIn("private input", run.error)
         self.assertTrue(run.steps.get(item="public-research", status="done").output["citations"])
 
+    def test_resume_eighth_correction_preserves_nineteen_completed_steps(self):
+        self.enable()
+        at = timezone.now()
+        run = queue_week(self.owner, next_monday(at), manual=True)
+        ideas = [dict(angle=f"Angle {i}", reader="Operator", takeaway="Explain a trade-off.",
+                      tags=[f"theme-{i}"], format="text", source_ids=[], gaps=[], date_sensitive=False,
+                      evergreen=True) for i in range(9)]
+        writer = dict(copy="Describe the trade-off before making a decision.", format="text",
+                      asset_ids=[], claim_candidates=[])
+        review = dict(style_feedback="", decision="ready", rationale="Clear advice.", checks=[])
+        streams = [completed("Research", public=True), completed(json.dumps({"ideas": ideas}))]
+        streams.extend(completed(json.dumps(writer)) for _ in range(9))
+        streams.extend(completed(json.dumps(review)) for _ in range(7))
+        streams.extend([completed(json.dumps({**review, "style_feedback": "Shorten the opening."})),
+                        completed('{"copy":"truncated')])
+        with patch("gtm.linkedin.openai_editorial.request_openai", side_effect=streams):
+            for _ in range(30):
+                if not advance(run.batch_id, at):
+                    break
+        run.refresh_from_db()
+        self.assertEqual(run.status, "failed")
+        self.assertFalse(advance(run.batch_id, at + timedelta(hours=1)))
+        saved = run.steps.filter(status="done")
+        checkpoints = list(saved.values_list("pk", "attempts", "output"))
+        self.assertEqual(len(checkpoints), 19)
+        failed = run.steps.get(status="failed")
+        self.assertTrue(failed.item.endswith(":1"))
+        self.assertIn("malformed", failed.error)
+        response = self.client.post("/api/linkedin/week/", {"monday": str(run.batch.monday)}, format="json")
+        self.assertEqual(response.status_code, 202)
+        revised = {**writer, "copy": "Name the trade-off. Then decide what to do."}
+        remaining = [completed(json.dumps(item)) for item in (revised, review, review)]
+        with patch("gtm.linkedin.openai_editorial.request_openai", side_effect=remaining) as api:
+            for _ in range(10):
+                if not advance(run.batch_id, at):
+                    break
+        self.assertEqual(api.call_count, 3)
+        first = json.loads(api.call_args_list[0].kwargs["data"]["input"][0]["content"])
+        self.assertEqual(first["correction"]["copy"], writer["copy"])
+        self.assertIn("Shorten the opening.", first["correction"]["feedback"])
+        failed.refresh_from_db()
+        self.assertEqual((failed.status, failed.attempts), ("done", 2))
+        self.assertCountEqual(checkpoints, saved.filter(pk__in=[row[0] for row in checkpoints])
+                              .values_list("pk", "attempts", "output"))
+        run.refresh_from_db()
+        self.assertEqual(run.status, "complete", run.error)
+
     def test_three_stages_use_catalog_restore_progress_and_stop_on_quota(self):
         self.enable()
         at = timezone.now()
@@ -290,6 +337,18 @@ class ChatGPTConnectionTests(TestCase):
 
 
 class ChatGPTContractTests(SimpleTestCase):
+    def test_writer_formatting_recovery_keeps_copy_and_validates_contract(self):
+        raw = '```json\n{"copy":"First paragraph.\n\nNext, }","format":"text","asset_ids":[],"claim_candidates":[],}\n```'
+        result = {"output": [
+            {"type": "message", "phase": "commentary", "content": [{"type": "output_text", "text": "Editing"}]},
+            {"type": "message", "phase": "final_answer", "content": [{"type": "output_text", "text": raw}]},
+        ]}
+        self.assertEqual(decode_output(result_content(result)[0], WritingOutput)["copy"], "First paragraph.\n\nNext, }")
+        for broken in ('{"copy":"partial', '{} {}', '{"copy":"missing fields"}', 'Just a draft'):
+            with self.assertRaises(ProviderBlocked):
+                decode_output(broken, WritingOutput)
+
+
     def test_incomplete_reason_and_transient_failure_are_safe(self):
         incomplete = {"type": "response.incomplete", "response": {
             "incomplete_details": {"reason": "max_output_tokens"},

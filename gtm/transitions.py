@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 from .eligibility import relationship_reason
 from .models import (
-    Enrollment, Hold, Message, OutboxAction, Suppression, TouchEvent, WorkItem,
+    Enrollment, Hold, Message, Offer, OutboxAction, Suppression, TouchEvent, WorkItem,
 )
 
 
@@ -51,14 +51,16 @@ def stop_enrollment(enrollment):
 
 
 def enforce_holds(company, at):
+    assignment = getattr(company, "assignment", None)
+    retired = assignment and assignment.offer not in Offer.values
     for enrollment in Enrollment.objects.filter(company=company).exclude(state="stopped").select_related("slot__contact"):
-        if relationship_reason(company, enrollment.slot, "email", at):
+        if retired or relationship_reason(company, enrollment.slot, "email", at):
             stop_enrollment(enrollment)
     for item in WorkItem.objects.filter(message__enrollment__company=company).exclude(
         state__in=[WorkItem.State.DONE, WorkItem.State.HELD, WorkItem.State.REMOTE_DONE, WorkItem.State.REMOVED],
     ).select_related("message__enrollment__slot__contact"):
         slot = item.message.enrollment.slot
-        if reason := relationship_reason(company, slot, item.channel, at):
+        if reason := ("Opening offer retired" if retired else relationship_reason(company, slot, item.channel, at)):
             cancel_work(item, reason)
 
 

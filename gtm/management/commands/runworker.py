@@ -20,6 +20,7 @@ class Command(BaseCommand):
         parser.add_argument("--loop", action="store_true", help="Run every five seconds until stopped.")
         parser.add_argument("--ownership", action="store_true", help="Only process queued public ownership research.")
         providers = parser.add_mutually_exclusive_group()
+        providers.add_argument("--contacts", action="store_true", help="Process reserved simulated contact records only.")
         providers.add_argument("--measurement", action="store_true", help="Evaluate commercial evidence only, without dispatch.")
         providers.add_argument("--drupal", action="store_true", help="Screen Drupal websites and release qualified inventory.")
         providers.add_argument("--saas", action="store_true", help="Process only Apollo company screening.")
@@ -30,7 +31,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         while True:
-            if options["drupal"]:
+            if options["contacts"]:
+                from gtm.contacts.services import drain
+                drain(now())
+            elif options["drupal"]:
                 from gtm.drupal.services import drain
                 drain()
             elif options["measurement"]:

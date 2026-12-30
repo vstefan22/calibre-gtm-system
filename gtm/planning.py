@@ -28,6 +28,8 @@ def schedule_company(company_id, at):
     if current:
         plan_tasks(current, at)
         return
+    if not company.domain.endswith(".example"):
+        return
     if assignment.offer not in SIMULATED_SEQUENCES:
         return
     if OutboxAction.objects.filter(
@@ -37,7 +39,9 @@ def schedule_company(company_id, at):
     latest = enrollments.order_by("-round", "-created_at").first()
     if latest is None:
         if not campaign_reason(company, assignment, at):
-            enroll(company, assignment, company.roster.filter(rank=1, ended_at=None).first(), 1, at)
+            for slot in company.roster.filter(ended_at=None).order_by("rank"):
+                if enroll(company, assignment, slot, 1, at):
+                    break
         return
     if latest.round == 1 and latest.finished_at:
         plan_handoff(company, assignment, latest, at)
@@ -46,7 +50,9 @@ def schedule_company(company_id, at):
 
 
 def enroll(company, assignment, slot, round_number, at):
-    if slot is None or not slot.contact.email:
+    if slot is None or not slot.contact.email or not slot.contact.email.endswith(".example"):
+        return False
+    if hasattr(slot,"recommendation") and not slot.recommendation.job.released:
         return False
     if relationship_reason(company, slot, "email", at) or feed_reason(at, "replies", "enrollments"):
         return False
@@ -62,7 +68,11 @@ def plan_handoff(company, assignment, latest, at):
     due = latest.finished_at if accelerated else business_days(latest.finished_at, 2)
     if at < due or campaign_reason(company, assignment, at):
         return
-    next_slots = company.roster.filter(rank__gt=latest.slot.rank, ended_at=None).order_by("rank")
+    next_slots = company.roster.filter(ended_at=None).exclude(
+        contact_id__in=Enrollment.objects.filter(company=company, round=1).values("slot__contact_id")
+    ).order_by("rank")
+    if not hasattr(latest.slot, "recommendation"):
+        next_slots = next_slots.filter(rank__gt=latest.slot.rank)
     for slot in next_slots:
         if enroll(company, assignment, slot, latest.round, at):
             break
@@ -70,6 +80,8 @@ def plan_handoff(company, assignment, latest, at):
 
 def plan_reentry(company, assignment, enrollments, at):
     last_executive = enrollments.filter(slot__executive=True).order_by("-round", "-created_at").first()
+    if not last_executive:
+        last_executive = enrollments.order_by("-round", "-created_at").first()
     if not last_executive:
         return
     touches = TouchEvent.objects.filter(contact=last_executive.slot.contact, company=company).filter(

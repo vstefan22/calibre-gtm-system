@@ -19,6 +19,19 @@ NOW = datetime(2026, 12, 7, 16, tzinfo=timezone.utc)
 
 
 class IntakeTests(TestCase):
+    def test_retired_offer_cannot_dispatch_or_be_reassigned(self):
+        import_batch([row("retired", offers={"adobe": {"live": True}})], NOW, "old")
+        screen = Screening.objects.get()
+        self.assertFalse(screen.results)
+        self.assertIn("adobe", screen.evidence.facts["offers"])
+        original = OfferAssignment.objects.create(company=screen.company, screening=screen, offer="adobe")
+        import_batch([row("retired")], NOW + timedelta(days=1), "again")
+        run_worker(NOW + timedelta(days=1))
+        self.assertEqual(OfferAssignment.objects.get(), original)
+        self.assertEqual(original.get_offer_display(), "Retired offer")
+        self.assertFalse(Enrollment.objects.exists())
+        self.assertFalse(OutboxAction.objects.exists())
+
     def test_duplicates_alias_history_and_immutable_assignment(self):
         company = row("original")
         company["aliases"] = ["alias"]
@@ -274,8 +287,8 @@ class WorkerTests(TestCase):
         self.assertEqual(next_round.state, Enrollment.State.ACTIVE)
         self.assertEqual(Reentry.objects.get().disposition, "Released")
 
-    def test_incomplete_pilot_roster_holds_enrollment(self):
+    def test_partial_pilot_roster_allows_enrollment(self):
         import_batch([row("small", roster_size=2)], NOW, "roster")
         run_worker(NOW)
         self.assertEqual(OfferAssignment.objects.count(), 1)
-        self.assertFalse(Enrollment.objects.exists())
+        self.assertEqual(Enrollment.objects.count(), 1)

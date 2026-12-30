@@ -6,7 +6,15 @@ from django.db.models.functions import Lower
 from gtm.models import Offer, Record
 
 
+class CampaignCatalog(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(retired=False)
+
+
 class Campaign(Record):
+    objects = CampaignCatalog()
+    retired = models.BooleanField(default=False, editable=False)
+
     class Status(models.TextChoices):
         PREPARATION = "in_preparation", "In preparation"
         ACTIVE = "active", "Active"

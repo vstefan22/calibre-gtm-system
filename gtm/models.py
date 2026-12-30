@@ -33,7 +33,6 @@ class WorkspacePreference(models.Model):
 class Offer(models.TextChoices):
     FIT = "fit", "Free Fit Check"
     PREBUILT = "prebuilt", "Prebuilt shortlist"
-    ADOBE = "adobe", "Adobe Commerce migration"
     DRUPAL = "drupal", "Drupal 7 migration"
     RESCUE = "rescue", "Software Rescue"
 
@@ -95,6 +94,10 @@ class Screening(Record):
             ),
         ]
 
+    @property
+    def current_results(self):
+        return {code: result for code, result in self.results.items() if code in Offer.values}
+
 
 class ExperimentPair(Record):
     pass
@@ -107,6 +110,9 @@ class OfferAssignment(Record):
     pair = models.ForeignKey(ExperimentPair, models.PROTECT, null=True)
     reason = models.CharField(max_length=120)
     campaign_version = models.CharField(max_length=24, default="synthetic-v1")
+
+    def get_offer_display(self):
+        return dict(Offer.choices).get(self.offer, "Retired offer")
 
     class Meta:
         constraints = [
@@ -121,7 +127,7 @@ class OfferAssignment(Record):
 class Contact(Record):
     person_key = models.CharField(max_length=120, unique=True)
     name = models.CharField(max_length=120)
-    apollo_id = models.CharField(max_length=120, unique=True)
+    apollo_id = models.CharField(max_length=120, unique=True, null=True)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=32, blank=True)
     linkedin = models.URLField(blank=True)
@@ -222,6 +228,7 @@ class WorkItem(Record):
         REMOTE_DONE = "remote_done", "Completed in Apollo · outcome unknown"
         REMOVED = "removed", "Removed in Apollo"
 
+    attempt = models.PositiveSmallIntegerField(default=1)
     message = models.ForeignKey(Message, models.PROTECT, related_name="work")
     channel = models.CharField(max_length=12, choices=[("call", "Call"), ("linkedin", "LinkedIn")])
     due_at = models.DateTimeField()
@@ -234,7 +241,7 @@ class WorkItem(Record):
     version = models.PositiveIntegerField(default=1)
 
     class Meta:
-        constraints = [models.UniqueConstraint(fields=["message", "channel"], name="unique_message_task")]
+        constraints = [models.UniqueConstraint(fields=["message", "channel", "attempt"], name="unique_message_attempt")]
 
 
 class OutboxAction(Record):

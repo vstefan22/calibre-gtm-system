@@ -39,7 +39,15 @@ class VoiceVersion(Record):
         constraints = [models.UniqueConstraint(fields=["settings", "number"], name="blog_voice_version")]
 
 
+class LibrarySources(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(retired=False)
+
+
 class Source(Record):
+    objects = LibrarySources()
+    retired = models.BooleanField(default=False, editable=False)
+
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     previous = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True)
     kind = models.CharField(max_length=20, choices=[
@@ -91,7 +99,14 @@ class Brief(Record):
         constraints = [models.UniqueConstraint(fields=["owner", "key"], name="blog_brief_identity")]
 
 
+class CurrentArticles(models.Manager):
+    def get_queryset(self):
+        return super().get_queryset().filter(brief__offer__in=["", *Offer.values])
+
+
 class Article(Record):
+    objects = CurrentArticles()
+
     class State(models.TextChoices):
         BRIEF = "brief", "Brief"
         DRAFTING = "drafting", "Drafting"
@@ -122,7 +137,14 @@ class Revision(Record):
         constraints = [models.UniqueConstraint(fields=["article", "number"], name="blog_revision_number")]
 
 
+class RunQuerySet(models.QuerySet):
+    def current(self):
+        return self.filter(Q(article=None) | Q(article__in=Article.objects.all()))
+
+
 class Run(Record):
+    objects = RunQuerySet.as_manager()
+
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     article = models.ForeignKey(Article, on_delete=models.PROTECT, null=True, related_name="runs")
     revision = models.ForeignKey(Revision, on_delete=models.PROTECT, null=True, related_name="runs")

@@ -7,9 +7,9 @@ from django.db.models import Count, Q
 from .intake import latest_screen
 from .models import FeedCoverage, Hold, Offer, Screening, Suppression
 
-# These mappings are simulator-only. The four live mappings are pending.
+# These mappings are simulator-only. The three live mappings are pending.
 SIMULATED_SEQUENCES = {
-    Offer.FIT: "sim-fit", Offer.PREBUILT: "sim-prebuilt", Offer.ADOBE: "sim-adobe", Offer.DRUPAL: "sim-drupal",
+    Offer.FIT: "sim-fit", Offer.PREBUILT: "sim-prebuilt", Offer.DRUPAL: "sim-drupal",
 }
 OPEN_ENROLLMENTS = ("pending", "active", "scheduled", "stopping")
 ACTIVE_ENROLLMENTS = ("active", "scheduled")
@@ -78,11 +78,13 @@ WORK_FEEDS = ("sends", "replies", "tasks")
 
 
 def campaign_evidence_reason(screening, offer, at):
+    if offer not in Offer.values:
+        return "Opening offer retired"
     if not screening or screening.results.get(offer, {}).get("status") != Screening.Result.PASS:
         return "Assigned offer requires a passing screen"
     evidence = screening.evidence
-    freshness = timedelta(days=7 if offer in (Offer.DRUPAL, Offer.ADOBE) else 30)
-    if evidence.observed_at < at - freshness:
+    freshness = timedelta(days=7 if offer == Offer.DRUPAL else 30)
+    if screening.reason != "apollo_saas" and evidence.observed_at < at - freshness:
         return "Refresh company evidence"
     if evidence.facts.get("formal_bid"):
         return "Use the buyer's formal submission route"
@@ -90,10 +92,8 @@ def campaign_evidence_reason(screening, offer, at):
 
 
 def roster_reason(total, executives):
-    if total != 3:
-        return "Three distinct current verified buyers required"
-    if not executives:
-        return "Verified owner, founder or CEO required"
+    if not total:
+        return "A current verified decision-maker is required"
     return ""
 
 

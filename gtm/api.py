@@ -148,7 +148,7 @@ class ScreeningAPI(WorkspaceAPI):
                 "observed_at": item.evidence.observed_at, "source_url": item.evidence.url,
                 "offers": [{"offer": Offer(value).label, "result": Screening.Result(finding["status"]).label,
                             "checks": [check["label"] for check in finding["checks"].values() if check["status"] != "pass"]}
-                           for value, finding in item.results.items() if not offer or value == offer],
+                           for value, finding in item.current_results.items() if not offer or value == offer],
             } for item in page],
             "offers": dict(Offer.choices), "results": dict(Screening.Result.choices), "page": page_data(page),
         })

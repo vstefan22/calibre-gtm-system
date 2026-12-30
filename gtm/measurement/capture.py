@@ -41,7 +41,7 @@ class Input(serializers.Serializer):
     )
     reference = serializers.CharField(max_length=240, allow_blank=True, default="")
     evidence = serializers.CharField(max_length=4000)
-    offer = serializers.CharField(max_length=80, allow_blank=True, default="")
+    offer = serializers.ChoiceField(choices=list(GATES), allow_blank=True, default="")
     data = serializers.DictField(default=dict)
     reason = serializers.CharField(allow_blank=True, default="")
     revision = serializers.IntegerField(default=1, min_value=1)
@@ -241,6 +241,7 @@ def validate_data(kind, d):
 
 
 def qualification(offer, d):
+    check(offer in GATES, "Choose a current offer")
     requirements = COMMON + GATES[offer]
     missing = [k for k in requirements if d["gates"].get(k) != "pass"]
     result = {"missing": missing, "passed": not missing}

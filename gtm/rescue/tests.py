@@ -36,7 +36,7 @@ class QualificationTests(TestCase):
         self.assertEqual(self.candidate.decisions.count(), 1)
         self.assertEqual(Prospect.objects.filter(from_company_intake=True).count(), 1)
         self.assertFalse(Enrollment.objects.exists())
-        self.assertFalse(OfferAssignment.objects.exists())
+        self.assertEqual(OfferAssignment.objects.get().offer,"rescue")
         self.facts["publisher"]["small_founder_led"] = ""
         self.assertEqual(self.result().status, "needs_evidence")
         self.facts["publisher"]["employees"] = 50

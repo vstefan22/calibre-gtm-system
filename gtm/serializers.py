@@ -138,7 +138,7 @@ class ScreeningSerializer(serializers.ModelSerializer):
                     for key, check in result["checks"].items()
                 ],
             }
-            for code, result in screening.results.items()
+            for code, result in screening.current_results.items()
         ]
 
 

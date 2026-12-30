@@ -7,31 +7,27 @@ from .editorial import OFFER_FACTS, OFFER_STAGES
 from .models import Access, Article, Brief, Source, Suitability
 
 SLATE = (
-    ("fit", "decision", "What part of your SaaS bill can you actually remove?", "Finance and operations leads",
+    ("launch-1", "fit", "decision", "What part of your SaaS bill can you actually remove?", "Finance and operations leads",
      "Find the spend that disappears when a workflow moves.", "A cost worksheet with retained tools and renewal dates.",
      ["List subscriptions, usage fees, and renewal dates.", "Mark which contracts or seats will actually be removed.",
       "Compare replacement build, transition, and recurring support costs over the same period."]),
-    ("prebuilt", "decision", "How to evaluate customer-owned work management software", "Operations leads",
+    ("launch-2", "prebuilt", "decision", "How to evaluate customer-owned work management software", "Operations leads",
      "Test a shortlisted option with real workflows and roles.", "A workflow acceptance matrix.",
      ["Select one routine workflow and one unusual exception.", "Test access as each actual role.",
       "Export a representative dataset and record what the export preserves."]),
-    ("drupal", "engineering", "What to inventory before a Drupal 7 migration", "CMS owners",
+    ("launch-3", "drupal", "engineering", "What to inventory before a Drupal 7 migration", "CMS owners",
      "Build a migration inventory that makes cutover decisions easier.", "A content and URL inventory.",
      ["List content types, owners, and protected paths.", "Record a redirect or retirement decision for sample URLs.",
       "Rehearse the export and compare counts and permissions by content type."]),
-    ("adobe", "decision", "What an Adobe Commerce migration needs to preserve", "Ecommerce leads",
-     "Turn checkout and operational dependencies into acceptance criteria.", "An order lifecycle test matrix.",
-     ["Record the edition and deployment scope used today.", "Walk a representative order from checkout to refund.",
-      "Include store-specific promotions, taxes, and integrations in the rehearsal."]),
-    ("rescue", "decision", "Stabilize or rebuild an application that keeps failing?", "Founders and engineering leads",
+    ("launch-5", "rescue", "decision", "Stabilize or rebuild an application that keeps failing?", "Founders and engineering leads",
      "Identify which failures justify a targeted repair or replacement.", "A failure and ownership register.",
      ["Record a symptom, its impact, and the dependency involved.", "Find a way to reproduce one failure and observe a fix.",
       "Estimate one containment option and one replacement option using the same incident scope."]),
-    ("", "engineering", "What should a software handover include?", "Technical leads taking over an application",
+    ("launch-6", "", "engineering", "What should a software handover include?", "Technical leads taking over an application",
      "Prove the receiving team can operate and restore the app.", "A handover rehearsal checklist.",
      ["Ask the receiving team to deploy a harmless change.", "Rehearse a restore in an isolated environment.",
       "Record access owners and assign each unresolved operational risk."]),
-    ("", "industry", "How to test a migration while orders keep coming in", "Commerce operations teams",
+    ("launch-7", "", "industry", "How to test a migration while orders keep coming in", "Commerce operations teams",
      "Reconcile changes across the cutover boundary.", "A cutover reconciliation worksheet.",
      ["Define a cutoff time and choose a reference order ledger.", "Replay late changes and check for duplicate order IDs.",
       "Assign an owner and a threshold for pausing the cutover."]),
@@ -42,7 +38,6 @@ CTA = {
     "fit": "Ask Calibre for a Free Fit Check on one workflow.",
     "prebuilt": "Register interest in the Prebuilt SaaS Shortlist.",
     "drupal": "Ask Calibre to review a proposed Drupal 7 migration scope.",
-    "adobe": "Ask Calibre to review the workflows an Adobe Commerce migration must preserve.",
     "rescue": "Discuss a specific reliability problem with Calibre.",
     "": "Browse practical software delivery guides.",
 }
@@ -56,8 +51,8 @@ def seed(owner, today):
     install(owner, "blog")
     configuration(owner, lock=True)
     articles = []
-    for index, (offer, category, title, reader, takeaway, artifact, steps) in enumerate(SLATE, 1):
-        brief, created = Brief.objects.get_or_create(owner=owner, key=f"launch-{index}", defaults={
+    for key, offer, category, title, reader, takeaway, artifact, steps in SLATE:
+        brief, created = Brief.objects.get_or_create(owner=owner, key=key, defaults={
             "offer": offer, "offer_stage": OFFER_STAGES.get(offer, ""), "category": category,
             "title": title, "question": title, "reader": reader, "takeaway": takeaway, "artifact": artifact,
             "suitability": Suitability.PROFESSIONAL, "fixture": True,
@@ -76,7 +71,7 @@ def seed(owner, today):
 
 def draft(brief):
     offer = brief["offer"]
-    item = next((entry for entry in SLATE if entry[2] == brief["title"]), None)
+    item = next((entry for entry in SLATE if entry[3] == brief["title"]), None)
     if item is None:
         steps = ["Record the current workflow and assign an owner.",
                  "Test the decision against a representative case.", "Document exceptions before acting."]
