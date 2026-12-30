@@ -1,3 +1,4 @@
+import { DiscoveryPanel } from '../contacts/Contacts'
 import { Ledger } from './Ledger'
 import { useQuery } from '@tanstack/react-query'
 import { messageFor } from '../../shared/http'
@@ -10,6 +11,7 @@ export function Operations() {
   const data = operations.data
   return <>
     <header className="page-head"><h1>Operations</h1></header>
+    <DiscoveryPanel/>
     <CompanyIntake/>
     <Ledger/>
     <h2>Outreach health</h2><p>Outreach activity is simulated.</p>

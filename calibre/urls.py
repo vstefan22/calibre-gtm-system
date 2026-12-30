@@ -10,6 +10,7 @@ from gtm.saas import api as saas_api
 from gtm.styles import StyleAPI
 
 urlpatterns = [
+    path("api/contacts/", include("gtm.contacts.api")),
     path("api/drupal/", include("gtm.drupal.api")),
     path("screening/drupal/", workspace_shell, name="drupal-screening"),
     path("api/blog/styles/", StyleAPI.as_view(), {"channel": "blog"}),

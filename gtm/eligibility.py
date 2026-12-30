@@ -43,6 +43,10 @@ def hold_reason(company, at):
 
 
 def relationship_reason(company, slot, channel, at):
+    if hasattr(slot, "recommendation"):
+        from .contacts.services import allowed
+        if slot.recommendation.excluded or not allowed(company,slot.contact,channel):
+            return f"Suppressed for {channel}"
     if suppressed(company, slot.contact, channel):
         return f"Suppressed for {channel}"
     return role_or_hold_reason(slot, at, hold_reason(company, at))
@@ -73,7 +77,7 @@ def fresh_roster(at):
     return Q(ended_at=None, verified_at__gte=at - timedelta(days=30))
 
 
-ROSTER_COUNTS = {"total": Count("pk"), "executives": Count("pk", filter=Q(executive=True))}
+ROSTER_COUNTS = {"total": Count("pk")}
 WORK_FEEDS = ("sends", "replies", "tasks")
 
 
@@ -91,7 +95,7 @@ def campaign_evidence_reason(screening, offer, at):
     return ""
 
 
-def roster_reason(total, executives):
+def roster_reason(total):
     if not total:
         return "A current verified decision-maker is required"
     return ""

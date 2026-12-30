@@ -1002,6 +1002,19 @@ def decide_route(current_scope, route_id, decision, actor, at, offer=None, evide
     facts, rejected = crossover_facts(row, item.page.offer, destination)
     if status == Candidate.Status.QUALIFIED and rejected:
         raise ReviewConflict(rejected)
+    if (decision == "qualify" and route.missing_facts and all(
+        route.evidence.get("signals",{}).get(key,{}).get("status")=="detected"
+        for key in ("salesforce","monday")
+    )):
+        if not evidence.strip():
+            raise ReviewConflict("Record evidence for the missing dual qualification criteria.")
+        route.evidence = {**route.evidence,"dual_confirmation":evidence}
+        route.state = OfferRoute.State.PAIR
+        route.decided_at = at
+        route.decided_by = actor
+        route.save(update_fields=["evidence","state","decided_at","decided_by"])
+        mark_item(item,ApolloCompany.State.ROUTED,"Awaiting balanced SaaS pair.")
+        return route
     reason = "Qualified by manual company review" if decision == "qualify" else "Disqualified by manual company review"
     route.candidate = record_decision(
         run,

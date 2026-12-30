@@ -77,6 +77,13 @@ export function Main() {
         next.delete('page')
         setParams(next)
       }}>Company intake</Button>}
+      <TextField select size="small" label="Buyer discovery" sx={{ minWidth: 170 }} value={params.get('discovery') ?? ''} onChange={e => {
+        const next = new URLSearchParams(params)
+        if (e.target.value) next.set('discovery', e.target.value)
+        else next.delete('discovery')
+        next.delete('page')
+        setParams(next)
+      }}>{['','ready','queued','review','budget','blocked','failed','0','1','2','3'].map(s => <MenuItem key={s} value={s}>{s ? (/^\d$/.test(s) ? s+' of 3 buyers' : title(s)) : 'All'}</MenuItem>)}</TextField>
       <Button variant="outlined" component={Link} to="/">Open Today</Button>
     </Stack>
     <WriteMessage error={write.error} ok={write.isSuccess ? 'Selected prospects initialized.' : undefined}/>
@@ -87,7 +94,8 @@ export function Main() {
         {data.data.rows.length ? data.data.rows.map(p => <TableRow key={p.id}>
           <TableCell><Checkbox slotProps={{input:{'aria-label': 'Select '+p.company_name+' '+p.contact_name}}}
             checked={selected.includes(p.id)} onChange={(_, checked) => setSelected(ids => checked ? [...ids,p.id] : ids.filter(id => id !== p.id))}/></TableCell>
-          <TableCell><Button variant="text" onClick={() => open(p.id)}>{p.company_name || 'Open lead'}</Button></TableCell>
+          <TableCell><Button variant="text" onClick={() => open(p.id)}>{p.company_name || 'Open lead'}</Button>
+          {p.discovery && <div><Link to={'/companies/'+p.company+'/'}>{p.discovery}</Link><br/>{p.buyer_role}<br/>{p.email}<br/>{p.phone}</div>}</TableCell>
           <EditableCell id={p.id} field="contact_name" label="contact" value={p.contact_name}/>
           <EditableCell id={p.id} field="status" label="status" value={p.status} options={catalog?.prospect_statuses ?? []}/>
           <EditableCell id={p.id} field="next_action" label="next action" value={p.next_action} options={catalog?.next_actions ?? []}/>

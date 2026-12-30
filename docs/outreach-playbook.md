@@ -10,7 +10,7 @@ Use **Apollo** to send emails, look up contact details, and display tasks. Use *
 |---|---|
 | New qualified companies | **10 per offer per workday** across four offers, for 40 total. Count each distinct buying company once. Track qualification, outreach readiness, and confirmed scheduling separately. |
 | Email | Start with **three Apollo sequences**. Schedule each ready account whose offer has an approved sequence mapping and available mailbox capacity. |
-| Manual outreach | **50 calls and 50 LinkedIn actions per workday** from earlier outreach cohorts. These are execution targets. Every eligible call task is created when due, including when the existing backlog exceeds 50. |
+| Manual outreach | **Progress toward 120 call attempts and 50 LinkedIn actions per workday** from earlier outreach cohorts. These are execution targets. Every eligible call task is created when due, regardless of backlog. Count first and repeat attempts separately. No target governs telephone enrichment. |
 | Markets | Source in the **US, UK, Canada, and Australia**. Review live buyer requests daily alongside proactive sourcing. |
 | Data costs | Start with free sources outside Apollo and OpenAI. Use permitted public feeds and avoid relying on paid exports or review coverage unless separately approved. |
 
@@ -86,16 +86,16 @@ Record buyer, original notice, scope and direction, publication date, deadline, 
 ## 4. Assign the offer and build the buyer roster
 
 1. **Keep one opening offer per buying company.** Preserve previous assignments from CRM and Apollo history. Choose the offer with the clearest verified reason to reach out when multiple non-experiment offers apply. Hold ambiguous cases.
-2. **Apply the intake channel's SaaS assignment rule.** The Apollo company intake runs Free Fit Check first, then Prebuilt, with one immutable opening offer per company. In legacy fixture intake, randomize eligible Fit Check and Prebuilt overlaps in 50/50 pairs. Assign one to each offer in the same transaction. Carry an odd account forward. Single-offer accounts stay outside the split. Persist the assignment before enrollment and preserve it across imports, shortfalls, and re-engagement.
-3. **Select three distinct current people.** Include an owner, founder or CEO, plus two relevant stakeholders. Usually start with the actual workflow owner. A founder may come first for a small Rescue publisher. If fewer than three roles are verified, record **qualified / roster incomplete** and hold automatic first enrollment under the proposed readiness rule.
+2. **Balance confirmed dual qualifiers.** Assign one Fit and one Prebuilt company in the same transaction. Keep an odd remainder for the next pair. Preserve all previously settled offers.
+3. **Select a relevant decision-maker.** One current verified buyer with an eligible opening channel is sufficient. Prefer up to two complementary alternatives. Apply the [offer hierarchy](contact-discovery.md) and record any contextual override. Missing private budget information does not disqualify a buyer.
 4. **Verify roles and get contact details.** Current employer evidence from a clear Google result is sufficient. Prefer an explicit current LinkedIn role where available. Save the source and date. Check for contradictory or stale results and replace departed people. Use **Apollo only** for email and phone data. Use the verified domain to search Apollo or import accounts and use Find People.
 
 | Offer | Usual first buyer | Additional roles |
 |---|---|---|
-| Free Fit Check | Workflow or tool owner | Finance or Operations and the required executive |
-| Prebuilt | Lead accountable for the target workflow | Technical or Operations owner of a switch and the required executive |
-| Drupal 7 | Web, Digital, Marketing or Membership owner | IT or program owner and the required executive |
-| Rescue | Founder or affected Product lead | Product, Engineering or Operations counterparts, including the executive if they are not first |
+| Free Fit Check | Finance leadership | Operations and the department that owns the software purchase |
+| Prebuilt | Operations or relevant workflow owner | Finance and implementation leadership |
+| Drupal 7 | Website outcome owner | Organization leadership and IT |
+| Rescue | Founder or relevant product owner | Product, Engineering and Operations according to reported symptoms |
 
 [Apollo filters](https://knowledge.apollo.io/hc/en-us/articles/4412665755661-Use-Search-Filters-to-Find-Prospects) · [Apollo account import](https://knowledge.apollo.io/hc/en-us/articles/4409154067981-Import-a-CSV-of-Accounts) · [Apollo People Search](https://docs.apollo.io/reference/people-api-search)
 
@@ -107,7 +107,7 @@ Record buyer, original notice, scope and direction, publication date, deadline, 
 | **Calls** | **Use standalone Apollo tasks.** Once Apollo records Email 1 as sent and the configured delay passes, the worker creates a task for each due action if the company has verified US HQ, the contact has a usable Apollo phone, and there is no reply, hold or suppression. Assign a suitable local calling window. Task creation ignores queue size. If 63 calls are due, create 63 tasks and carry unfinished work forward. Non-US and unknown-HQ accounts generate zero call tasks. |
 | **LinkedIn** | Create a standalone task for each eligible due action with a verified profile, the reason for contact and supporting link. Execute manually. As a starting default, avoid placing two manual channels on the same company on the same day. |
 | **Next buyer** | On silence, advance two business days after the previous cadence finishes with confirmed sends. Recheck role and eligibility. A referral or hard bounce with no useful alternate channel can accelerate handoff. Snooze out-of-office replies. A substantive reply or live conversation pauses cold outreach. Apply opt-outs and company-wide rejection at the appropriate scope and cancel affected queued work. |
-| **Re-engagement** | Re-screen the same executive **three calendar months after their last actual outbound touch**, or on their requested follow-up date. Recheck role, offer fit, current reason to reach out, and channel eligibility. Release only when the company has no active outreach, conversation or hold. Keep the assigned offer, preserve suppression and count this as re-engagement. |
+| **Re-engagement** | Re-screen the previously engaged executive, or the prior relevant buyer if no executive participated, **three calendar months after their last actual outbound touch**, or on their requested follow-up date. Recheck role, offer fit, current reason to reach out, and channel eligibility. Release only when the company has no active outreach, conversation or hold. Keep the assigned offer, preserve suppression and count this as re-engagement. |
 
 **Apollo setup:** omit native Call steps from the shared sequences and disable any unnecessary call-generating rules on those sequences. Apollo creates native tasks when contacts reach a manual step, and that step can hold subsequent email. The worker triggers standalone tasks from actual sent-email activity, so no change to Apollo’s native sequence behavior is required. Reconcile any pre-existing call tasks when switching. Enable Apollo’s same-account email reply protection and use a worker-level hold for cross-channel outcomes. [Apollo task behavior](https://knowledge.apollo.io/hc/en-us/articles/28705458602125-Tasks-Overview) · [Sent-email lookup](https://docs.apollo.io/reference/search-for-outreach-emails) · [Create Task](https://docs.apollo.io/reference/create-a-task) · [Skip Task](https://docs.apollo.io/reference/skip-a-task) · [Sequence rulesets](https://knowledge.apollo.io/hc/en-us/articles/4409396858509-Manage-Sequence-Rulesets)
 

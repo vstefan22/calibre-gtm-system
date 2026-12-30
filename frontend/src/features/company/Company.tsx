@@ -1,3 +1,4 @@
+import { DecisionMakers } from '../contacts/Contacts'
 import { useEffect } from 'react'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -30,7 +31,7 @@ export function Company() {
         <p>{company.routing}</p>{company.readiness && <p className="held-text">{company.readiness}</p>}
       </section>
       <section>
-        <h2>Pilot roster</h2>
+        <h2>Verified roles</h2>
         <ol className="roster">
           {company.roster.length ? company.roster.map(slot => <li key={slot.id} value={slot.rank}>
             <strong>{slot.name}</strong> · {slot.role}{slot.ended_at && ' (past role)'}<br/>
@@ -39,6 +40,7 @@ export function Company() {
         </ol>
       </section>
     </div>
+    {company.offer && company.domain.endsWith(".example") && <DecisionMakers id={company.id}/>}
     <section id="screening">
       <h2>Screening and source evidence</h2>
       {company.rescue?.map(product => <p key={product.id}><Link to={'/screening/?' + new URLSearchParams({

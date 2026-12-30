@@ -20,7 +20,7 @@ export type Catalog = {
 export type Prospect = Fields & {
   id: string; company: string | null; contact: string | null; company_name: string
   contact_name: string; campaign: string | null; status: string; next_action: string; next_action_date: string | null
-  date_added: string | null; from_company_intake: boolean
+  date_added: string | null; from_company_intake: boolean; discovery: string
   country_option: string; role_option: string
   linkedin: string; linkedin_status: string; test: string | null
   latest_note: string | null; latest_note_at: string | null

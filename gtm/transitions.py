@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from django.db.models import F
 
 from .eligibility import relationship_reason
 from .models import (
@@ -10,7 +11,7 @@ def enqueue(operation, enrollment, work=None):
     if operation == "enroll":
         key = f"enroll:{enrollment.pk}:{enrollment.assignment.campaign_version}"
     elif operation == "create_task":
-        key = f"task:{work.message.provider_id}:{work.channel}:1"
+        key = f"task:{work.message.provider_id}:{work.channel}:{work.attempt}"
     else:
         key = f"{operation}:{work.pk if work else enrollment.pk}"
     return OutboxAction.objects.get_or_create(
@@ -91,6 +92,9 @@ def apply_message_update(update, company, at):
         message.sent_at = update.occurred_at
     message.save(update_fields=["revision", "sent_at"])
     react_to_update(enrollment, company, contact, update, at)
+    from .contacts.models import Discovery
+    Discovery.objects.filter(assignment=enrollment.assignment,lease=None).update(
+        due=at, ready=False if update.kind in ("reply","ambiguous_reply","opt_out","ooo","complete","referral","hard_bounce") else F("ready"))
     enforce_holds(company, at)
 
 

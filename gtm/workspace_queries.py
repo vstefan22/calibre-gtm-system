@@ -51,13 +51,13 @@ def campaign_reasons(assignments, at):
         .select_related("evidence").order_by("company_id", *CURRENT_SCREEN_ORDER).distinct("company_id")
     }
     rosters = {
-        counts["company_id"]: (counts["total"], counts["executives"])
+        counts["company_id"]: counts["total"]
         for counts in RosterSlot.objects.filter(fresh_roster(at), company_id__in=ids)
         .values("company_id").annotate(**ROSTER_COUNTS)
     }
     return {
         company_id: campaign_evidence_reason(screens.get(company_id), assignment.offer, at)
-        or roster_reason(*rosters.get(company_id, (0, 0)))
+        or roster_reason(rosters.get(company_id, 0))
         for company_id, assignment in assignments.items()
     }
 

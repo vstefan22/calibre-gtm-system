@@ -83,6 +83,14 @@ class ProspectsAPI(CRMView):
                        "experiment": "experiment__code"}, search_extra=Q(Exists(evidence)))
         qs = filter_country(qs, params.get("country"))
         qs = filter_role(qs, params.get("role"))
+        qs = qs.select_related("company__assignment__discovery")
+        state = params.get("discovery")
+        if state == "ready":
+            qs = qs.filter(company__assignment__discovery__ready=True)
+        elif state in ("0","1","2","3"):
+            qs = qs.filter(company__assignment__discovery__selected=int(state))
+        elif state:
+            qs = qs.filter(company__assignment__discovery__state=state)
         if params.get("active") == "1":
             qs = qs.filter(status__in=ACTIVE_PROSPECT_STATES)
         if params.get("intake") == "1":

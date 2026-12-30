@@ -39,7 +39,7 @@ def schedule_company(company_id, at):
     latest = enrollments.order_by("-round", "-created_at").first()
     if latest is None:
         if not campaign_reason(company, assignment, at):
-            for slot in company.roster.filter(ended_at=None).order_by("rank"):
+            for slot in company.roster.filter(ended_at=None).order_by("recommendation__position","rank"):
                 if enroll(company, assignment, slot, 1, at):
                     break
         return
@@ -52,7 +52,12 @@ def schedule_company(company_id, at):
 def enroll(company, assignment, slot, round_number, at):
     if slot is None or not slot.contact.email or not slot.contact.email.endswith(".example"):
         return False
-    if hasattr(slot,"recommendation") and not slot.recommendation.job.released:
+    from .contacts.rules import imported_role
+    if not hasattr(slot,"recommendation") and not imported_role(assignment.offer,slot.role):
+        return False
+    buyer = getattr(slot, "recommendation", None)
+    if buyer and (not buyer.job.released or buyer.job.workflow != "email_first" or buyer.excluded
+                  or buyer.email_status != "verified" or not buyer.position):
         return False
     if relationship_reason(company, slot, "email", at) or feed_reason(at, "replies", "enrollments"):
         return False
@@ -70,7 +75,7 @@ def plan_handoff(company, assignment, latest, at):
         return
     next_slots = company.roster.filter(ended_at=None).exclude(
         contact_id__in=Enrollment.objects.filter(company=company, round=1).values("slot__contact_id")
-    ).order_by("rank")
+    ).order_by("recommendation__position","rank")
     if not hasattr(latest.slot, "recommendation"):
         next_slots = next_slots.filter(rank__gt=latest.slot.rank)
     for slot in next_slots:
@@ -126,6 +131,10 @@ def plan_tasks(enrollment, at):
     local_due = call_due(message.sent_at, enrollment.slot.contact.timezone)
     linkedin_due = message.sent_at + timedelta(days=1)
     call = plan_task(enrollment, message, "call", local_due, at)
+    if call and call.state == WorkItem.State.DONE and call.outcome in ("no_answer", "crm_voicemail") and call.follow_up_at:
+        followup = plan_task(enrollment, message, "call", call.follow_up_at, at, attempt=2)
+        if followup:
+            call = followup
     if call and call.due_at.date() == linkedin_due.date():
         linkedin_due += timedelta(days=1)
     if call and call.state in (WorkItem.State.PENDING, WorkItem.State.READY, WorkItem.State.STARTED):
@@ -135,13 +144,13 @@ def plan_tasks(enrollment, at):
     plan_task(enrollment, message, "linkedin", linkedin_due, at)
 
 
-def plan_task(enrollment, message, channel, due, at):
+def plan_task(enrollment, message, channel, due, at, attempt=1):
     if not due or due > at:
         return None
-    existing = message.work.filter(channel=channel).first()
+    existing = message.work.filter(channel=channel, attempt=attempt).first()
     if existing:
         return existing
-    item = WorkItem(message=message, channel=channel, due_at=due)
+    item = WorkItem(message=message, channel=channel, due_at=due, attempt=attempt)
     if work_reason(item, at):
         return None
     item.save()

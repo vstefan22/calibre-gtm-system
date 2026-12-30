@@ -62,6 +62,9 @@ class ProspectForm(serializers.ModelSerializer):
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        job = getattr(getattr(instance.company,"assignment",None),"discovery",None) if instance.from_company_intake else None
+        if job and instance.company.domain.endswith(".example"):
+            data["discovery"] = f"{job.selected}/3 · " + ("Ready" if job.ready else job.state)
         data["linkedin_status"] = visible_linkedin_status(data["linkedin_status"])
         data["next_action"] = normalize_next_action(data["next_action"])
         return data
